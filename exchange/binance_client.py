@@ -162,8 +162,8 @@ class BinanceClient:
         )
         return resp if isinstance(resp, dict) else {}
 
-    async def set_margin_type(self, symbol: str, margin_type: str = "CROSSED") -> dict[str, Any]:
-        """Set margin type (ISOLATED or CROSSED)."""
+    async def set_margin_type(self, symbol: str, margin_type: str = "ISOLATED") -> dict[str, Any]:
+        """Set margin type (ISOLATED or CROSSED). Default: ISOLATED (逐仓)."""
         resp = await self._request(
             "POST",
             "/fapi/v1/marginType",

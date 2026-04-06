@@ -40,6 +40,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from dotenv import load_dotenv
+
 from agent.trading_agent import AgentConfig, TradingAgent
 from core.truth import DEFAULT_LEVERAGE, HEARTBEAT_INTERVAL_S
 from dashboard.state import AccountBalance, AgentSnapshot, FundAllocation, StateWriter
@@ -133,6 +135,22 @@ async def run_trading_system(
     agents: dict[str, TradingAgent] = {}
 
     async with client:
+        # Set ISOLATED margin mode + leverage for all symbols (逐仓模式)
+        if not dry_run:
+            for sym in symbols:
+                try:
+                    await client.set_margin_type(sym, "ISOLATED")
+                    logger.info("[%s] Margin type set to ISOLATED (逐仓)", sym)
+                except Exception as e:
+                    # -4046 = "No need to change margin type" (already ISOLATED)
+                    err_msg = str(e)
+                    logger.warning("[%s] set_margin_type: %s", sym, err_msg)
+                try:
+                    await client.set_leverage(sym, leverage)
+                    logger.info("[%s] Leverage set to %dx", sym, leverage)
+                except Exception as e:
+                    logger.warning("[%s] set_leverage: %s", sym, e)
+
         for sym in symbols:
             config = AgentConfig(
                 symbol=sym,
@@ -358,6 +376,11 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    # Load .env file if it exists (for API keys etc.)
+    env_path = Path(__file__).resolve().parent / ".env"
+    if env_path.exists():
+        load_dotenv(env_path)
+
     args = parse_args()
 
     # Setup logging
