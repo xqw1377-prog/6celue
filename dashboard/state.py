@@ -75,6 +75,74 @@ class AgentSnapshot:
 
 
 @dataclass
+class AccountBalance:
+    """Binance account balance snapshot."""
+    total_balance: float = 0.0       # Total wallet balance (USDT)
+    available_balance: float = 0.0   # Available for new positions
+    margin_used: float = 0.0        # Currently locked as margin
+    unrealized_pnl: float = 0.0     # Total unrealized PnL from exchange
+    margin_ratio: float = 0.0       # Margin ratio (0-1, >0.8 is dangerous)
+    timestamp: float = 0.0
+
+
+@dataclass
+class FundAllocation:
+    """Per-symbol capital allocation."""
+    symbol: str = ""
+    weight: float = 0.0              # 0-1, fraction of total capital
+    allocated_usd: float = 0.0       # USD allocated to this symbol
+    used_usd: float = 0.0           # USD currently in use (margin)
+    available_usd: float = 0.0      # USD available for this symbol
+    max_position_usd: float = 0.0   # Max notional position allowed
+
+
+@dataclass
+class FactorSuggestion:
+    """A suggested parameter adjustment from daily review."""
+    factor_name: str = ""           # e.g. "omega_threshold", "volume_shrink_ratio"
+    current_value: float = 0.0
+    suggested_value: float = 0.0
+    reason: str = ""                # Why this change is suggested
+    impact_estimate: str = ""       # Expected impact description
+    confidence: float = 0.0         # 0-1 confidence in the suggestion
+
+
+@dataclass
+class CoinReviewStats:
+    """Daily review statistics for a single coin."""
+    symbol: str = ""
+    trade_count: int = 0
+    win_count: int = 0
+    loss_count: int = 0
+    win_rate: float = 0.0
+    total_pnl: float = 0.0
+    avg_win: float = 0.0
+    avg_loss: float = 0.0
+    profit_factor: float = 0.0
+    signal_count: int = 0
+    signal_hit_rate: float = 0.0    # Signals that led to trades / total signals
+    avg_omega_at_entry: float = 0.0
+    best_trade_pnl: float = 0.0
+    worst_trade_pnl: float = 0.0
+    avg_hold_time_min: float = 0.0
+
+
+@dataclass
+class DailyReview:
+    """Daily review/backtesting report."""
+    review_date: str = ""            # YYYY-MM-DD
+    generated_at: float = 0.0
+    coin_stats: list[CoinReviewStats] = field(default_factory=list)
+    total_pnl: float = 0.0
+    total_trades: int = 0
+    overall_win_rate: float = 0.0
+    suggestions: list[FactorSuggestion] = field(default_factory=list)
+    applied: bool = False            # Whether suggestions have been applied
+    applied_at: float = 0.0
+    applied_by: str = ""            # "manual" or "auto"
+
+
+@dataclass
 class DashboardState:
     """Full dashboard state."""
     agents: dict[str, AgentSnapshot] = field(default_factory=dict)
@@ -85,6 +153,14 @@ class DashboardState:
     system_start_time: float = 0.0
     last_update: float = 0.0
     dry_run: bool = True
+    # New: account balance
+    balance: AccountBalance = field(default_factory=AccountBalance)
+    # New: fund allocation per symbol
+    allocations: dict[str, FundAllocation] = field(default_factory=dict)
+    allocation_mode: str = "equal"   # "equal", "weighted", "dynamic"
+    # New: daily reviews
+    reviews: list[DailyReview] = field(default_factory=list)
+    pending_suggestions: list[FactorSuggestion] = field(default_factory=list)
 
 
 class StateWriter:
@@ -160,6 +236,11 @@ def _serialize(state: DashboardState) -> dict[str, Any]:
         "system_start_time": state.system_start_time,
         "last_update": state.last_update,
         "dry_run": state.dry_run,
+        "balance": asdict(state.balance),
+        "allocations": {k: asdict(v) for k, v in state.allocations.items()},
+        "allocation_mode": state.allocation_mode,
+        "reviews": [asdict(r) for r in state.reviews],
+        "pending_suggestions": [asdict(s) for s in state.pending_suggestions],
     }
 
 
@@ -170,10 +251,22 @@ def _deserialize(data: dict[str, Any]) -> DashboardState:
     state.dry_run = data.get("dry_run", True)
     state.omega_history = data.get("omega_history", {})
     state.price_history = data.get("price_history", {})
+    state.allocation_mode = data.get("allocation_mode", "equal")
     for k, v in data.get("agents", {}).items():
         state.agents[k] = AgentSnapshot(**v)
     for t in data.get("trades", []):
         state.trades.append(TradeRecord(**t))
     for s in data.get("signals", []):
         state.signals.append(SignalRecord(**s))
+    bal = data.get("balance")
+    if bal:
+        state.balance = AccountBalance(**bal)
+    for k, v in data.get("allocations", {}).items():
+        state.allocations[k] = FundAllocation(**v)
+    for r in data.get("reviews", []):
+        coins = [CoinReviewStats(**c) for c in r.pop("coin_stats", [])]
+        sugs = [FactorSuggestion(**s) for s in r.pop("suggestions", [])]
+        state.reviews.append(DailyReview(**r, coin_stats=coins, suggestions=sugs))
+    for ps in data.get("pending_suggestions", []):
+        state.pending_suggestions.append(FactorSuggestion(**ps))
     return state

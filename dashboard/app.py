@@ -27,8 +27,13 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from dashboard.state import (
+    AccountBalance,
     AgentSnapshot,
+    CoinReviewStats,
+    DailyReview,
     DashboardState,
+    FactorSuggestion,
+    FundAllocation,
     SignalRecord,
     StateReader,
     TradeRecord,
@@ -962,6 +967,206 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
 
 
 # ---------------------------------------------------------------------------
+# Render: Account Balance & Fund Allocation Panel
+# ---------------------------------------------------------------------------
+def render_balance_panel(state: DashboardState) -> None:
+    bal = state.balance
+    if bal.total_balance <= 0 and not state.dry_run:
+        return
+
+    st.markdown('<div class="section-header">💰 账户余额 & 资金分配</div>', unsafe_allow_html=True)
+
+    # Balance row
+    margin_pct = (bal.margin_used / bal.total_balance * 100) if bal.total_balance > 0 else 0
+    margin_color = StarGold.GREEN if margin_pct < 50 else (StarGold.ORANGE if margin_pct < 80 else StarGold.RED)
+    upnl_color = StarGold.GREEN if bal.unrealized_pnl >= 0 else StarGold.RED
+
+    st.markdown(f"""
+    <div class="summary-banner" style="margin-bottom:16px">
+        <div class="summary-banner__grid">
+            <div class="summary-stat">
+                <div class="summary-stat__value" style="color:{StarGold.GOLD}">${bal.total_balance:,.2f}</div>
+                <div class="summary-stat__label">钱包余额</div>
+            </div>
+            <div class="summary-stat">
+                <div class="summary-stat__value" style="color:{StarGold.GREEN}">${bal.available_balance:,.2f}</div>
+                <div class="summary-stat__label">可用余额</div>
+            </div>
+            <div class="summary-stat">
+                <div class="summary-stat__value" style="color:{margin_color}">${bal.margin_used:,.2f}</div>
+                <div class="summary-stat__label">保证金占用 ({margin_pct:.1f}%)</div>
+            </div>
+            <div class="summary-stat">
+                <div class="summary-stat__value" style="color:{upnl_color}">{_pnl_sign(bal.unrealized_pnl)}</div>
+                <div class="summary-stat__label">未实现盈亏</div>
+            </div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # Fund allocation table
+    if state.allocations:
+        mode_labels = {"equal": "均分模式", "weighted": "权重模式", "dynamic": "动态模式"}
+        mode_label = mode_labels.get(state.allocation_mode, state.allocation_mode)
+
+        rows_html = []
+        for sym in DEFAULT_SYMBOLS:
+            alloc = state.allocations.get(sym)
+            if not alloc:
+                continue
+            sym_color = SYMBOL_COLORS.get(sym, StarGold.GOLD)
+            usage_pct = (alloc.used_usd / alloc.allocated_usd * 100) if alloc.allocated_usd > 0 else 0
+            usage_color = StarGold.GREEN if usage_pct < 50 else (StarGold.ORANGE if usage_pct < 80 else StarGold.RED)
+
+            rows_html.append(
+                f"<tr>"
+                f"<td style='color:{sym_color}; font-weight:bold'>{sym.replace('USDT','')}</td>"
+                f"<td>{alloc.weight * 100:.1f}%</td>"
+                f"<td style='font-family:Courier New'>${alloc.allocated_usd:,.2f}</td>"
+                f"<td style='color:{usage_color}; font-family:Courier New'>${alloc.used_usd:,.2f}</td>"
+                f"<td style='color:{StarGold.GREEN}; font-family:Courier New'>${alloc.available_usd:,.2f}</td>"
+                f"<td style='font-family:Courier New'>${alloc.max_position_usd:,.0f}</td>"
+                f"</tr>"
+            )
+
+        st.markdown(f"""
+        <div style="margin-bottom:8px; color:{StarGold.MUTED}; font-size:0.85em">
+            分配模式: <span style="color:{StarGold.GOLD}">{mode_label}</span> |
+            储备金: 5% | 杠杆: 30x
+        </div>
+        <table class="signal-table">
+            <thead>
+                <tr>
+                    <th>币种</th><th>权重</th><th>分配金额</th>
+                    <th>已占用</th><th>可用</th><th>最大持仓</th>
+                </tr>
+            </thead>
+            <tbody>
+                {"".join(rows_html)}
+            </tbody>
+        </table>
+        """, unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------------------
+# Render: Daily Review Panel (复盘)
+# ---------------------------------------------------------------------------
+def render_daily_review(state: DashboardState) -> None:
+    st.markdown('<div class="section-header">📋 每日复盘 & 因子优化</div>', unsafe_allow_html=True)
+
+    reviews = state.reviews
+    if not reviews:
+        st.info("暂无复盘报告。引擎运行后每日 00:05 UTC 自动生成。")
+        return
+
+    # Show latest review
+    latest = reviews[-1]
+    st.markdown(f"""
+    <div style="color:{StarGold.GOLD}; font-size:1.1em; margin-bottom:12px">
+        复盘日期: {latest.review_date} &nbsp;|&nbsp;
+        交易: {latest.total_trades} 笔 &nbsp;|&nbsp;
+        PnL: <span style="color:{StarGold.GREEN if latest.total_pnl >= 0 else StarGold.RED}">{_pnl_sign(latest.total_pnl)}</span> &nbsp;|&nbsp;
+        胜率: {latest.overall_win_rate:.0%}
+    </div>
+    """, unsafe_allow_html=True)
+
+    # Per-coin review table
+    if latest.coin_stats:
+        rows_html = []
+        for cs in latest.coin_stats:
+            sym_color = SYMBOL_COLORS.get(cs.symbol, StarGold.GOLD)
+            pnl_color = StarGold.GREEN if cs.total_pnl >= 0 else StarGold.RED
+            wr_color = StarGold.GREEN if cs.win_rate >= 0.55 else (StarGold.ORANGE if cs.win_rate >= 0.4 else StarGold.RED)
+            pf_str = f'{cs.profit_factor:.2f}' if cs.profit_factor != float("inf") else "---"
+
+            rows_html.append(
+                f"<tr>"
+                f"<td style='color:{sym_color}'>{cs.symbol.replace('USDT','')}</td>"
+                f"<td>{cs.trade_count}</td>"
+                f"<td>{cs.win_count}/{cs.loss_count}</td>"
+                f"<td style='color:{wr_color}'>{cs.win_rate:.0%}</td>"
+                f"<td style='color:{pnl_color}; font-family:Courier New'>{_pnl_sign(cs.total_pnl)}</td>"
+                f"<td style='font-family:Courier New'>{_pnl_sign(cs.avg_win)}</td>"
+                f"<td style='font-family:Courier New'>{_pnl_sign(cs.avg_loss)}</td>"
+                f"<td>{pf_str}</td>"
+                f"<td>{cs.signal_count}</td>"
+                f"<td>{cs.signal_hit_rate:.0%}</td>"
+                f"<td style='color:{StarGold.GOLD}'>{cs.avg_omega_at_entry:.2f}</td>"
+                f"<td>{cs.avg_hold_time_min:.0f}m</td>"
+                f"</tr>"
+            )
+
+        st.markdown(f"""
+        <table class="signal-table">
+            <thead>
+                <tr>
+                    <th>币种</th><th>交易</th><th>胜/败</th><th>胜率</th>
+                    <th>PnL</th><th>均盈</th><th>均亏</th><th>盈亏比</th>
+                    <th>信号数</th><th>命中率</th><th>入场Ω</th><th>持仓时间</th>
+                </tr>
+            </thead>
+            <tbody>
+                {"".join(rows_html)}
+            </tbody>
+        </table>
+        """, unsafe_allow_html=True)
+
+    # Suggestions (need manual confirmation)
+    suggestions = latest.suggestions or state.pending_suggestions
+    if suggestions:
+        st.markdown(f"""
+        <div style="margin-top:20px; padding:12px; background:{StarGold.PANEL};
+                    border:1px solid {StarGold.GOLD}; border-radius:8px">
+            <div style="color:{StarGold.GOLD}; font-weight:bold; margin-bottom:10px">
+                🔧 参数调整建议 ({len(suggestions)} 项) — 需人工确认后生效
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        for i, sug in enumerate(suggestions):
+            conf_color = StarGold.GREEN if sug.confidence >= 0.6 else (StarGold.ORANGE if sug.confidence >= 0.3 else StarGold.RED)
+            st.markdown(f"""
+            <div class="agent-card" style="border-left:3px solid {StarGold.GOLD}; margin-bottom:8px; padding:10px">
+                <div style="display:flex; justify-content:space-between; align-items:center">
+                    <span style="color:{StarGold.GOLD}; font-weight:bold">{sug.factor_name}</span>
+                    <span style="color:{conf_color}; font-size:0.8em">置信度: {sug.confidence:.0%}</span>
+                </div>
+                <div style="display:flex; gap:16px; margin:6px 0; font-family:Courier New; font-size:0.9em">
+                    <span style="color:{StarGold.RED}">当前: {sug.current_value}</span>
+                    <span style="color:{StarGold.TEXT}">→</span>
+                    <span style="color:{StarGold.GREEN}">建议: {sug.suggested_value}</span>
+                </div>
+                <div style="color:{StarGold.MUTED}; font-size:0.85em">{sug.reason}</div>
+                <div style="color:{StarGold.BLUE}; font-size:0.8em; margin-top:4px">{sug.impact_estimate}</div>
+            </div>
+            """, unsafe_allow_html=True)
+
+        if latest.applied:
+            st.success(f"已于 {_ts_fmt(latest.applied_at)} 由 {latest.applied_by} 确认应用")
+        else:
+            st.warning("上述建议尚未应用。在实盘模式下可通过API确认应用。")
+
+    # Historical reviews selector
+    if len(reviews) > 1:
+        st.markdown(f"---")
+        st.markdown(f'<div style="color:{StarGold.MUTED}; font-size:0.85em">历史复盘 ({len(reviews)} 份)</div>', unsafe_allow_html=True)
+        dates = [r.review_date for r in reversed(reviews)]
+        selected_date = st.selectbox("选择日期", dates, key="review_date_select")
+        selected_review = next((r for r in reviews if r.review_date == selected_date), None)
+        if selected_review and selected_review != latest:
+            st.markdown(f"""
+            <div style="color:{StarGold.MUTED}; font-size:0.9em">
+                {selected_review.review_date}: 交易 {selected_review.total_trades} 笔 |
+                PnL <span style="color:{StarGold.GREEN if selected_review.total_pnl >= 0 else StarGold.RED}">
+                {_pnl_sign(selected_review.total_pnl)}</span> |
+                胜率 {selected_review.overall_win_rate:.0%} |
+                建议 {len(selected_review.suggestions)} 项
+                {'(已应用)' if selected_review.applied else '(未应用)'}
+            </div>
+            """, unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------------------
 # Render: Demo mode (when no live state)
 # ---------------------------------------------------------------------------
 def render_demo_state() -> DashboardState:
@@ -1061,6 +1266,92 @@ def render_demo_state() -> DashboardState:
             signal_type=random.choice(signal_types),
         ))
 
+    # --- Demo: balance ---
+    state.balance = AccountBalance(
+        total_balance=10000.0,
+        available_balance=8500.0,
+        margin_used=1200.0,
+        unrealized_pnl=300.0,
+        margin_ratio=0.12,
+        timestamp=time.time(),
+    )
+
+    # --- Demo: fund allocations (equal mode) ---
+    alloc_total = 10000.0 * 0.95  # 5% reserve
+    n = len(DEFAULT_SYMBOLS)
+    for sym in DEFAULT_SYMBOLS:
+        per_sym = alloc_total / n
+        used = random.uniform(0, per_sym * 0.4)
+        state.allocations[sym] = FundAllocation(
+            symbol=sym,
+            weight=1.0 / n,
+            allocated_usd=per_sym,
+            used_usd=used,
+            available_usd=per_sym - used,
+            max_position_usd=per_sym * 30,
+        )
+    state.allocation_mode = "equal"
+
+    # --- Demo: daily review ---
+    from dashboard.state import CoinReviewStats, DailyReview, FactorSuggestion
+    review_coin_stats = []
+    for sym in DEFAULT_SYMBOLS:
+        sym_trades_demo = [t for t in state.trades if t.symbol == sym]
+        tc = len(sym_trades_demo)
+        wc = sum(1 for t in sym_trades_demo if t.outcome == "tp")
+        lc = tc - wc
+        wr = wc / tc if tc > 0 else 0.0
+        tpnl = sum(t.pnl_usd for t in sym_trades_demo)
+        review_coin_stats.append(CoinReviewStats(
+            symbol=sym,
+            trade_count=tc,
+            win_count=wc,
+            loss_count=lc,
+            win_rate=wr,
+            total_pnl=tpnl,
+            avg_win=random.uniform(30, 120),
+            avg_loss=random.uniform(-80, -20),
+            profit_factor=random.uniform(0.8, 2.5),
+            signal_count=random.randint(3, 10),
+            signal_hit_rate=random.uniform(0.3, 0.8),
+            avg_omega_at_entry=random.uniform(2.5, 3.5),
+            best_trade_pnl=random.uniform(50, 200),
+            worst_trade_pnl=random.uniform(-100, -20),
+            avg_hold_time_min=random.uniform(5, 60),
+        ))
+
+    demo_suggestions = [
+        FactorSuggestion(
+            factor_name="omega_vacuum_threshold",
+            current_value=2.8,
+            suggested_value=3.0,
+            reason="高Omega交易胜率偏低(43%)，提高阈值可过滤弱信号",
+            impact_estimate="预计胜率提升至 58%，但信号数减少 3 个",
+            confidence=0.65,
+        ),
+        FactorSuggestion(
+            factor_name="SOLUSDT_risk_reduction",
+            current_value=1.0,
+            suggested_value=0.5,
+            reason="SOL 胜率仅 33%（1/3），建议降低仓位倍数",
+            impact_estimate="降低该币种仓位至50%可减少亏损暴露",
+            confidence=0.55,
+        ),
+    ]
+
+    from datetime import datetime, timezone as tz
+    state.reviews.append(DailyReview(
+        review_date=datetime.now(tz.utc).strftime("%Y-%m-%d"),
+        generated_at=time.time() - 3600,
+        coin_stats=review_coin_stats,
+        total_pnl=sum(cs.total_pnl for cs in review_coin_stats),
+        total_trades=sum(cs.trade_count for cs in review_coin_stats),
+        overall_win_rate=sum(cs.win_count for cs in review_coin_stats) / max(1, sum(cs.trade_count for cs in review_coin_stats)),
+        suggestions=demo_suggestions,
+        applied=False,
+    ))
+    state.pending_suggestions = list(demo_suggestions)
+
     return state
 
 
@@ -1097,6 +1388,10 @@ def main() -> None:
 
     # Render all panels
     render_summary(state)
+
+    # Account balance & fund allocation
+    render_balance_panel(state)
+
     render_agent_cards(state)
 
     # Per-coin detail panel (收益详情 & 数据指标)
@@ -1111,12 +1406,14 @@ def main() -> None:
 
     render_price_charts(state)
 
-    # Two-column layout for tables
-    tab1, tab2 = st.tabs(["📋 信号历史", "💰 交易记录"])
+    # Tabs for history, review
+    tab1, tab2, tab3 = st.tabs(["📋 信号历史", "💰 交易记录", "📊 每日复盘"])
     with tab1:
         render_signal_history(state)
     with tab2:
         render_trade_history(state)
+    with tab3:
+        render_daily_review(state)
 
     # Auto-refresh
     if auto_refresh:

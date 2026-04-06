@@ -42,12 +42,14 @@ from typing import Any
 
 from agent.trading_agent import AgentConfig, TradingAgent
 from core.truth import DEFAULT_LEVERAGE, HEARTBEAT_INTERVAL_S
-from dashboard.state import AgentSnapshot, StateWriter
+from dashboard.state import AccountBalance, AgentSnapshot, FundAllocation, StateWriter
 from exchange.binance_client import BinanceClient
 from exchange.binance_ws import MultiStreamManager
+from risk.fund_allocator import AllocationConfig, FundAllocator
 from risk.streak_cooldown import StreakStateManager
 from strategies.base import BaseStrategy
 from strategies.btc01_filter import Btc01FilterStrategy
+from strategies.daily_review import DailyReviewEngine
 from strategies.evolution_engine import EvolutionEngineStrategy
 from strategies.interceptor import InterceptorStrategy
 from strategies.omega_weights import OmegaWeightsStrategy
@@ -117,6 +119,16 @@ async def run_trading_system(
     # Initialize dashboard state writer
     state_writer = StateWriter()
 
+    # Initialize fund allocator
+    alloc_config = AllocationConfig(
+        mode="equal",
+        leverage=leverage,
+    )
+    fund_allocator = FundAllocator(alloc_config, symbols)
+
+    # Initialize daily review engine
+    review_engine = DailyReviewEngine(symbols)
+
     # Build agents (one per symbol)
     agents: dict[str, TradingAgent] = {}
 
@@ -155,7 +167,10 @@ async def run_trading_system(
 
         # Start heartbeat task (also pushes state to dashboard)
         heartbeat_task = asyncio.create_task(
-            _heartbeat_loop(agents, HEARTBEAT_INTERVAL_S, state_writer, dry_run)
+            _heartbeat_loop(
+                agents, HEARTBEAT_INTERVAL_S, state_writer, dry_run,
+                client, fund_allocator, review_engine,
+            )
         )
 
         # Start WebSocket (runs forever)
@@ -176,12 +191,73 @@ async def _heartbeat_loop(
     interval: float,
     state_writer: StateWriter,
     dry_run: bool = True,
+    client: BinanceClient | None = None,
+    fund_allocator: FundAllocator | None = None,
+    review_engine: DailyReviewEngine | None = None,
 ) -> None:
-    """Periodic heartbeat: log agent status and push to dashboard."""
+    """Periodic heartbeat: log agent status, sync balance, push to dashboard."""
+    last_review_date = ""
+
     while True:
         await asyncio.sleep(interval)
         logger.info("-" * 40)
         logger.info("HEARTBEAT @ %s UTC", time.strftime("%H:%M:%S", time.gmtime()))
+
+        # --- Sync Binance wallet balance ---
+        if client and not dry_run:
+            try:
+                account_info = await client.get_account_info()
+                state_writer._state.balance = AccountBalance(
+                    total_balance=float(account_info.get("totalWalletBalance", 0)),
+                    available_balance=float(account_info.get("availableBalance", 0)),
+                    margin_used=float(account_info.get("totalInitialMargin", 0)),
+                    unrealized_pnl=float(account_info.get("totalUnrealizedProfit", 0)),
+                    margin_ratio=float(account_info.get("totalMarginBalance", 0)),
+                    timestamp=time.time(),
+                )
+                logger.info(
+                    "  [Balance] total=$%.2f avail=$%.2f margin=$%.2f upnl=$%.2f",
+                    state_writer._state.balance.total_balance,
+                    state_writer._state.balance.available_balance,
+                    state_writer._state.balance.margin_used,
+                    state_writer._state.balance.unrealized_pnl,
+                )
+            except Exception as e:
+                logger.error("  [Balance] Failed to sync: %s", e)
+        elif dry_run:
+            # Simulated balance for dry-run
+            state_writer._state.balance = AccountBalance(
+                total_balance=10000.0,
+                available_balance=8500.0,
+                margin_used=1200.0,
+                unrealized_pnl=300.0,
+                margin_ratio=0.12,
+                timestamp=time.time(),
+            )
+
+        # --- Compute fund allocations ---
+        if fund_allocator:
+            total_bal = state_writer._state.balance.total_balance
+            used_margins: dict[str, float] = {}
+            for sym, agent in agents.items():
+                if agent.position.is_open:
+                    used_margins[sym] = (
+                        agent.position.quantity * agent.position.entry_price
+                        / agent._config.leverage
+                    )
+            allocations = fund_allocator.compute(total_bal, used_margins)
+            for sym, alloc in allocations.items():
+                state_writer._state.allocations[sym] = FundAllocation(
+                    symbol=alloc.symbol,
+                    weight=alloc.weight,
+                    allocated_usd=alloc.allocated_usd,
+                    used_usd=alloc.used_usd,
+                    available_usd=alloc.available_usd,
+                    max_position_usd=alloc.max_position_usd,
+                )
+            state_writer._state.allocation_mode = fund_allocator.mode
+
+        # --- Agent snapshots ---
         for sym, agent in agents.items():
             status = agent.get_status()
             logger.info(
@@ -194,7 +270,6 @@ async def _heartbeat_loop(
                 "OPEN" if status["position_open"] else "NONE",
                 status["position_pnl"],
             )
-            # Push snapshot to dashboard
             snap = AgentSnapshot(
                 symbol=sym,
                 ready=status["ready"],
@@ -208,6 +283,25 @@ async def _heartbeat_loop(
                 timestamp=time.time(),
             )
             state_writer.update_agent(snap)
+
+        # --- Daily review (runs once per day at 00:05 UTC) ---
+        if review_engine:
+            from datetime import datetime, timezone
+            now_utc = datetime.now(timezone.utc)
+            today_str = now_utc.strftime("%Y-%m-%d")
+            if now_utc.hour == 0 and now_utc.minute < 10 and today_str != last_review_date:
+                try:
+                    review = review_engine.generate_review(state_writer._state, today_str)
+                    state_writer._state.reviews.append(review)
+                    state_writer._state.pending_suggestions = list(review.suggestions)
+                    # Keep last 30 reviews
+                    if len(state_writer._state.reviews) > 30:
+                        state_writer._state.reviews = state_writer._state.reviews[-30:]
+                    last_review_date = today_str
+                    logger.info("  [DailyReview] Generated review for %s", today_str)
+                except Exception as e:
+                    logger.error("  [DailyReview] Failed: %s", e)
+
         state_writer._state.dry_run = dry_run
         state_writer.flush()
         logger.info("-" * 40)
