@@ -257,6 +257,11 @@ async def _heartbeat_loop(
                 )
             state_writer._state.allocation_mode = fund_allocator.mode
 
+            # Push allocated balance to each agent for position sizing
+            for sym, alloc in allocations.items():
+                if sym in agents:
+                    agents[sym]._config.allocated_balance = alloc.available_usd
+
         # --- Agent snapshots ---
         for sym, agent in agents.items():
             status = agent.get_status()

@@ -37,7 +37,9 @@ class AgentConfig:
     leverage: int = DEFAULT_LEVERAGE
     dry_run: bool = True
     risk_per_trade_pct: float = 0.015
-    min_bars_before_trading: int = 100  # Need enough bars to compute physics
+    max_trade_pct: float = 0.25          # Max single trade = 25% of coin's allocated capital
+    allocated_balance: float = 0.0       # Per-coin allocated balance (set by fund allocator)
+    min_bars_before_trading: int = 100   # Need enough bars to compute physics
 
 
 @dataclass
@@ -241,15 +243,19 @@ class TradingAgent:
         sym = self._config.symbol
 
         # Compute position size
+        # Use per-coin allocated balance if set by fund allocator,
+        # otherwise fall back to full account balance
         balance = 0.0
-        if not self._config.dry_run:
+        if self._config.allocated_balance > 0:
+            balance = self._config.allocated_balance
+        elif not self._config.dry_run:
             try:
                 balance = await self._client.get_usdt_balance()
             except Exception as e:
                 self._logger.error("[%s] Failed to get balance: %s", sym, e)
                 return
         else:
-            balance = 10000.0  # Dry-run simulated balance
+            balance = 10000.0 / 6  # Dry-run: equal split across 6 coins
 
         pos_params = PositionParams(
             symbol=sym,
@@ -259,6 +265,7 @@ class TradingAgent:
             available_balance=balance,
             leverage=self._config.leverage,
             risk_per_trade_pct=self._config.risk_per_trade_pct,
+            max_trade_pct=self._config.max_trade_pct,
             position_multiplier=position_multiplier,
         )
         pos_result = compute_position(pos_params)

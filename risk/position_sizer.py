@@ -23,6 +23,7 @@ class PositionParams:
     available_balance: float = 0.0
     leverage: int = DEFAULT_LEVERAGE
     risk_per_trade_pct: float = 0.015  # 1.5% risk per trade
+    max_trade_pct: float = 0.25        # Max single trade = 25% of allocated capital
     position_multiplier: float = 1.0   # From strategy verdicts
 
 
@@ -66,7 +67,17 @@ def compute_position(params: PositionParams) -> PositionResult:
     # Notional value
     notional = quantity * params.entry_price
 
-    # Check max position size (as fraction of balance * leverage)
+    # Cap 1: single trade cannot exceed max_trade_pct of allocated capital
+    max_trade_notional = params.available_balance * params.max_trade_pct * params.leverage
+    if notional > max_trade_notional:
+        quantity = max_trade_notional / params.entry_price
+        notional = max_trade_notional
+        logger.info(
+            "[PositionSizer] %s capped by max_trade_pct (%.0f%% of allocation)",
+            params.symbol, params.max_trade_pct * 100,
+        )
+
+    # Cap 2: absolute max position size (as fraction of balance * leverage)
     max_notional = params.available_balance * params.leverage * MAX_POSITION_SIZE
     if notional > max_notional:
         quantity = max_notional / params.entry_price
