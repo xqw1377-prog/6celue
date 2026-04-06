@@ -42,6 +42,7 @@ from typing import Any
 
 from agent.trading_agent import AgentConfig, TradingAgent
 from core.truth import DEFAULT_LEVERAGE, HEARTBEAT_INTERVAL_S
+from dashboard.state import AgentSnapshot, StateWriter
 from exchange.binance_client import BinanceClient
 from exchange.binance_ws import MultiStreamManager
 from risk.streak_cooldown import StreakStateManager
@@ -113,6 +114,9 @@ async def run_trading_system(
     # Initialize streak state manager
     streak_manager = StreakStateManager.load(STREAK_STATE_PATH)
 
+    # Initialize dashboard state writer
+    state_writer = StateWriter()
+
     # Build agents (one per symbol)
     agents: dict[str, TradingAgent] = {}
 
@@ -149,9 +153,9 @@ async def run_trading_system(
         for sym, agent in agents.items():
             ws_manager.register_callback(sym, agent.on_kline)
 
-        # Start heartbeat task
+        # Start heartbeat task (also pushes state to dashboard)
         heartbeat_task = asyncio.create_task(
-            _heartbeat_loop(agents, HEARTBEAT_INTERVAL_S)
+            _heartbeat_loop(agents, HEARTBEAT_INTERVAL_S, state_writer, dry_run)
         )
 
         # Start WebSocket (runs forever)
@@ -170,8 +174,10 @@ async def run_trading_system(
 async def _heartbeat_loop(
     agents: dict[str, TradingAgent],
     interval: float,
+    state_writer: StateWriter,
+    dry_run: bool = True,
 ) -> None:
-    """Periodic heartbeat: log agent status."""
+    """Periodic heartbeat: log agent status and push to dashboard."""
     while True:
         await asyncio.sleep(interval)
         logger.info("-" * 40)
@@ -188,6 +194,22 @@ async def _heartbeat_loop(
                 "OPEN" if status["position_open"] else "NONE",
                 status["position_pnl"],
             )
+            # Push snapshot to dashboard
+            snap = AgentSnapshot(
+                symbol=sym,
+                ready=status["ready"],
+                bar_count=status["bar_count"],
+                price=status["price"],
+                omega=status["omega"],
+                position_open=status["position_open"],
+                position_side=status["position_side"],
+                position_pnl=status["position_pnl"],
+                last_signal=status["last_signal"],
+                timestamp=time.time(),
+            )
+            state_writer.update_agent(snap)
+        state_writer._state.dry_run = dry_run
+        state_writer.flush()
         logger.info("-" * 40)
 
 

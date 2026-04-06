@@ -1,0 +1,17 @@
+# 6celue 交易看板配置
+[server]
+port = 8501
+address = "0.0.0.0"
+headless = true
+fileWatcherType = "poll"
+runOnSave = false
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "dark"
+primaryColor = "#d4af37"
+backgroundColor = "#0a0a0a"
+secondaryBackgroundColor = "#121212"
+textColor = "#e8e4dc"
