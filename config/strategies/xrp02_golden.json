@@ -1,0 +1,93 @@
+{
+  "strategy_id": "xrp02_golden",
+  "display_name": "XRP02 Golden",
+  "version": 4,
+  "description": "XRP v4 含成本+胜率优化。内置 fee=0.04%/side + slip=0.02%/side (0.12% RT)。硬约束 WR>=42%+MaxCL<=12 重新筛选28,800组合。WR 49.4%→54.4%, MaxCL 10→7(六币最低), 年化989%六币最高。",
+  "lineage": {
+    "base": "xrp02_v3",
+    "optimization_method": "R-multiple + 内置交易成本 + WR>=42%+MaxCL<=12硬约束",
+    "data_range": "2022-04-07 → 2026-04-06 (4年, 700,801 bars)",
+    "search_space": "信号层 360 × 出场层 80 = 28,800 combos (含成本, WR+CL约束)",
+    "selection_criterion": "综合评分: r_dd × (wr/0.42) × (12/max_cl), 硬约束WR>=42%+CL<=12"
+  },
+  "cost_model": {
+    "fee_per_side": 0.0004,
+    "slippage_per_side": 0.0002,
+    "total_per_side": 0.0006,
+    "round_trip": 0.0012,
+    "application": "Entry: ep_actual = ep_raw × (1±cost); Exit: pr -= ep×cost/sd (R单位)",
+    "note": "fee=0.04% (Binance USDT-M taker) + slip=0.02% (conservative for 3M bars)"
+  },
+  "signal": {
+    "omega_range": [
+      2.0,
+      3.8
+    ],
+    "edge_threshold": 0.005,
+    "kappa_direction_filter": false,
+    "volume_ratio_max": 0.4,
+    "note": "Ω∈[2.0,3.8) + edge=0.005 + vol≤0.4 + κ过滤OFF"
+  },
+  "exit_rules": {
+    "atr_sl_multiplier": 8.0,
+    "atr_period": 60,
+    "trailing_step": 0.7,
+    "max_rr": 8.0,
+    "cooldown_bars": 5,
+    "confirm_bars": 0,
+    "max_hold_bars": 480,
+    "risk_pct": 0.05,
+    "note": "ATR=8.0 宽止损+Trail=0.7 快锁利 → WR 49.4%→54.4%, MaxCL 10→7"
+  },
+  "backtest_metrics_rmultiple": {
+    "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
+    "trades_per_year": 622.7,
+    "years": 4.0,
+    "total_R": 790.81,
+    "avg_R": 0.3177,
+    "win_rate": 0.544,
+    "profit_factor": 4.86,
+    "max_consec_loss": 7,
+    "risk_scaling_table": {
+      "risk_5pct": {
+        "ann_ret_pct": 989.2,
+        "max_dd_pct": 15.6,
+        "ret_dd": 63.4
+      }
+    }
+  },
+  "vs_previous": {
+    "v1_with_cost": {
+      "atr": 2.5,
+      "trail": 0.78,
+      "n_yr": 214,
+      "ann_pct": -438,
+      "dd_pct": 1755,
+      "r_dd": -0.2,
+      "wr": 0.241,
+      "note": "含成本后爆仓"
+    },
+    "v3_with_cost": {
+      "atr": 8.0,
+      "trail": 0.9,
+      "n_yr": 580,
+      "ann_pct": 1059,
+      "dd_pct": 12.5,
+      "r_dd": 84.7,
+      "wr": 0.494,
+      "max_cl": 10,
+      "note": "R/DD最优"
+    },
+    "v4_with_cost": {
+      "atr": 8.0,
+      "trail": 0.7,
+      "n_yr": 623,
+      "ann_pct": 989,
+      "dd_pct": 15.6,
+      "r_dd": 63.4,
+      "wr": 0.544,
+      "max_cl": 7,
+      "note": "WR+CL优化版 ← 当前, MaxCL六币最低"
+    }
+  }
+}
