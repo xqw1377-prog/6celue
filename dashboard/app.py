@@ -576,6 +576,392 @@ def render_risk_panel(state: DashboardState) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Render: Per-Coin Detail Panel (收益详情 & 数据指标)
+# ---------------------------------------------------------------------------
+def render_coin_detail(state: DashboardState) -> None:
+    st.markdown('<div class="section-header">📊 币种收益详情 & 数据指标</div>', unsafe_allow_html=True)
+
+    # Compute per-coin stats
+    coin_stats: dict[str, dict] = {}
+    for sym in DEFAULT_SYMBOLS:
+        sym_trades = [t for t in state.trades if t.symbol == sym]
+        sym_signals = [s for s in state.signals if s.symbol == sym]
+        snap = state.agents.get(sym, AgentSnapshot(symbol=sym))
+
+        total = len(sym_trades)
+        wins = [t for t in sym_trades if t.outcome == "tp"]
+        losses = [t for t in sym_trades if t.outcome == "sl"]
+        win_count = len(wins)
+        loss_count = len(losses)
+        win_rate = (win_count / total * 100) if total > 0 else 0.0
+
+        realized_pnl = sum(t.pnl_usd for t in sym_trades)
+        unrealized_pnl = snap.position_pnl if snap.position_open else 0.0
+        total_pnl = realized_pnl + unrealized_pnl
+
+        avg_win = (sum(t.pnl_usd for t in wins) / win_count) if win_count > 0 else 0.0
+        avg_loss = (sum(t.pnl_usd for t in losses) / loss_count) if loss_count > 0 else 0.0
+        max_win = max((t.pnl_usd for t in wins), default=0.0)
+        max_loss = min((t.pnl_usd for t in losses), default=0.0)
+
+        # Profit factor
+        gross_profit = sum(t.pnl_usd for t in wins)
+        gross_loss = abs(sum(t.pnl_usd for t in losses))
+        profit_factor = (gross_profit / gross_loss) if gross_loss > 0 else float("inf") if gross_profit > 0 else 0.0
+
+        # Avg holding time
+        hold_times = [(t.closed_at - t.opened_at) for t in sym_trades if t.closed_at > 0 and t.opened_at > 0]
+        avg_hold = (sum(hold_times) / len(hold_times)) if hold_times else 0.0
+
+        # Executed vs rejected signals
+        executed = sum(1 for s in sym_signals if s.action == "executed")
+        rejected = sum(1 for s in sym_signals if s.action == "rejected")
+        cooldown_blocked = sum(1 for s in sym_signals if s.action == "cooldown")
+
+        # Avg omega at entry
+        entry_omegas = [t.omega_at_entry for t in sym_trades if t.omega_at_entry > 0]
+        avg_omega = (sum(entry_omegas) / len(entry_omegas)) if entry_omegas else 0.0
+
+        # Cumulative PnL series
+        cum_pnl: list[float] = []
+        cum = 0.0
+        for t in sym_trades:
+            cum += t.pnl_usd
+            cum_pnl.append(cum)
+
+        # Max drawdown
+        peak = 0.0
+        max_dd = 0.0
+        for c in cum_pnl:
+            if c > peak:
+                peak = c
+            dd = peak - c
+            if dd > max_dd:
+                max_dd = dd
+
+        coin_stats[sym] = {
+            "snap": snap,
+            "total": total,
+            "win_count": win_count,
+            "loss_count": loss_count,
+            "win_rate": win_rate,
+            "realized_pnl": realized_pnl,
+            "unrealized_pnl": unrealized_pnl,
+            "total_pnl": total_pnl,
+            "avg_win": avg_win,
+            "avg_loss": avg_loss,
+            "max_win": max_win,
+            "max_loss": max_loss,
+            "profit_factor": profit_factor,
+            "avg_hold": avg_hold,
+            "executed": executed,
+            "rejected": rejected,
+            "cooldown_blocked": cooldown_blocked,
+            "avg_omega": avg_omega,
+            "cum_pnl": cum_pnl,
+            "max_dd": max_dd,
+            "trades": sym_trades,
+            "signals": sym_signals,
+        }
+
+    # === Per-coin summary table ===
+    _render_coin_summary_table(coin_stats)
+
+    # === Detailed per-coin tabs ===
+    tabs = st.tabs([f"{sym.replace('USDT', '')}" for sym in DEFAULT_SYMBOLS])
+    for i, sym in enumerate(DEFAULT_SYMBOLS):
+        with tabs[i]:
+            _render_single_coin_detail(sym, coin_stats[sym], state)
+
+
+def _render_coin_summary_table(coin_stats: dict[str, dict]) -> None:
+    """Render a comparison table across all 6 coins."""
+    rows_html = []
+    for sym in DEFAULT_SYMBOLS:
+        s = coin_stats[sym]
+        sym_color = SYMBOL_COLORS.get(sym, StarGold.GOLD)
+        pnl_color = StarGold.GREEN if s["total_pnl"] >= 0 else StarGold.RED
+        rpnl_color = StarGold.GREEN if s["realized_pnl"] >= 0 else StarGold.RED
+        wr_color = StarGold.GREEN if s["win_rate"] >= 55 else (StarGold.ORANGE if s["win_rate"] >= 40 else StarGold.RED)
+        pf_str = f'{s["profit_factor"]:.2f}' if s["profit_factor"] != float("inf") else "∞"
+        pf_color = StarGold.GREEN if s["profit_factor"] > 1.5 else (StarGold.ORANGE if s["profit_factor"] >= 1.0 else StarGold.RED)
+
+        snap = s["snap"]
+        status_text = "持仓中" if snap.position_open else ("冷静期" if snap.cooldown_active else "待机")
+        status_color = StarGold.GREEN if snap.position_open else (StarGold.ORANGE if snap.cooldown_active else StarGold.BLUE)
+
+        rows_html.append(
+            f"<tr>"
+            f"<td style='color:{sym_color}; font-weight:bold'>{sym.replace('USDT','')}/USDT</td>"
+            f"<td style='color:{status_color}'>{status_text}</td>"
+            f"<td style='font-family:Courier New'>{snap.price:,.2f}</td>"
+            f"<td style='color:{rpnl_color}; font-family:Courier New'>{_pnl_sign(s['realized_pnl'])}</td>"
+            f"<td style='color:{pnl_color}; font-family:Courier New'>{_pnl_sign(s['total_pnl'])}</td>"
+            f"<td>{s['total']}</td>"
+            f"<td style='color:{wr_color}'>{s['win_rate']:.1f}%</td>"
+            f"<td style='color:{pf_color}'>{pf_str}</td>"
+            f"<td style='color:{StarGold.GOLD}'>{snap.omega:.3f}</td>"
+            f"<td style='color:{StarGold.RED if s['max_dd'] > 0 else StarGold.MUTED}'>"
+            f"-${s['max_dd']:,.2f}</td>"
+            f"</tr>"
+        )
+
+    st.markdown(f"""
+    <table class="signal-table">
+        <thead>
+            <tr>
+                <th>币种</th><th>状态</th><th>当前价</th><th>已实现PnL</th>
+                <th>总PnL</th><th>交易数</th><th>胜率</th><th>盈亏比</th>
+                <th>Omega Ω</th><th>最大回撤</th>
+            </tr>
+        </thead>
+        <tbody>
+            {"".join(rows_html)}
+        </tbody>
+    </table>
+    """, unsafe_allow_html=True)
+
+
+def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> None:
+    """Render detailed view for a single coin."""
+    snap = stats["snap"]
+    sym_color = SYMBOL_COLORS.get(sym, StarGold.GOLD)
+    sym_short = sym.replace("USDT", "")
+
+    # Header
+    status_cls, status_text = _agent_status_class(snap)
+    st.markdown(f"""
+    <div class="coin-detail-header">
+        <span class="coin-detail-header__symbol" style="color:{sym_color}">{sym_short}/USDT</span>
+        <span class="coin-detail-header__price">{snap.price:,.2f}</span>
+        <span class="agent-card__status {status_cls}">{status_text}</span>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # PnL row: 5 key metrics
+    rpnl = stats["realized_pnl"]
+    upnl = stats["unrealized_pnl"]
+    tpnl = stats["total_pnl"]
+    rpnl_color = StarGold.GREEN if rpnl >= 0 else StarGold.RED
+    upnl_color = StarGold.GREEN if upnl >= 0 else StarGold.RED
+    tpnl_color = StarGold.GREEN if tpnl >= 0 else StarGold.RED
+
+    st.markdown(f"""
+    <div class="coin-pnl-row">
+        <div class="coin-pnl-card">
+            <div class="coin-pnl-card__label">已实现 PnL</div>
+            <div class="coin-pnl-card__value" style="color:{rpnl_color}">{_pnl_sign(rpnl)}</div>
+        </div>
+        <div class="coin-pnl-card">
+            <div class="coin-pnl-card__label">未实现 PnL</div>
+            <div class="coin-pnl-card__value" style="color:{upnl_color}">{_pnl_sign(upnl)}</div>
+        </div>
+        <div class="coin-pnl-card">
+            <div class="coin-pnl-card__label">总 PnL</div>
+            <div class="coin-pnl-card__value" style="color:{tpnl_color}">{_pnl_sign(tpnl)}</div>
+        </div>
+        <div class="coin-pnl-card">
+            <div class="coin-pnl-card__label">最大回撤</div>
+            <div class="coin-pnl-card__value" style="color:{StarGold.RED}">-${stats['max_dd']:,.2f}</div>
+        </div>
+        <div class="coin-pnl-card">
+            <div class="coin-pnl-card__label">盈亏比</div>
+            <div class="coin-pnl-card__value" style="color:{StarGold.GOLD}">
+                {'∞' if stats['profit_factor'] == float('inf') else f"{stats['profit_factor']:.2f}"}
+            </div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # Data metrics grid: 4x2
+    avg_hold_s = stats["avg_hold"]
+    if avg_hold_s >= 3600:
+        hold_str = f"{avg_hold_s/3600:.1f}h"
+    elif avg_hold_s >= 60:
+        hold_str = f"{avg_hold_s/60:.0f}m"
+    else:
+        hold_str = f"{avg_hold_s:.0f}s"
+
+    max_streak_val = 4 if "BTC" in sym else 3
+    cd_str = f'<span style="color:{StarGold.ORANGE}">冷静期中</span>' if snap.cooldown_active else f'<span style="color:{StarGold.GREEN}">正常</span>'
+
+    st.markdown(f"""
+    <div class="coin-detail-grid">
+        <div class="coin-metric">
+            <div class="coin-metric__label">总交易</div>
+            <div class="coin-metric__value">{stats['total']}</div>
+            <div class="coin-metric__sub">胜 {stats['win_count']} / 败 {stats['loss_count']}</div>
+        </div>
+        <div class="coin-metric">
+            <div class="coin-metric__label">胜率</div>
+            <div class="coin-metric__value" style="color:{StarGold.GREEN if stats['win_rate'] >= 55 else StarGold.ORANGE}">{stats['win_rate']:.1f}%</div>
+            <div class="coin-metric__sub">执行 {stats['executed']} / 拒绝 {stats['rejected']}</div>
+        </div>
+        <div class="coin-metric">
+            <div class="coin-metric__label">平均盈利</div>
+            <div class="coin-metric__value" style="color:{StarGold.GREEN}">{_pnl_sign(stats['avg_win'])}</div>
+            <div class="coin-metric__sub">最大: {_pnl_sign(stats['max_win'])}</div>
+        </div>
+        <div class="coin-metric">
+            <div class="coin-metric__label">平均亏损</div>
+            <div class="coin-metric__value" style="color:{StarGold.RED}">{_pnl_sign(stats['avg_loss'])}</div>
+            <div class="coin-metric__sub">最大: {_pnl_sign(stats['max_loss'])}</div>
+        </div>
+        <div class="coin-metric">
+            <div class="coin-metric__label">Omega Ω</div>
+            <div class="coin-metric__value" style="color:{StarGold.GOLD}">{snap.omega:.3f}</div>
+            <div class="coin-metric__sub">入场均Ω: {stats['avg_omega']:.3f}</div>
+        </div>
+        <div class="coin-metric">
+            <div class="coin-metric__label">Kappa κ</div>
+            <div class="coin-metric__value">{snap.kappa:.6f}</div>
+            <div class="coin-metric__sub">ATR(14): {snap.atr_14:,.2f}</div>
+        </div>
+        <div class="coin-metric">
+            <div class="coin-metric__label">平均持仓时间</div>
+            <div class="coin-metric__value">{hold_str}</div>
+            <div class="coin-metric__sub">冷却拦截: {stats['cooldown_blocked']}</div>
+        </div>
+        <div class="coin-metric">
+            <div class="coin-metric__label">连亏 / 冷静期</div>
+            <div class="coin-metric__value">{snap.consecutive_sl}/{max_streak_val}</div>
+            <div class="coin-metric__sub">{cd_str}</div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # Position info (if open)
+    if snap.position_open:
+        pos_side = "LONG" if snap.position_side == "BUY" else "SHORT"
+        pos_color = StarGold.GREEN if snap.position_side == "BUY" else StarGold.RED
+        pnl_color = StarGold.GREEN if snap.position_pnl >= 0 else StarGold.RED
+        st.markdown(f"""
+        <div class="agent-card" style="border-left: 3px solid {pos_color}">
+            <div style="display:flex; justify-content:space-between; align-items:center">
+                <span style="color:{pos_color}; font-weight:bold; font-size:1.1em">{pos_side} 持仓中</span>
+                <span style="color:{pnl_color}; font-weight:bold; font-size:1.3em; font-family:Courier New">{_pnl_sign(snap.position_pnl)}</span>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:10px">
+                <div class="metric-box">
+                    <div class="metric-box__label">入场价</div>
+                    <div class="metric-box__value">{snap.position_entry:,.2f}</div>
+                </div>
+                <div class="metric-box">
+                    <div class="metric-box__label">数量</div>
+                    <div class="metric-box__value">{snap.position_qty:.4f}</div>
+                </div>
+                <div class="metric-box">
+                    <div class="metric-box__label">止损价</div>
+                    <div class="metric-box__value" style="color:{StarGold.RED}">{snap.position_sl:,.2f}</div>
+                </div>
+                <div class="metric-box">
+                    <div class="metric-box__label">当前价</div>
+                    <div class="metric-box__value">{snap.price:,.2f}</div>
+                </div>
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    # Charts: cumulative PnL + per-trade PnL
+    if HAS_PLOTLY and stats["cum_pnl"]:
+        col1, col2 = st.columns(2)
+        with col1:
+            fig = go.Figure()
+            fig.add_trace(go.Scatter(
+                x=list(range(1, len(stats["cum_pnl"]) + 1)),
+                y=stats["cum_pnl"],
+                mode="lines+markers",
+                line=dict(color=sym_color, width=2),
+                marker=dict(size=5),
+                fill="tozeroy",
+                fillcolor=f"rgba({int(sym_color[1:3],16)},{int(sym_color[3:5],16)},{int(sym_color[5:7],16)},0.08)",
+                name="累计PnL",
+            ))
+            fig.add_hline(y=0, line_dash="dot", line_color=StarGold.MUTED, opacity=0.5)
+            fig.update_layout(
+                title=f"{sym_short} 累计 PnL",
+                height=280,
+                paper_bgcolor=StarGold.BG,
+                plot_bgcolor=StarGold.PLOT,
+                font=dict(color=StarGold.TEXT, family="Courier New", size=11),
+                margin=dict(l=50, r=20, t=40, b=30),
+                xaxis=dict(title="Trade #", gridcolor="#1e1e1e"),
+                yaxis=dict(title="USD", gridcolor="#1e1e1e"),
+                showlegend=False,
+            )
+            st.plotly_chart(fig, use_container_width=True)
+
+        with col2:
+            trade_pnls = [t.pnl_usd for t in stats["trades"]]
+            colors = [StarGold.GREEN if p >= 0 else StarGold.RED for p in trade_pnls]
+            fig2 = go.Figure(go.Bar(
+                x=list(range(1, len(trade_pnls) + 1)),
+                y=trade_pnls,
+                marker_color=colors,
+            ))
+            fig2.add_hline(y=0, line_dash="dot", line_color=StarGold.MUTED, opacity=0.5)
+            fig2.update_layout(
+                title=f"{sym_short} 逐笔 PnL",
+                height=280,
+                paper_bgcolor=StarGold.BG,
+                plot_bgcolor=StarGold.PLOT,
+                font=dict(color=StarGold.TEXT, family="Courier New", size=11),
+                margin=dict(l=50, r=20, t=40, b=30),
+                xaxis=dict(title="Trade #", gridcolor="#1e1e1e"),
+                yaxis=dict(title="USD", gridcolor="#1e1e1e"),
+            )
+            st.plotly_chart(fig2, use_container_width=True)
+
+    # Recent trades table for this coin
+    sym_trades_recent = list(reversed(stats["trades"][-20:]))
+    if sym_trades_recent:
+        rows_html = []
+        for t in sym_trades_recent:
+            pnl_cls = "trade-win" if t.outcome == "tp" else "trade-loss"
+            pnl_pct = ((t.exit_price - t.entry_price) / t.entry_price * 100) if t.entry_price > 0 else 0.0
+            if t.side == "SELL":
+                pnl_pct = -pnl_pct
+            hold = t.closed_at - t.opened_at if t.closed_at > 0 and t.opened_at > 0 else 0
+            if hold >= 3600:
+                hold_str = f"{hold/3600:.1f}h"
+            elif hold >= 60:
+                hold_str = f"{hold/60:.0f}m"
+            else:
+                hold_str = f"{hold:.0f}s"
+            rows_html.append(
+                f"<tr>"
+                f"<td>{_ts_fmt(t.closed_at)}</td>"
+                f"<td>{t.side}</td>"
+                f"<td>{t.entry_price:,.2f}</td>"
+                f"<td>{t.exit_price:,.2f}</td>"
+                f"<td>{t.quantity:.4f}</td>"
+                f"<td class='{pnl_cls}'>{_pnl_sign(t.pnl_usd)}</td>"
+                f"<td class='{pnl_cls}'>{pnl_pct:+.2f}%</td>"
+                f"<td>Ω {t.omega_at_entry:.2f}</td>"
+                f"<td>{hold_str}</td>"
+                f"<td>{t.signal_type}</td>"
+                f"</tr>"
+            )
+
+        st.markdown(f"""
+        <table class="signal-table">
+            <thead>
+                <tr>
+                    <th>平仓时间</th><th>方向</th><th>入场</th><th>出场</th>
+                    <th>数量</th><th>PnL</th><th>收益率</th><th>入场Ω</th>
+                    <th>持仓</th><th>信号</th>
+                </tr>
+            </thead>
+            <tbody>
+                {"".join(rows_html)}
+            </tbody>
+        </table>
+        """, unsafe_allow_html=True)
+    else:
+        st.info(f"{sym_short} 暂无交易记录")
+
+
+# ---------------------------------------------------------------------------
 # Render: Demo mode (when no live state)
 # ---------------------------------------------------------------------------
 def render_demo_state() -> DashboardState:
@@ -712,6 +1098,9 @@ def main() -> None:
     # Render all panels
     render_summary(state)
     render_agent_cards(state)
+
+    # Per-coin detail panel (收益详情 & 数据指标)
+    render_coin_detail(state)
 
     # Two-column layout for charts
     col_left, col_right = st.columns([3, 2])

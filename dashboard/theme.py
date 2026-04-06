@@ -217,5 +217,95 @@ GLOBAL_CSS = """
     .omega-mid { background: linear-gradient(90deg, #2ecc71, #f39c12); }
     .omega-high { background: linear-gradient(90deg, #f39c12, #e74c3c); }
     .omega-vacuum { background: linear-gradient(90deg, #e74c3c, #d4af37); }
+
+    /* --- Per-Coin Detail Panel --- */
+    .coin-detail-header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 16px;
+    }
+    .coin-detail-header__symbol {
+        font-size: 1.6em;
+        font-weight: bold;
+        font-family: 'Courier New', monospace;
+    }
+    .coin-detail-header__price {
+        font-size: 1.3em;
+        color: #e8e4dc;
+        font-family: 'Courier New', monospace;
+    }
+    .coin-detail-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+        margin-bottom: 16px;
+    }
+    .coin-metric {
+        background: #0e0e0e;
+        border: 1px solid #1e1e1e;
+        border-radius: 8px;
+        padding: 12px 14px;
+    }
+    .coin-metric__label {
+        font-size: 0.7em;
+        color: #8a8580;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        margin-bottom: 4px;
+    }
+    .coin-metric__value {
+        font-size: 1.2em;
+        font-weight: bold;
+        color: #e8e4dc;
+        font-family: 'Courier New', monospace;
+    }
+    .coin-metric__sub {
+        font-size: 0.75em;
+        color: #8a8580;
+        margin-top: 2px;
+    }
+    .coin-pnl-row {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 10px;
+        margin-bottom: 16px;
+    }
+    .coin-pnl-card {
+        background: #121212;
+        border: 1px solid #1e1e1e;
+        border-radius: 8px;
+        padding: 14px;
+        text-align: center;
+    }
+    .coin-pnl-card__label {
+        font-size: 0.72em;
+        color: #8a8580;
+        text-transform: uppercase;
+        margin-bottom: 6px;
+    }
+    .coin-pnl-card__value {
+        font-size: 1.4em;
+        font-weight: bold;
+        font-family: 'Courier New', monospace;
+    }
+    .coin-tabs {
+        display: flex;
+        gap: 2px;
+        margin-bottom: 12px;
+        border-bottom: 2px solid #1e1e1e;
+    }
+    .coin-tab {
+        padding: 8px 18px;
+        font-size: 0.9em;
+        color: #8a8580;
+        font-family: 'Courier New', monospace;
+        cursor: pointer;
+        border-bottom: 2px solid transparent;
+    }
+    .coin-tab.active {
+        color: #d4af37;
+        border-bottom: 2px solid #d4af37;
+    }
 </style>
 """
