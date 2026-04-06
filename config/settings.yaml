@@ -1,0 +1,96 @@
+# 6-Strategy Trading System Configuration
+# =========================================
+
+# Trading symbols (6 independent agents)
+symbols:
+  - BTCUSDT
+  - ETHUSDT
+  - SOLUSDT
+  - BNBUSDT
+  - XRPUSDT
+  - DOGEUSDT
+
+# Exchange settings
+exchange:
+  testnet: false
+  leverage: 30
+  margin_type: CROSSED  # CROSSED or ISOLATED
+
+# Risk management
+risk:
+  risk_per_trade_pct: 0.015   # 1.5% of balance per trade
+  max_position_size: 1.0       # Max fraction of leveraged balance
+  base_position_size: 0.1
+
+# Streak cooldown (口径B)
+streak_cooldown:
+  enabled: true
+  state_file: data/streak_state.json
+  # Per-symbol overrides (defaults: BTC=4/240, others=3/200)
+  overrides: {}
+
+# Strategy 1: BTC01 Entry Filter
+btc01_filter:
+  enabled: true
+  # Per-symbol config overrides (see strategies/btc01_filter.py for defaults)
+
+# Strategy 2: Year1 Optimization Filter
+year1_opt_filter:
+  enabled: true
+
+# Strategy 3: Interceptor (Triple Gate)
+interceptor:
+  enabled: true
+  pressure_gate:
+    omega_gate: 2.8
+    impulse_window_minutes: 3
+    omega_from: 1.2
+    omega_to: 2.8
+  consistency_gate:
+    enabled: true
+    min_win_rate: 0.75
+    law_drift_floor: 0.60
+  liquidity_gate:
+    enabled: true
+    max_impact_fraction: 0.001
+    min_notional_usd: 500000
+
+# Strategy 4: Omega Factor Weights
+omega_weights:
+  enabled: true
+  lift_min: 1.5
+
+# Strategy 5: Evolution Engine
+evolution_engine:
+  enabled: true
+  decay_threshold: 0.15
+  downweight_factor: 0.82
+  stability_alpha_ready: 0.85
+
+# Strategy 6: PnL Manager
+pnl_manager:
+  enabled: true
+  tiers:
+    - name: "Tier 1 (Break-even)"
+      pnl_percentage: 0.50
+      reduce_position: 0.30
+      stop_loss_action: move_to_entry
+    - name: "Tier 2 (Terminal)"
+      pnl_percentage: 1.00
+      reduce_position: 1.00
+      stop_loss_action: close_all
+  dynamic_stop_loss:
+    omega_collapse_threshold: 1.5
+    time_window_minutes: 3
+
+# Logging
+logging:
+  level: INFO
+  log_dir: logs
+
+# Trading loop
+trading:
+  poll_interval_s: 3.0
+  heartbeat_interval_s: 30.0
+  kline_interval: 3m
+  min_bars_before_trading: 100

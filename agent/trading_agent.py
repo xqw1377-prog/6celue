@@ -1,0 +1,442 @@
+"""
+Independent Trading Agent: one per symbol.
+
+Each agent:
+- Maintains its own PhysicsEngine with rolling kline window
+- Runs all 6 strategies on every signal
+- Manages its own position state and streak cooldown
+- Places orders independently via the shared Binance client
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from core.logic_alignment import SignalResult, SignalType, TradeSide, compute_signal
+from core.physics_engine import PhysicsEngine, PhysicsSnapshot
+from core.truth import DEFAULT_LEVERAGE, POLL_INTERVAL_S
+from exchange.binance_client import BinanceClient, OrderResult
+from risk.position_sizer import PositionParams, PositionResult, compute_position
+from risk.streak_cooldown import StreakStateManager
+from strategies.base import BaseStrategy, StrategyVerdict, Verdict
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class AgentConfig:
+    """Configuration for a single trading agent."""
+    symbol: str = "BTCUSDT"
+    leverage: int = DEFAULT_LEVERAGE
+    dry_run: bool = True
+    risk_per_trade_pct: float = 0.015
+    min_bars_before_trading: int = 100  # Need enough bars to compute physics
+
+
+@dataclass
+class AgentPosition:
+    """Current position state."""
+    is_open: bool = False
+    side: str = ""
+    entry_price: float = 0.0
+    quantity: float = 0.0
+    stop_loss: float = 0.0
+    take_profit_targets: list[float] = field(default_factory=list)
+    signal_id: str = ""
+    opened_at: float = 0.0
+    pnl_usd: float = 0.0
+
+
+class TradingAgent:
+    """
+    Independent per-symbol trading agent.
+
+    Lifecycle:
+    1. Initialize with symbol and strategies
+    2. Feed kline bars via on_kline()
+    3. Agent computes physics -> signal -> strategy pipeline
+    4. If all strategies pass, execute trade via Binance client
+    5. Manage position (stop-loss, take-profit tiers)
+    """
+
+    def __init__(
+        self,
+        config: AgentConfig,
+        strategies: list[BaseStrategy],
+        binance_client: BinanceClient,
+        streak_manager: StreakStateManager,
+    ) -> None:
+        self._config = config
+        self._strategies = strategies
+        self._client = binance_client
+        self._streak = streak_manager
+        self._physics = PhysicsEngine()
+        self._position = AgentPosition()
+        self._signal_counter = 0
+        self._logger = logging.getLogger(f"agent.{config.symbol}")
+        self._last_signal: SignalResult | None = None
+        self._initialized = False
+
+    @property
+    def symbol(self) -> str:
+        return self._config.symbol
+
+    @property
+    def position(self) -> AgentPosition:
+        return self._position
+
+    @property
+    def is_ready(self) -> bool:
+        """Agent has enough bars to start trading."""
+        return self._physics.bar_count >= self._config.min_bars_before_trading
+
+    async def initialize(self) -> None:
+        """Initialize the agent: set leverage, load historical klines."""
+        sym = self._config.symbol
+        self._logger.info("[%s] Initializing agent, leverage=%dx", sym, self._config.leverage)
+
+        if not self._config.dry_run:
+            try:
+                await self._client.set_leverage(sym, self._config.leverage)
+                self._logger.info("[%s] Leverage set to %dx", sym, self._config.leverage)
+            except Exception as e:
+                self._logger.error("[%s] Failed to set leverage: %s", sym, e)
+
+        # Load historical klines to warm up physics engine
+        try:
+            klines = await self._client.get_klines(sym, interval="3m", limit=500)
+            for bar in klines:
+                self._physics.update(bar)
+            self._logger.info(
+                "[%s] Loaded %d historical bars, physics ready=%s",
+                sym, len(klines), self.is_ready,
+            )
+        except Exception as e:
+            self._logger.error("[%s] Failed to load historical klines: %s", sym, e)
+
+        self._initialized = True
+
+    async def on_kline(self, symbol: str, bar: dict[str, Any]) -> None:
+        """
+        Process a new kline bar from WebSocket.
+
+        This is the main entry point called on every 3-minute bar.
+        """
+        if symbol.upper() != self._config.symbol:
+            return
+
+        # Update physics engine
+        snapshot = self._physics.update(bar)
+
+        # Only process closed bars for signal generation
+        if not bar.get("is_closed", False):
+            # Still update position monitoring on tick
+            await self._monitor_position(snapshot)
+            return
+
+        if not self.is_ready:
+            return
+
+        # Compute signal from physics
+        signal = compute_signal(snapshot)
+        self._last_signal = signal
+
+        # If we have an open position, monitor it
+        if self._position.is_open:
+            await self._monitor_position(snapshot)
+            return
+
+        # No position: evaluate for new entry
+        if signal.is_actionable:
+            await self._evaluate_and_execute(signal, snapshot)
+
+    async def _evaluate_and_execute(
+        self, signal: SignalResult, snapshot: PhysicsSnapshot
+    ) -> None:
+        """Run the signal through all 6 strategies and execute if all pass."""
+        sym = self._config.symbol
+
+        # Check streak cooldown first
+        can_enter, cooldown_reason = self._streak.can_enter(sym)
+        if not can_enter:
+            self._logger.info("[%s] Blocked by cooldown: %s", sym, cooldown_reason)
+            return
+
+        # Collect market context for strategies
+        context = await self._gather_context()
+
+        # Run all strategies
+        verdicts: list[StrategyVerdict] = []
+        position_multiplier = 1.0
+        adjusted_stop_loss = signal.stop_loss
+        take_profit_targets: list[float] = []
+        rejected = False
+
+        for strategy in self._strategies:
+            verdict = strategy.evaluate(signal, snapshot, sym, context)
+            verdicts.append(verdict)
+
+            if verdict.verdict == Verdict.REJECT:
+                self._logger.info(
+                    "[%s] REJECTED by %s: %s",
+                    sym, verdict.strategy_name, verdict.reason,
+                )
+                rejected = True
+                break
+
+            # Accumulate adjustments
+            position_multiplier *= verdict.position_multiplier
+            if verdict.adjusted_stop_loss is not None:
+                adjusted_stop_loss = verdict.adjusted_stop_loss
+            if verdict.take_profit_targets:
+                take_profit_targets = verdict.take_profit_targets
+
+        if rejected:
+            return
+
+        # All strategies passed - execute trade
+        self._signal_counter += 1
+        signal_id = f"{sym}_{self._signal_counter}_{int(time.time())}"
+
+        self._logger.info(
+            "[%s] ALL STRATEGIES PASSED: signal=%s side=%s omega=%.4f multiplier=%.2f",
+            sym, signal.signal_type.value, signal.side.value,
+            snapshot.omega, position_multiplier,
+        )
+
+        await self._execute_entry(
+            signal=signal,
+            snapshot=snapshot,
+            signal_id=signal_id,
+            position_multiplier=position_multiplier,
+            stop_loss=adjusted_stop_loss,
+            take_profit_targets=take_profit_targets,
+        )
+
+    async def _execute_entry(
+        self,
+        signal: SignalResult,
+        snapshot: PhysicsSnapshot,
+        signal_id: str,
+        position_multiplier: float,
+        stop_loss: float,
+        take_profit_targets: list[float],
+    ) -> None:
+        """Execute a trade entry."""
+        sym = self._config.symbol
+
+        # Compute position size
+        balance = 0.0
+        if not self._config.dry_run:
+            try:
+                balance = await self._client.get_usdt_balance()
+            except Exception as e:
+                self._logger.error("[%s] Failed to get balance: %s", sym, e)
+                return
+        else:
+            balance = 10000.0  # Dry-run simulated balance
+
+        pos_params = PositionParams(
+            symbol=sym,
+            side=signal.side.value,
+            entry_price=signal.entry_price,
+            stop_loss=stop_loss,
+            available_balance=balance,
+            leverage=self._config.leverage,
+            risk_per_trade_pct=self._config.risk_per_trade_pct,
+            position_multiplier=position_multiplier,
+        )
+        pos_result = compute_position(pos_params)
+
+        if pos_result.quantity <= 0:
+            self._logger.warning("[%s] Position size is zero, skipping", sym)
+            return
+
+        order_side = "BUY" if signal.side == TradeSide.LONG else "SELL"
+
+        self._logger.info(
+            "[%s] EXECUTING %s: qty=%.6f entry=%.4f sl=%.4f leverage=%dx id=%s",
+            sym, order_side, pos_result.quantity, signal.entry_price,
+            stop_loss, self._config.leverage, signal_id,
+        )
+
+        if self._config.dry_run:
+            self._logger.info("[%s] DRY RUN - no order placed", sym)
+        else:
+            # Place market order
+            order = await self._client.place_market_order(
+                sym, order_side, pos_result.quantity
+            )
+            if order.error:
+                self._logger.error("[%s] Order failed: %s", sym, order.error)
+                return
+            self._logger.info(
+                "[%s] Order filled: id=%d status=%s avg_price=%s",
+                sym, order.order_id, order.status, order.avg_price,
+            )
+
+            # Place stop-loss order
+            sl_side = "SELL" if signal.side == TradeSide.LONG else "BUY"
+            sl_order = await self._client.place_stop_market_order(
+                sym, sl_side, pos_result.quantity, stop_loss
+            )
+            if sl_order.error:
+                self._logger.error("[%s] SL order failed: %s", sym, sl_order.error)
+
+            # Place take-profit orders
+            for i, tp_price in enumerate(take_profit_targets):
+                tp_side = sl_side
+                tp_qty = pos_result.quantity * (0.3 if i == 0 else 0.7)
+                tp_order = await self._client.place_take_profit_market_order(
+                    sym, tp_side, tp_qty, tp_price
+                )
+                if tp_order.error:
+                    self._logger.error(
+                        "[%s] TP order %d failed: %s", sym, i + 1, tp_order.error
+                    )
+
+        # Update position state
+        self._position = AgentPosition(
+            is_open=True,
+            side=order_side,
+            entry_price=signal.entry_price,
+            quantity=pos_result.quantity,
+            stop_loss=stop_loss,
+            take_profit_targets=take_profit_targets,
+            signal_id=signal_id,
+            opened_at=time.time(),
+        )
+
+    async def _monitor_position(self, snapshot: PhysicsSnapshot) -> None:
+        """Monitor an open position for exit conditions."""
+        if not self._position.is_open:
+            return
+
+        sym = self._config.symbol
+        current_price = snapshot.close
+
+        # Check stop-loss hit
+        if self._position.side == "BUY":
+            if current_price <= self._position.stop_loss:
+                self._logger.info("[%s] STOP-LOSS HIT at %.4f", sym, current_price)
+                await self._close_position("sl")
+                return
+            # Check take-profit
+            for i, tp in enumerate(self._position.take_profit_targets):
+                if current_price >= tp:
+                    self._logger.info("[%s] TAKE-PROFIT %d HIT at %.4f", sym, i + 1, current_price)
+                    await self._close_position("tp")
+                    return
+        else:  # SELL
+            if current_price >= self._position.stop_loss:
+                self._logger.info("[%s] STOP-LOSS HIT at %.4f", sym, current_price)
+                await self._close_position("sl")
+                return
+            for i, tp in enumerate(self._position.take_profit_targets):
+                if current_price <= tp:
+                    self._logger.info("[%s] TAKE-PROFIT %d HIT at %.4f", sym, i + 1, current_price)
+                    await self._close_position("tp")
+                    return
+
+        # Compute unrealized PnL
+        if self._position.side == "BUY":
+            self._position.pnl_usd = (current_price - self._position.entry_price) * self._position.quantity
+        else:
+            self._position.pnl_usd = (self._position.entry_price - current_price) * self._position.quantity
+
+    async def _close_position(self, outcome: str) -> None:
+        """Close the current position and record outcome."""
+        sym = self._config.symbol
+
+        if not self._config.dry_run:
+            try:
+                await self._client.cancel_all_orders(sym)
+                result = await self._client.close_position(sym)
+                if result and result.error:
+                    self._logger.error("[%s] Close position failed: %s", sym, result.error)
+            except Exception as e:
+                self._logger.error("[%s] Error closing position: %s", sym, e)
+
+        self._logger.info(
+            "[%s] POSITION CLOSED: outcome=%s pnl=%.4f entry=%.4f id=%s",
+            sym, outcome, self._position.pnl_usd,
+            self._position.entry_price, self._position.signal_id,
+        )
+
+        # Record outcome for streak tracking
+        self._streak.record_outcome(sym, outcome)
+
+        # Record for evolution engine
+        for strategy in self._strategies:
+            if hasattr(strategy, "record_outcome"):
+                strategy.record_outcome(sym, outcome == "tp")
+
+        # Reset position
+        self._position = AgentPosition()
+
+    async def _gather_context(self) -> dict[str, Any]:
+        """Gather additional market context for strategy evaluation."""
+        sym = self._config.symbol
+        context: dict[str, Any] = {}
+
+        if self._config.dry_run:
+            return context
+
+        try:
+            # Funding rate
+            context["funding_rate"] = await self._client.get_funding_rate(sym)
+        except Exception:
+            pass
+
+        try:
+            # Long/short ratio
+            context["ls_ratio"] = await self._client.get_long_short_ratio(sym)
+        except Exception:
+            pass
+
+        try:
+            # Open interest
+            oi = await self._client.get_open_interest(sym)
+            context["oi_change_pct"] = 0.0  # Would need historical to compute change
+        except Exception:
+            pass
+
+        try:
+            # Order book depth for liquidity gate
+            book = await self._client.get_order_book(sym, limit=20)
+            bids = book.get("bids", [])
+            asks = book.get("asks", [])
+            bid_notional = sum(float(b[0]) * float(b[1]) for b in bids[:10])
+            ask_notional = sum(float(a[0]) * float(a[1]) for a in asks[:10])
+            context["bid_notional_usd"] = bid_notional
+            context["ask_notional_usd"] = ask_notional
+            if bids and asks:
+                mid = (float(bids[0][0]) + float(asks[0][0])) / 2
+                spread = float(asks[0][0]) - float(bids[0][0])
+                context["impact_fraction"] = spread / mid if mid > 0 else 0
+        except Exception:
+            pass
+
+        return context
+
+    def get_status(self) -> dict[str, Any]:
+        """Get agent status for monitoring."""
+        snap = self._physics.latest
+        return {
+            "symbol": self._config.symbol,
+            "ready": self.is_ready,
+            "bar_count": self._physics.bar_count,
+            "position_open": self._position.is_open,
+            "position_side": self._position.side,
+            "position_pnl": self._position.pnl_usd,
+            "last_signal": self._last_signal.signal_type.value if self._last_signal else "NONE",
+            "omega": snap.omega if snap else 0.0,
+            "price": snap.close if snap else 0.0,
+            "dry_run": self._config.dry_run,
+        }
