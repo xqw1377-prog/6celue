@@ -11,6 +11,7 @@ Each agent:
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import time
@@ -131,12 +132,20 @@ class TradingAgent:
         if symbol.upper() != self._config.symbol:
             return
 
-        # Update physics engine
-        snapshot = self._physics.update(bar)
-
-        # Only process closed bars for signal generation
-        if not bar.get("is_closed", False):
-            # Still update position monitoring on tick
+        # Only feed closed bars into the physics rolling window;
+        # for intermediate ticks, just update the latest snapshot's price
+        # for position monitoring without corrupting the bar history.
+        is_closed = bar.get("is_closed", False)
+        if is_closed:
+            snapshot = self._physics.update(bar)
+        else:
+            # Use latest snapshot with updated close price for monitoring
+            snapshot = self._physics.latest
+            if snapshot is None:
+                return
+            # Create a lightweight copy with the tick's close price
+            snapshot = copy.copy(snapshot)
+            snapshot.close = bar.get("close", snapshot.close)
             await self._monitor_position(snapshot)
             return
 

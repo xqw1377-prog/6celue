@@ -16,8 +16,8 @@ import websockets
 
 logger = logging.getLogger(__name__)
 
-FUTURES_WS_URL = "wss://fstream.binance.com/ws"
-TESTNET_WS_URL = "wss://stream.binancefuture.com/ws"
+FUTURES_WS_URL = "wss://fstream.binance.com"
+TESTNET_WS_URL = "wss://stream.binancefuture.com"
 
 
 class BinanceWebSocket:
@@ -79,7 +79,7 @@ class BinanceWebSocket:
         # Build combined stream URL
         streams = [f"{s}@kline_{self._interval}" for s in self._symbols]
         stream_path = "/".join(streams)
-        url = f"{self._ws_url}/{stream_path}"
+        url = f"{self._ws_url}/stream?streams={stream_path}"
 
         logger.info("Connecting to WebSocket: %d streams", len(streams))
 
@@ -101,6 +101,10 @@ class BinanceWebSocket:
 
     async def _handle_message(self, data: dict[str, Any]) -> None:
         """Parse and dispatch a kline message."""
+        # Combined streams wrap the payload: {"stream":"...","data":{...}}
+        if "data" in data:
+            data = data["data"]
+
         event_type = data.get("e")
         if event_type != "kline":
             return
