@@ -493,8 +493,10 @@ class TradingAgent:
                                     for j, tp_price in enumerate(self._position.take_profit_targets):
                                         if j < len(self._position.tp_tiers_hit) and self._position.tp_tiers_hit[j]:
                                             continue
+                                        # Restore original 30%/70% split quantities
+                                        tp_qty = self._position.quantity * (0.3 if j == 0 else 0.7)
                                         await self._client.place_take_profit_market_order(
-                                            sym, sl_side, self._position.remaining_quantity, tp_price,
+                                            sym, sl_side, tp_qty, tp_price,
                                         )
                                 except Exception as e:
                                     self._logger.error("[%s] Failed to restore SL/TP: %s", sym, e)
