@@ -129,11 +129,11 @@ class PnlManagerStrategy(BaseStrategy):
                 },
             )
 
-        # --- Compute take-profit targets ---
-        tp_targets = self._compute_take_profit_targets(signal, snapshot)
-
-        # --- ATR-based stop-loss adjustment ---
+        # --- ATR-based stop-loss adjustment (compute first so TP targets align) ---
         adjusted_sl = self._compute_atr_stop(signal, snapshot)
+
+        # --- Compute take-profit targets using the ATR-adjusted SL ---
+        tp_targets = self._compute_take_profit_targets(signal, snapshot, adjusted_sl)
 
         return StrategyVerdict(
             strategy_name=self.name,
@@ -163,13 +163,15 @@ class PnlManagerStrategy(BaseStrategy):
         return min(size, MAX_POSITION_SIZE)
 
     def _compute_take_profit_targets(
-        self, signal: SignalResult, snapshot: PhysicsSnapshot
+        self, signal: SignalResult, snapshot: PhysicsSnapshot,
+        adjusted_sl: float | None = None,
     ) -> list[float]:
         """Compute price targets for each take-profit tier."""
-        if signal.stop_loss == 0 or signal.entry_price == 0:
+        sl = adjusted_sl if adjusted_sl is not None else signal.stop_loss
+        if sl == 0 or signal.entry_price == 0:
             return []
 
-        risk_distance = abs(signal.entry_price - signal.stop_loss)
+        risk_distance = abs(signal.entry_price - sl)
         targets: list[float] = []
 
         for tier in self._tiers:
