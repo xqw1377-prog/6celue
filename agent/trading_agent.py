@@ -158,7 +158,7 @@ class TradingAgent:
             # Create a lightweight copy with the tick's close price
             snapshot = copy.copy(snapshot)
             snapshot.close = bar.get("close", snapshot.close)
-            await self._monitor_position(snapshot)
+            await self._monitor_position(snapshot, is_closed_bar=False)
             return
 
         if not self.is_ready:
@@ -170,7 +170,7 @@ class TradingAgent:
 
         # If we have an open position, monitor it
         if self._position.is_open:
-            await self._monitor_position(snapshot)
+            await self._monitor_position(snapshot, is_closed_bar=True)
             return
 
         # No position: evaluate for new entry
@@ -370,7 +370,7 @@ class TradingAgent:
             quantity, self._position.remaining_quantity, reason,
         )
 
-    async def _monitor_position(self, snapshot: PhysicsSnapshot) -> None:
+    async def _monitor_position(self, snapshot: PhysicsSnapshot, is_closed_bar: bool = False) -> None:
         """Monitor an open position for exit conditions."""
         if not self._position.is_open:
             return
@@ -378,10 +378,12 @@ class TradingAgent:
         sym = self._config.symbol
         current_price = snapshot.close
 
-        # Track omega for collapse detection
-        self._omega_history.append(snapshot.omega)
-        if len(self._omega_history) > 20:
-            self._omega_history = self._omega_history[-20:]
+        # Only track omega from closed bars to avoid flooding with stale values
+        # from intermediate WebSocket ticks
+        if is_closed_bar:
+            self._omega_history.append(snapshot.omega)
+            if len(self._omega_history) > 20:
+                self._omega_history = self._omega_history[-20:]
 
         # --- Omega collapse emergency exit ---
         if self._detect_omega_collapse():

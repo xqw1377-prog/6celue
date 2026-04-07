@@ -238,6 +238,7 @@ class BinanceClient:
             "type": "STOP_MARKET",
             "quantity": f"{quantity:.8f}".rstrip("0").rstrip("."),
             "stopPrice": f"{stop_price:.8f}".rstrip("0").rstrip("."),
+            "reduceOnly": "true",
         }
         resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
         return self._parse_order_result(resp)
@@ -256,6 +257,7 @@ class BinanceClient:
             "type": "TAKE_PROFIT_MARKET",
             "quantity": f"{quantity:.8f}".rstrip("0").rstrip("."),
             "stopPrice": f"{stop_price:.8f}".rstrip("0").rstrip("."),
+            "reduceOnly": "true",
         }
         resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
         return self._parse_order_result(resp)
