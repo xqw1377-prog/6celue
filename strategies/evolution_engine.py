@@ -72,14 +72,27 @@ class EvolutionEngineStrategy(BaseStrategy):
         if state.total_trades > 0:
             state.realtime_win_rate = state.winning_trades / state.total_trades
 
+        # Update stability_alpha: EMA of (1 - |drift|).
+        # Measures how closely real-time performance tracks the historical
+        # baseline.  When the strategy performs consistently near its
+        # baseline over many trades, alpha climbs toward 1.0 and
+        # eventually triggers logic-version evolution.
+        drift = state.realtime_win_rate - state.historical_win_rate
+        consistency = max(0.0, 1.0 - abs(drift) / EVOLUTION_DECAY_THRESHOLD)
+        ema_weight = 0.15  # smoothing factor — higher = faster adaptation
+        state.stability_alpha = (
+            state.stability_alpha * (1 - ema_weight) + consistency * ema_weight
+        )
+
         # Check for decay
-        delta = state.realtime_win_rate - state.historical_win_rate
-        if delta < -EVOLUTION_DECAY_THRESHOLD:
+        if drift < -EVOLUTION_DECAY_THRESHOLD:
             self._apply_decay(state)
 
         # Check for evolution
         if state.stability_alpha >= EVOLUTION_STABILITY_ALPHA:
             self._evolve(state)
+            # Reset alpha after evolution so the next version must re-earn it
+            state.stability_alpha = 0.0
 
     def set_historical_baseline(self, symbol: str, win_rate: float) -> None:
         """Set the historical win-rate baseline for drift detection."""

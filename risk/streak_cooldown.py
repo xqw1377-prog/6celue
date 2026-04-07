@@ -132,7 +132,9 @@ class StreakStateManager:
         state.last_outcome = outcome
         state.last_outcome_ts = time.time()
 
-        if outcome == "sl":
+        if outcome in ("sl", "omega_collapse"):
+            # omega_collapse is an emergency exit under adverse conditions;
+            # treat it the same as a stop-loss for streak tracking purposes.
             state.consecutive_sl += 1
             threshold, cooldown_bars = streak_params_for_symbol(sym)
             if state.consecutive_sl >= threshold:
