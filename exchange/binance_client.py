@@ -284,7 +284,17 @@ class BinanceClient:
 
         side = "SELL" if amount > 0 else "BUY"
         qty = abs(amount)
-        return await self.place_market_order(symbol, side, qty)
+        # Use reduceOnly to prevent opening a reverse position if an
+        # exchange-side SL/TP fills between get_position and this order.
+        params = {
+            "symbol": symbol,
+            "side": side,
+            "type": "MARKET",
+            "quantity": f"{qty:.8f}".rstrip("0").rstrip("."),
+            "reduceOnly": "true",
+        }
+        resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
+        return self._parse_order_result(resp)
 
     # -----------------------------------------------------------------------
     # Market Data

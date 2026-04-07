@@ -669,8 +669,11 @@ def compute_metrics(results: dict[str, Any]) -> str:
     n_years = len(years_sorted)
 
     # CAGR (Compound Annual Growth Rate)
-    if n_years > 0 and initial > 0 and final > 0:
-        cagr = (final / initial) ** (1.0 / n_years) - 1
+    # Use actual time span from equity curve, not calendar year count,
+    # since data may span partial years (e.g. Mar 2022 – Mar 2026 = 4 years, not 5).
+    if equity_curve and len(equity_curve) >= 2 and initial > 0 and final > 0:
+        actual_years = (equity_curve[-1][0] - equity_curve[0][0]) / (365.25 * 24 * 3600)
+        cagr = (final / initial) ** (1.0 / actual_years) - 1 if actual_years > 0 else 0.0
     else:
         cagr = 0.0
 

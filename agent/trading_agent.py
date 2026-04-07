@@ -354,11 +354,13 @@ class TradingAgent:
         current = recent[-1]
         return peak >= OMEGA_VACUUM_THRESHOLD and current <= OMEGA_COLLAPSE_THRESHOLD
 
-    async def _partial_close(self, quantity: float, reason: str) -> None:
+    async def _partial_close(self, quantity: float, reason: str) -> bool:
         """Close a partial amount of the current position.
 
         Uses reduceOnly to prevent accidentally opening a reverse position
         if the exchange-side TP order already filled.
+
+        Returns True if the partial close succeeded (or dry_run), False on failure.
         """
         sym = self._config.symbol
         if not self._config.dry_run:
@@ -374,13 +376,14 @@ class TradingAgent:
             order = self._client._parse_order_result(resp)
             if order.error:
                 self._logger.error("[%s] Partial close failed: %s", sym, order.error)
-                return
+                return False
         self._position.remaining_quantity -= quantity
         self._logger.info(
             "[%s] PARTIAL CLOSE (%.0f%%): qty=%.6f remaining=%.6f reason=%s",
             sym, (quantity / self._position.quantity) * 100,
             quantity, self._position.remaining_quantity, reason,
         )
+        return True
 
     async def _monitor_position(self, snapshot: PhysicsSnapshot, is_closed_bar: bool = False) -> None:
         """Monitor an open position for exit conditions."""
@@ -449,7 +452,30 @@ class TradingAgent:
                             except Exception as e:
                                 self._logger.error("[%s] Failed to cancel orders: %s", sym, e)
                         # 2) Partial close with reduceOnly to avoid reverse position
-                        await self._partial_close(reduce_qty, "tier1_reduce_30pct")
+                        closed_ok = await self._partial_close(reduce_qty, "tier1_reduce_30pct")
+                        if not closed_ok:
+                            # Partial close failed — un-mark tier so it can retry next bar.
+                            # Re-place original SL/TP since we already cancelled them.
+                            self._position.tp_tiers_hit[i] = False
+                            self._logger.warning(
+                                "[%s] Tier 1 partial close failed, reverting tier hit flag", sym,
+                            )
+                            if not self._config.dry_run:
+                                try:
+                                    sl_side = "SELL" if self._position.side == "BUY" else "BUY"
+                                    await self._client.place_stop_market_order(
+                                        sym, sl_side, self._position.remaining_quantity,
+                                        self._position.stop_loss,
+                                    )
+                                    for j, tp_price in enumerate(self._position.take_profit_targets):
+                                        if j < len(self._position.tp_tiers_hit) and self._position.tp_tiers_hit[j]:
+                                            continue
+                                        await self._client.place_take_profit_market_order(
+                                            sym, sl_side, self._position.remaining_quantity, tp_price,
+                                        )
+                                except Exception as e:
+                                    self._logger.error("[%s] Failed to restore SL/TP: %s", sym, e)
+                            break
                         # 3) Move stop-loss to entry price (breakeven)
                         self._position.stop_loss = self._position.entry_price
                         # 4) Place new SL order for remaining quantity
