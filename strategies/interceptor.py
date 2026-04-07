@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from core.logic_alignment import SignalResult
+from core.logic_alignment import SignalResult, SignalType
 from core.physics_engine import PhysicsSnapshot
 from core.truth import (
     CONSISTENCY_LAW_DRIFT_FLOOR,
@@ -97,13 +97,19 @@ class InterceptorStrategy(BaseStrategy):
         self.record_omega(sym, snapshot.omega)
 
         # --- Gate 1: Pressure Gate (Omega impulse) ---
-        pressure_ok, pressure_reason = self._check_pressure_gate(sym, snapshot.omega)
-        if not pressure_ok:
-            return StrategyVerdict(
-                strategy_name=self.name,
-                verdict=Verdict.REJECT,
-                reason=f"Pressure gate: {pressure_reason}",
-            )
+        # GRINDER signals are low-omega edge plays; skip the pressure gate
+        # which requires high omega (designed for vacuum/singularity signals).
+        is_grinder = signal.signal_type in (
+            SignalType.GRINDER_HIGH, SignalType.GRINDER_LOW,
+        )
+        if not is_grinder:
+            pressure_ok, pressure_reason = self._check_pressure_gate(sym, snapshot.omega)
+            if not pressure_ok:
+                return StrategyVerdict(
+                    strategy_name=self.name,
+                    verdict=Verdict.REJECT,
+                    reason=f"Pressure gate: {pressure_reason}",
+                )
 
         # --- Gate 2: Consistency Gate (historical validation) ---
         consistency_ok, consistency_reason = self._check_consistency_gate(

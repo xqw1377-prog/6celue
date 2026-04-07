@@ -230,7 +230,7 @@ async def _heartbeat_loop(
                     available_balance=float(account_info.get("availableBalance", 0)),
                     margin_used=float(account_info.get("totalInitialMargin", 0)),
                     unrealized_pnl=float(account_info.get("totalUnrealizedProfit", 0)),
-                    margin_ratio=float(account_info.get("totalMarginBalance", 0)),
+                    margin_ratio=float(account_info.get("totalMaintMargin", 0)) / float(account_info.get("totalMarginBalance", 1) or 1),
                     timestamp=time.time(),
                 )
                 logger.info(

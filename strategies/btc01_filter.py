@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from core.logic_alignment import SignalResult, TradeSide
+from core.logic_alignment import SignalResult, SignalType, TradeSide
 from core.physics_engine import PhysicsSnapshot
 from strategies.base import BaseStrategy, StrategyVerdict, Verdict
 
@@ -96,21 +96,27 @@ class Btc01FilterStrategy(BaseStrategy):
                 reason=f"UTC hour {utc_hour} in exclusion list {cfg.exclude_hours_utc}",
             )
 
-        # Check Omega minimum for long side
-        if signal.side == TradeSide.LONG and snapshot.omega < cfg.omega_min_long:
-            return StrategyVerdict(
-                strategy_name=self.name,
-                verdict=Verdict.REJECT,
-                reason=f"Omega {snapshot.omega:.4f} < omega_min_long {cfg.omega_min_long}",
-            )
+        # Omega minimum checks only apply to SINGULARITY signals (high-omega vacuum).
+        # GRINDER signals are by definition low-omega edge plays and skip this gate.
+        is_singularity = signal.signal_type in (
+            SignalType.BUY_SINGULARITY, SignalType.SELL_SINGULARITY,
+        )
+        if is_singularity:
+            # Check Omega minimum for long side
+            if signal.side == TradeSide.LONG and snapshot.omega < cfg.omega_min_long:
+                return StrategyVerdict(
+                    strategy_name=self.name,
+                    verdict=Verdict.REJECT,
+                    reason=f"Omega {snapshot.omega:.4f} < omega_min_long {cfg.omega_min_long}",
+                )
 
-        # Check Omega minimum for short side
-        if signal.side == TradeSide.SHORT and snapshot.omega < cfg.omega_min_short:
-            return StrategyVerdict(
-                strategy_name=self.name,
-                verdict=Verdict.REJECT,
-                reason=f"Omega {snapshot.omega:.4f} < omega_min_short {cfg.omega_min_short}",
-            )
+            # Check Omega minimum for short side
+            if signal.side == TradeSide.SHORT and snapshot.omega < cfg.omega_min_short:
+                return StrategyVerdict(
+                    strategy_name=self.name,
+                    verdict=Verdict.REJECT,
+                    reason=f"Omega {snapshot.omega:.4f} < omega_min_short {cfg.omega_min_short}",
+                )
 
         return StrategyVerdict(
             strategy_name=self.name,

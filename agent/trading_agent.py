@@ -21,7 +21,13 @@ from typing import Any
 
 from core.logic_alignment import SignalResult, SignalType, TradeSide, compute_signal
 from core.physics_engine import PhysicsEngine, PhysicsSnapshot
-from core.truth import DEFAULT_LEVERAGE, POLL_INTERVAL_S
+from core.truth import (
+    DEFAULT_LEVERAGE,
+    OMEGA_COLLAPSE_THRESHOLD,
+    OMEGA_COLLAPSE_WINDOW_MIN,
+    OMEGA_VACUUM_THRESHOLD,
+    POLL_INTERVAL_S,
+)
 from exchange.binance_client import BinanceClient, OrderResult
 from risk.position_sizer import PositionParams, PositionResult, compute_position
 from risk.streak_cooldown import StreakStateManager
@@ -49,8 +55,10 @@ class AgentPosition:
     side: str = ""
     entry_price: float = 0.0
     quantity: float = 0.0
+    remaining_quantity: float = 0.0  # Tracks remaining after partial closes
     stop_loss: float = 0.0
     take_profit_targets: list[float] = field(default_factory=list)
+    tp_tiers_hit: list[bool] = field(default_factory=list)  # Track which TP tiers triggered
     signal_id: str = ""
     opened_at: float = 0.0
     pnl_usd: float = 0.0
@@ -85,6 +93,8 @@ class TradingAgent:
         self._logger = logging.getLogger(f"agent.{config.symbol}")
         self._last_signal: SignalResult | None = None
         self._initialized = False
+        # Omega history for collapse detection during open positions
+        self._omega_history: list[float] = []
 
     @property
     def symbol(self) -> str:
@@ -323,10 +333,41 @@ class TradingAgent:
             side=order_side,
             entry_price=signal.entry_price,
             quantity=pos_result.quantity,
+            remaining_quantity=pos_result.quantity,
             stop_loss=stop_loss,
             take_profit_targets=take_profit_targets,
+            tp_tiers_hit=[False] * len(take_profit_targets),
             signal_id=signal_id,
             opened_at=time.time(),
+        )
+        # Reset omega history for fresh collapse detection
+        self._omega_history.clear()
+
+    def _detect_omega_collapse(self) -> bool:
+        """Detect sudden Omega collapse during open position."""
+        if len(self._omega_history) < OMEGA_COLLAPSE_WINDOW_MIN:
+            return False
+        recent = self._omega_history[-OMEGA_COLLAPSE_WINDOW_MIN:]
+        if len(recent) < 2:
+            return False
+        peak = max(recent[:-1])
+        current = recent[-1]
+        return peak >= OMEGA_VACUUM_THRESHOLD and current <= OMEGA_COLLAPSE_THRESHOLD
+
+    async def _partial_close(self, quantity: float, reason: str) -> None:
+        """Close a partial amount of the current position."""
+        sym = self._config.symbol
+        if not self._config.dry_run:
+            close_side = "SELL" if self._position.side == "BUY" else "BUY"
+            order = await self._client.place_market_order(sym, close_side, quantity)
+            if order.error:
+                self._logger.error("[%s] Partial close failed: %s", sym, order.error)
+                return
+        self._position.remaining_quantity -= quantity
+        self._logger.info(
+            "[%s] PARTIAL CLOSE (%.0f%%): qty=%.6f remaining=%.6f reason=%s",
+            sym, (quantity / self._position.quantity) * 100,
+            quantity, self._position.remaining_quantity, reason,
         )
 
     async def _monitor_position(self, snapshot: PhysicsSnapshot) -> None:
@@ -337,34 +378,81 @@ class TradingAgent:
         sym = self._config.symbol
         current_price = snapshot.close
 
-        # Check stop-loss hit
+        # Track omega for collapse detection
+        self._omega_history.append(snapshot.omega)
+        if len(self._omega_history) > 20:
+            self._omega_history = self._omega_history[-20:]
+
+        # --- Omega collapse emergency exit ---
+        if self._detect_omega_collapse():
+            self._logger.info(
+                "[%s] OMEGA COLLAPSE detected: emergency exit (omega=%.4f)",
+                sym, snapshot.omega,
+            )
+            await self._close_position("omega_collapse")
+            return
+
+        # --- Stop-loss check ---
         if self._position.side == "BUY":
             if current_price <= self._position.stop_loss:
                 self._logger.info("[%s] STOP-LOSS HIT at %.4f", sym, current_price)
                 await self._close_position("sl")
                 return
-            # Check take-profit
-            for i, tp in enumerate(self._position.take_profit_targets):
-                if current_price >= tp:
-                    self._logger.info("[%s] TAKE-PROFIT %d HIT at %.4f", sym, i + 1, current_price)
-                    await self._close_position("tp")
-                    return
         else:  # SELL
             if current_price >= self._position.stop_loss:
                 self._logger.info("[%s] STOP-LOSS HIT at %.4f", sym, current_price)
                 await self._close_position("sl")
                 return
-            for i, tp in enumerate(self._position.take_profit_targets):
-                if current_price <= tp:
-                    self._logger.info("[%s] TAKE-PROFIT %d HIT at %.4f", sym, i + 1, current_price)
+
+        # --- Tiered take-profit check ---
+        for i, tp in enumerate(self._position.take_profit_targets):
+            if i >= len(self._position.tp_tiers_hit) or self._position.tp_tiers_hit[i]:
+                continue  # Already triggered or invalid
+
+            tp_hit = False
+            if self._position.side == "BUY" and current_price >= tp:
+                tp_hit = True
+            elif self._position.side == "SELL" and current_price <= tp:
+                tp_hit = True
+
+            if tp_hit:
+                self._position.tp_tiers_hit[i] = True
+                if i == 0:
+                    # Tier 1: reduce 30%, move SL to entry (breakeven)
+                    reduce_qty = self._position.quantity * 0.30
+                    if reduce_qty > 0 and self._position.remaining_quantity > reduce_qty:
+                        self._logger.info(
+                            "[%s] TIER 1 HIT at %.4f: reducing 30%%, SL -> entry",
+                            sym, current_price,
+                        )
+                        await self._partial_close(reduce_qty, "tier1_reduce_30pct")
+                        # Move stop-loss to entry price (breakeven)
+                        self._position.stop_loss = self._position.entry_price
+                        # Update SL order on exchange
+                        if not self._config.dry_run:
+                            try:
+                                await self._client.cancel_all_orders(sym)
+                                sl_side = "SELL" if self._position.side == "BUY" else "BUY"
+                                await self._client.place_stop_market_order(
+                                    sym, sl_side, self._position.remaining_quantity,
+                                    self._position.entry_price,
+                                )
+                            except Exception as e:
+                                self._logger.error("[%s] Failed to update SL: %s", sym, e)
+                else:
+                    # Tier 2+: close all remaining
+                    self._logger.info(
+                        "[%s] TIER %d HIT at %.4f: closing all remaining",
+                        sym, i + 1, current_price,
+                    )
                     await self._close_position("tp")
                     return
 
         # Compute unrealized PnL
         if self._position.side == "BUY":
-            self._position.pnl_usd = (current_price - self._position.entry_price) * self._position.quantity
+            self._position.pnl_usd = (current_price - self._position.entry_price) * self._position.remaining_quantity
         else:
-            self._position.pnl_usd = (self._position.entry_price - current_price) * self._position.quantity
+            self._position.pnl_usd = (self._position.entry_price - current_price) * self._position.remaining_quantity
 
     async def _close_position(self, outcome: str) -> None:
         """Close the current position and record outcome."""
@@ -393,8 +481,9 @@ class TradingAgent:
             if hasattr(strategy, "record_outcome"):
                 strategy.record_outcome(sym, outcome == "tp")
 
-        # Reset position
+        # Reset position and omega history
         self._position = AgentPosition()
+        self._omega_history.clear()
 
     async def _gather_context(self) -> dict[str, Any]:
         """Gather additional market context for strategy evaluation."""
