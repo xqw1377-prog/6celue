@@ -457,7 +457,7 @@ def run_backtest(
                     trade = BacktestTrade(
                         symbol=sym, side=st.position.side,
                         entry_price=st.position.entry_price, exit_price=current_price,
-                        quantity=st.position.quantity, pnl_usd=pnl,
+                        quantity=st.position.quantity, pnl_usd=pnl + st.position.partial_pnl_accum,
                         outcome="omega_collapse",
                         opened_at=st.position.opened_at, closed_at=bar_ts_s,
                         signal_type=st.position.signal_type,
@@ -634,7 +634,7 @@ def run_backtest(
             trade = BacktestTrade(
                 symbol=sym, side=st.position.side,
                 entry_price=st.position.entry_price, exit_price=last_price,
-                quantity=st.position.quantity, pnl_usd=pnl,
+                quantity=st.position.quantity, pnl_usd=pnl + st.position.partial_pnl_accum,
                 outcome="forced_close",
                 opened_at=st.position.opened_at, closed_at=last_ts_s,
                 signal_type=st.position.signal_type,
