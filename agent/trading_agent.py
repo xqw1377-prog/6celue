@@ -28,7 +28,7 @@ from core.truth import (
     OMEGA_VACUUM_THRESHOLD,
     POLL_INTERVAL_S,
 )
-from exchange.binance_client import BinanceClient, OrderResult
+from exchange.binance_client import BinanceClient, BinanceClientError, OrderResult
 from risk.position_sizer import PositionParams, PositionResult, compute_position
 from risk.streak_cooldown import StreakStateManager
 from strategies.base import BaseStrategy, StrategyVerdict, Verdict
@@ -46,6 +46,9 @@ class AgentConfig:
     max_trade_pct: float = 0.25          # Max single trade = 25% of coin's allocated capital
     allocated_balance: float = 0.0       # Per-coin allocated balance (set by fund allocator)
     min_bars_before_trading: int = 100   # Need enough bars to compute physics
+    kline_interval: str = "3m"
+    history_klines_limit: int = 500
+    allow_new_entries: bool = True
 
 
 @dataclass
@@ -106,9 +109,16 @@ class TradingAgent:
         return self._position
 
     @property
+    def leverage(self) -> int:
+        return self._config.leverage
+
+    @property
     def is_ready(self) -> bool:
         """Agent has enough bars to start trading."""
         return self._physics.bar_count >= self._config.min_bars_before_trading
+
+    def set_allow_new_entries(self, allowed: bool) -> None:
+        self._config.allow_new_entries = allowed
 
     async def initialize(self) -> None:
         """Initialize the agent: set leverage, load historical klines."""
@@ -124,7 +134,11 @@ class TradingAgent:
 
         # Load historical klines to warm up physics engine
         try:
-            klines = await self._client.get_klines(sym, interval="3m", limit=500)
+            klines = await self._client.get_klines(
+                sym,
+                interval=self._config.kline_interval,
+                limit=self._config.history_klines_limit,
+            )
             for bar in klines:
                 self._physics.update(bar)
             self._logger.info(
@@ -176,6 +190,8 @@ class TradingAgent:
 
         # No position: evaluate for new entry
         if signal.is_actionable:
+            if not self._config.allow_new_entries:
+                return
             await self._evaluate_and_execute(signal, snapshot)
 
     async def _evaluate_and_execute(
@@ -373,10 +389,14 @@ class TradingAgent:
                 "quantity": f"{quantity:.8f}".rstrip("0").rstrip("."),
                 "reduceOnly": "true",
             }
-            resp = await self._client._request("POST", "/fapi/v1/order", params=params, signed=True)
-            order = self._client._parse_order_result(resp)
-            if order.error:
-                self._logger.error("[%s] Partial close failed: %s", sym, order.error)
+            try:
+                resp = await self._client._request("POST", "/fapi/v1/order", params=params, signed=True)
+                order = self._client._parse_order_result(resp)
+                if order.error:
+                    self._logger.error("[%s] Partial close failed: %s", sym, order.error)
+                    return False
+            except BinanceClientError as e:
+                self._logger.error("[%s] Partial close request failed: %s", sym, e)
                 return False
         self._position.remaining_quantity -= quantity
         self._logger.info(

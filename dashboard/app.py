@@ -1,16 +1,16 @@
 """
-6celue 交易看板 — Streamlit 实时仪表盘
+6celue Trading Dashboard — Streamlit Real-time Dashboard
 
-运行: streamlit run dashboard/app.py
+Run: streamlit run dashboard/app.py
 
-功能：
-- 6 Agent 实时状态卡片（价格/Omega/持仓/PnL）
-- 总览面板（总PnL/胜率/交易次数/持仓数）
-- Omega 压强实时折线图（Plotly）
-- 价格走势叠加信号标注
-- 信号历史表格
-- 交易记录（PnL 分布）
-- 风险管理状态（冷静期/连亏）
+Features:
+- 6 Agent real-time status cards (Price/Omega/Position/PnL)
+- Overview panel (Total PnL/Win Rate/Trade Count/Open Positions)
+- Omega real-time line chart (Plotly)
+- Price trend with signal annotations
+- Signal history table
+- Trade records (PnL distribution)
+- Risk management status (Cooldown/Consecutive Losses)
 """
 
 from __future__ import annotations
@@ -57,12 +57,34 @@ except ImportError:
 # Page config
 # ---------------------------------------------------------------------------
 st.set_page_config(
-    page_title="6celue · 交易看板",
+    page_title="6celue · Trading Dashboard",
     page_icon="⚡",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
 st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
+
+# ---------------------------------------------------------------------------
+# Top Price Ticker
+# ---------------------------------------------------------------------------
+def render_price_ticker(state: DashboardState) -> None:
+    """Render a dynamic price ticker for top 10 crypto symbols in the header."""
+    # Top 10 crypto symbols
+    top_symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "DOTUSDT", "LINKUSDT", "LTCUSDT"]
+    
+    # Get price data
+    price_items = []
+    for symbol in top_symbols:
+        if symbol in state.agents:
+            snap = state.agents[symbol]
+            if snap.price > 0:
+                symbol_short = symbol.replace("USDT", "")
+                color = SYMBOL_COLORS.get(symbol, StarGold.GOLD)
+                price_items.append(f"<span style='color:{color}; margin: 0 15px;'>{symbol_short} {snap.price:,.2f}</span>")
+    
+    if price_items:
+        ticker_html = f'<div style="background-color: #000000; padding: 10px 20px; border-radius: 8px; margin-bottom: 20px; overflow-x: auto; white-space: nowrap;">' + ''.join(price_items) + '</div>'
+        st.markdown(ticker_html, unsafe_allow_html=True)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -121,7 +143,6 @@ def _omega_gauge_html(omega: float) -> str:
         f'</div>'
     )
 
-
 def _agent_status_class(snap: AgentSnapshot) -> tuple[str, str]:
     if snap.cooldown_active:
         return "status-cooldown", "冷静期"
@@ -146,13 +167,13 @@ def render_summary(state: DashboardState) -> None:
     uptime = time.time() - state.system_start_time if state.system_start_time > 0 else 0
     uptime_str = f"{int(uptime // 3600)}h {int((uptime % 3600) // 60)}m"
 
-    mode_label = "模拟" if state.dry_run else "实盘"
+    mode_label = "Demo" if state.dry_run else "Live"
     mode_color = StarGold.BLUE if state.dry_run else StarGold.RED
 
     st.markdown(f"""
     <div class="summary-banner">
         <div class="summary-banner__title">
-            ⚡ 6celue 交易控制台
+            ⚡ 6celue Trading Console
             <span style="font-size:0.5em; color:{mode_color}; border:1px solid {mode_color};
                          padding:2px 8px; border-radius:10px; margin-left:12px;">{mode_label}</span>
         </div>
@@ -161,31 +182,31 @@ def render_summary(state: DashboardState) -> None:
                 <div class="summary-stat__value" style="color:{StarGold.GREEN if realized_pnl >= 0 else StarGold.RED}">
                     {_pnl_sign(realized_pnl)}
                 </div>
-                <div class="summary-stat__label">已实现 PnL</div>
+                <div class="summary-stat__label">Realized PnL</div>
             </div>
             <div class="summary-stat">
                 <div class="summary-stat__value" style="color:{StarGold.GREEN if total_pnl >= 0 else StarGold.RED}">
                     {_pnl_sign(total_pnl)}
                 </div>
-                <div class="summary-stat__label">未实现 PnL</div>
+                <div class="summary-stat__label">Unrealized PnL</div>
             </div>
             <div class="summary-stat">
                 <div class="summary-stat__value">{open_count}</div>
-                <div class="summary-stat__label">持仓数</div>
+                <div class="summary-stat__label">Open Positions</div>
             </div>
             <div class="summary-stat">
                 <div class="summary-stat__value">{total_trades}</div>
-                <div class="summary-stat__label">总交易</div>
+                <div class="summary-stat__label">Total Trades</div>
             </div>
             <div class="summary-stat">
                 <div class="summary-stat__value" style="color:{StarGold.GREEN if win_rate >= 55 else StarGold.ORANGE}">
                     {win_rate:.1f}%
                 </div>
-                <div class="summary-stat__label">胜率</div>
+                <div class="summary-stat__label">Win Rate</div>
             </div>
             <div class="summary-stat">
                 <div class="summary-stat__value">{uptime_str}</div>
-                <div class="summary-stat__label">运行时间</div>
+                <div class="summary-stat__label">Uptime</div>
             </div>
         </div>
     </div>
@@ -196,7 +217,7 @@ def render_summary(state: DashboardState) -> None:
 # Render: Agent Cards (6 cards in 3x2 grid)
 # ---------------------------------------------------------------------------
 def render_agent_cards(state: DashboardState) -> None:
-    st.markdown('<div class="section-header">📡 Agent 状态面板</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-header">📡 Trading Agents Status</div>', unsafe_allow_html=True)
 
     for row_start in range(0, 6, 3):
         cols = st.columns(3)
@@ -274,16 +295,16 @@ def _render_single_card(snap: AgentSnapshot) -> None:
 # ---------------------------------------------------------------------------
 def render_omega_charts(state: DashboardState) -> None:
     if not HAS_PLOTLY:
-        st.warning("plotly 未安装，无法显示图表")
+        st.warning("Plotly not installed, cannot display charts")
         return
 
-    st.markdown('<div class="section-header">🔬 Omega (Ω) 压强监控</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-header">🔬 Omega (Ω) Monitor</div>', unsafe_allow_html=True)
 
     fig = make_subplots(
         rows=2, cols=3,
         subplot_titles=[s.replace("USDT", "") for s in DEFAULT_SYMBOLS],
         vertical_spacing=0.12,
-        horizontal_spacing=0.05,
+        horizontal_spacing=0.05
     )
 
     for i, sym in enumerate(DEFAULT_SYMBOLS):
@@ -305,9 +326,9 @@ def render_omega_charts(state: DashboardState) -> None:
                 mode="lines",
                 line=dict(color=color, width=1.5),
                 name=sym.replace("USDT", ""),
-                showlegend=False,
+                showlegend=False
             ),
-            row=row, col=col_idx,
+            row=row, col=col_idx
         )
 
         # Threshold line
@@ -316,7 +337,7 @@ def render_omega_charts(state: DashboardState) -> None:
             line_dash="dot",
             line_color=StarGold.RED,
             opacity=0.5,
-            row=row, col=col_idx,
+            row=row, col=col_idx
         )
 
     fig.update_layout(
@@ -325,7 +346,9 @@ def render_omega_charts(state: DashboardState) -> None:
         plot_bgcolor=StarGold.PLOT,
         font=dict(color=StarGold.TEXT, family="Courier New"),
         margin=dict(l=40, r=20, t=40, b=30),
+        hovermode="x unified"
     )
+
     fig.update_xaxes(gridcolor="#1e1e1e", showticklabels=False)
     fig.update_yaxes(gridcolor="#1e1e1e")
 
@@ -339,18 +362,18 @@ def render_price_charts(state: DashboardState) -> None:
     if not HAS_PLOTLY:
         return
 
-    st.markdown('<div class="section-header">📈 价格走势 & 信号标注</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-header">📈 Price Trend & Signal Annotations</div>', unsafe_allow_html=True)
 
     selected = st.selectbox(
-        "选择币种",
+        "Select Symbol",
         DEFAULT_SYMBOLS,
         format_func=lambda x: x.replace("USDT", "/USDT"),
-        key="price_chart_symbol",
+        key="price_chart_symbol"
     )
 
     history = state.price_history.get(selected, [])
     if not history:
-        st.info(f"{selected} 暂无价格数据")
+        st.info(f"{selected} No price data available")
         return
 
     times = [datetime.fromtimestamp(t[0], tz=timezone.utc) for t in history]
@@ -364,7 +387,7 @@ def render_price_charts(state: DashboardState) -> None:
         line=dict(color=color, width=2),
         name="Price",
         fill="tozeroy",
-        fillcolor=f"rgba({int(color[1:3],16)},{int(color[3:5],16)},{int(color[5:7],16)},0.05)",
+        fillcolor=f"rgba({int(color[1:3],16)},{int(color[3:5],16)},{int(color[5:7],16)},0.05)"
     ))
 
     # Overlay signals
@@ -380,7 +403,7 @@ def render_price_charts(state: DashboardState) -> None:
                 marker=dict(color=marker_color, size=12, symbol=marker_sym),
                 name=f"{sig.side} {sig.signal_type}",
                 showlegend=False,
-                hovertext=f"{sig.signal_type} Ω={sig.omega:.2f}",
+                hovertext=f"{sig.signal_type} Ω={sig.omega:.2f}"
             ))
 
     fig.update_layout(
@@ -391,7 +414,7 @@ def render_price_charts(state: DashboardState) -> None:
         margin=dict(l=50, r=20, t=20, b=40),
         xaxis=dict(gridcolor="#1e1e1e"),
         yaxis=dict(gridcolor="#1e1e1e", title="Price (USDT)"),
-        legend=dict(bgcolor="rgba(0,0,0,0)"),
+        legend=dict(bgcolor="rgba(0,0,0,0)")
     )
 
     st.plotly_chart(fig, use_container_width=True)
@@ -401,11 +424,11 @@ def render_price_charts(state: DashboardState) -> None:
 # Render: Signal History Table
 # ---------------------------------------------------------------------------
 def render_signal_history(state: DashboardState) -> None:
-    st.markdown('<div class="section-header">📋 信号历史</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-header">📋 Signal History</div>', unsafe_allow_html=True)
 
     signals = list(reversed(state.signals[-100:]))  # Latest 100
     if not signals:
-        st.info("暂无信号记录")
+        st.info("No signal records available")
         return
 
     rows_html = []
@@ -431,8 +454,8 @@ def render_signal_history(state: DashboardState) -> None:
     <table class="signal-table">
         <thead>
             <tr>
-                <th>时间</th><th>币种</th><th>信号</th><th>方向</th>
-                <th>Omega</th><th>入场价</th><th>动作</th><th>原因</th>
+                <th>Time</th><th>Symbol</th><th>Signal</th><th>Side</th>
+                <th>Omega</th><th>Entry Price</th><th>Action</th><th>Reason</th>
             </tr>
         </thead>
         <tbody>
@@ -446,11 +469,11 @@ def render_signal_history(state: DashboardState) -> None:
 # Render: Trade History
 # ---------------------------------------------------------------------------
 def render_trade_history(state: DashboardState) -> None:
-    st.markdown('<div class="section-header">💰 交易记录</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-header">💰 Trade History</div>', unsafe_allow_html=True)
 
     trades = list(reversed(state.trades[-50:]))
     if not trades:
-        st.info("暂无交易记录")
+        st.info("No trade records available")
         return
 
     # PnL distribution chart
@@ -463,7 +486,7 @@ def render_trade_history(state: DashboardState) -> None:
             fig = go.Figure(go.Bar(
                 x=list(range(len(pnls))),
                 y=pnls,
-                marker_color=colors,
+                marker_color=colors
             ))
             fig.update_layout(
                 title="PnL 分布",
@@ -473,7 +496,7 @@ def render_trade_history(state: DashboardState) -> None:
                 font=dict(color=StarGold.TEXT, family="Courier New", size=11),
                 margin=dict(l=50, r=20, t=40, b=30),
                 xaxis=dict(title="Trade #", gridcolor="#1e1e1e"),
-                yaxis=dict(title="PnL (USD)", gridcolor="#1e1e1e"),
+                yaxis=dict(title="PnL (USD)", gridcolor="#1e1e1e")
             )
             st.plotly_chart(fig, use_container_width=True)
 
@@ -490,7 +513,7 @@ def render_trade_history(state: DashboardState) -> None:
                 mode="lines",
                 line=dict(color=StarGold.GOLD, width=2),
                 fill="tozeroy",
-                fillcolor="rgba(212,175,55,0.08)",
+                fillcolor="rgba(212,175,55,0.08)"
             ))
             fig2.update_layout(
                 title="累计 PnL",
@@ -500,7 +523,7 @@ def render_trade_history(state: DashboardState) -> None:
                 font=dict(color=StarGold.TEXT, family="Courier New", size=11),
                 margin=dict(l=50, r=20, t=40, b=30),
                 xaxis=dict(gridcolor="#1e1e1e"),
-                yaxis=dict(gridcolor="#1e1e1e", title="USD"),
+                yaxis=dict(gridcolor="#1e1e1e", title="USD")
             )
             st.plotly_chart(fig2, use_container_width=True)
 
@@ -526,8 +549,8 @@ def render_trade_history(state: DashboardState) -> None:
     <table class="signal-table">
         <thead>
             <tr>
-                <th>平仓时间</th><th>币种</th><th>方向</th><th>入场</th>
-                <th>出场</th><th>数量</th><th>PnL</th><th>入场Ω</th>
+                <th>Close Time</th><th>Symbol</th><th>Side</th><th>Entry</th>
+                <th>Exit</th><th>Quantity</th><th>PnL</th><th>Entry Ω</th>
             </tr>
         </thead>
         <tbody>
@@ -541,7 +564,7 @@ def render_trade_history(state: DashboardState) -> None:
 # Render: Risk Management Panel
 # ---------------------------------------------------------------------------
 def render_risk_panel(state: DashboardState) -> None:
-    st.markdown('<div class="section-header">🛡 风险管理</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-header">🛡 Risk Management Status</div>', unsafe_allow_html=True)
 
     cols = st.columns(6)
     for i, sym in enumerate(DEFAULT_SYMBOLS):
@@ -584,7 +607,7 @@ def render_risk_panel(state: DashboardState) -> None:
 # Render: Per-Coin Detail Panel (收益详情 & 数据指标)
 # ---------------------------------------------------------------------------
 def render_coin_detail(state: DashboardState) -> None:
-    st.markdown('<div class="section-header">📊 币种收益详情 & 数据指标</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-header">📊 Coin Performance & Metrics</div>', unsafe_allow_html=True)
 
     # Compute per-coin stats
     coin_stats: dict[str, dict] = {}
@@ -715,9 +738,9 @@ def _render_coin_summary_table(coin_stats: dict[str, dict]) -> None:
     <table class="signal-table">
         <thead>
             <tr>
-                <th>币种</th><th>状态</th><th>当前价</th><th>已实现PnL</th>
-                <th>总PnL</th><th>交易数</th><th>胜率</th><th>盈亏比</th>
-                <th>Omega Ω</th><th>最大回撤</th>
+                <th>Symbol</th><th>Status</th><th>Price</th><th>Realized PnL</th>
+                <th>Total PnL</th><th>Trades</th><th>Win Rate</th><th>Profit Factor</th>
+                <th>Omega Ω</th><th>Max Drawdown</th>
             </tr>
         </thead>
         <tbody>
@@ -754,23 +777,23 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
     st.markdown(f"""
     <div class="coin-pnl-row">
         <div class="coin-pnl-card">
-            <div class="coin-pnl-card__label">已实现 PnL</div>
+            <div class="coin-pnl-card__label">Realized PnL</div>
             <div class="coin-pnl-card__value" style="color:{rpnl_color}">{_pnl_sign(rpnl)}</div>
         </div>
         <div class="coin-pnl-card">
-            <div class="coin-pnl-card__label">未实现 PnL</div>
+            <div class="coin-pnl-card__label">Unrealized PnL</div>
             <div class="coin-pnl-card__value" style="color:{upnl_color}">{_pnl_sign(upnl)}</div>
         </div>
         <div class="coin-pnl-card">
-            <div class="coin-pnl-card__label">总 PnL</div>
+            <div class="coin-pnl-card__label">Total PnL</div>
             <div class="coin-pnl-card__value" style="color:{tpnl_color}">{_pnl_sign(tpnl)}</div>
         </div>
         <div class="coin-pnl-card">
-            <div class="coin-pnl-card__label">最大回撤</div>
+            <div class="coin-pnl-card__label">Max Drawdown</div>
             <div class="coin-pnl-card__value" style="color:{StarGold.RED}">-${stats['max_dd']:,.2f}</div>
         </div>
         <div class="coin-pnl-card">
-            <div class="coin-pnl-card__label">盈亏比</div>
+            <div class="coin-pnl-card__label">Profit Factor</div>
             <div class="coin-pnl-card__value" style="color:{StarGold.GOLD}">
                 {'∞' if stats['profit_factor'] == float('inf') else f"{stats['profit_factor']:.2f}"}
             </div>
@@ -880,7 +903,7 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
                 marker=dict(size=5),
                 fill="tozeroy",
                 fillcolor=f"rgba({int(sym_color[1:3],16)},{int(sym_color[3:5],16)},{int(sym_color[5:7],16)},0.08)",
-                name="累计PnL",
+                name="累计PnL"
             ))
             fig.add_hline(y=0, line_dash="dot", line_color=StarGold.MUTED, opacity=0.5)
             fig.update_layout(
@@ -892,7 +915,7 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
                 margin=dict(l=50, r=20, t=40, b=30),
                 xaxis=dict(title="Trade #", gridcolor="#1e1e1e"),
                 yaxis=dict(title="USD", gridcolor="#1e1e1e"),
-                showlegend=False,
+                showlegend=False
             )
             st.plotly_chart(fig, use_container_width=True)
 
@@ -902,7 +925,7 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
             fig2 = go.Figure(go.Bar(
                 x=list(range(1, len(trade_pnls) + 1)),
                 y=trade_pnls,
-                marker_color=colors,
+                marker_color=colors
             ))
             fig2.add_hline(y=0, line_dash="dot", line_color=StarGold.MUTED, opacity=0.5)
             fig2.update_layout(
@@ -913,7 +936,7 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
                 font=dict(color=StarGold.TEXT, family="Courier New", size=11),
                 margin=dict(l=50, r=20, t=40, b=30),
                 xaxis=dict(title="Trade #", gridcolor="#1e1e1e"),
-                yaxis=dict(title="USD", gridcolor="#1e1e1e"),
+                yaxis=dict(title="USD", gridcolor="#1e1e1e")
             )
             st.plotly_chart(fig2, use_container_width=True)
 
@@ -974,7 +997,7 @@ def render_balance_panel(state: DashboardState) -> None:
     if bal.total_balance <= 0 and not state.dry_run:
         return
 
-    st.markdown('<div class="section-header">💰 账户余额 & 资金分配</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-header">💰 Account Balance & Fund Allocation</div>', unsafe_allow_html=True)
 
     # Balance row
     margin_pct = (bal.margin_used / bal.total_balance * 100) if bal.total_balance > 0 else 0
@@ -986,19 +1009,19 @@ def render_balance_panel(state: DashboardState) -> None:
         <div class="summary-banner__grid">
             <div class="summary-stat">
                 <div class="summary-stat__value" style="color:{StarGold.GOLD}">${bal.total_balance:,.2f}</div>
-                <div class="summary-stat__label">钱包余额</div>
+                <div class="summary-stat__label">Wallet Balance</div>
             </div>
             <div class="summary-stat">
                 <div class="summary-stat__value" style="color:{StarGold.GREEN}">${bal.available_balance:,.2f}</div>
-                <div class="summary-stat__label">可用余额</div>
+                <div class="summary-stat__label">Available</div>
             </div>
             <div class="summary-stat">
                 <div class="summary-stat__value" style="color:{margin_color}">${bal.margin_used:,.2f}</div>
-                <div class="summary-stat__label">保证金占用 ({margin_pct:.1f}%)</div>
+                <div class="summary-stat__label">Margin Used ({margin_pct:.1f}%)</div>
             </div>
             <div class="summary-stat">
                 <div class="summary-stat__value" style="color:{upnl_color}">{_pnl_sign(bal.unrealized_pnl)}</div>
-                <div class="summary-stat__label">未实现盈亏</div>
+                <div class="summary-stat__label">Unrealized PnL</div>
             </div>
         </div>
     </div>
@@ -1006,7 +1029,7 @@ def render_balance_panel(state: DashboardState) -> None:
 
     # Fund allocation table
     if state.allocations:
-        mode_labels = {"equal": "均分模式", "weighted": "权重模式", "dynamic": "动态模式"}
+        mode_labels = {"equal": "Equal", "weighted": "Weighted", "dynamic": "Dynamic"}
         mode_label = mode_labels.get(state.allocation_mode, state.allocation_mode)
 
         rows_html = []
@@ -1031,14 +1054,14 @@ def render_balance_panel(state: DashboardState) -> None:
 
         st.markdown(f"""
         <div style="margin-bottom:8px; color:{StarGold.MUTED}; font-size:0.85em">
-            分配模式: <span style="color:{StarGold.GOLD}">{mode_label}</span> |
-            储备金: 5% | 杠杆: 30x
+            Allocation Mode: <span style="color:{StarGold.GOLD}">{mode_label}</span> |
+            Reserve: 5% | Leverage: 30x
         </div>
         <table class="signal-table">
             <thead>
                 <tr>
-                    <th>币种</th><th>权重</th><th>分配金额</th>
-                    <th>已占用</th><th>可用</th><th>最大持仓</th>
+                    <th>Symbol</th><th>Weight</th><th>Allocated</th>
+                    <th>Used</th><th>Available</th><th>Max Position</th>
                 </tr>
             </thead>
             <tbody>
@@ -1052,21 +1075,21 @@ def render_balance_panel(state: DashboardState) -> None:
 # Render: Daily Review Panel (复盘)
 # ---------------------------------------------------------------------------
 def render_daily_review(state: DashboardState) -> None:
-    st.markdown('<div class="section-header">📋 每日复盘 & 因子优化</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-header">📋 Daily Review & Factor Optimization</div>', unsafe_allow_html=True)
 
     reviews = state.reviews
     if not reviews:
-        st.info("暂无复盘报告。引擎运行后每日 00:05 UTC 自动生成。")
+        st.info("No review reports available. Automatically generated daily at 00:05 UTC after engine starts.")
         return
 
     # Show latest review
     latest = reviews[-1]
     st.markdown(f"""
     <div style="color:{StarGold.GOLD}; font-size:1.1em; margin-bottom:12px">
-        复盘日期: {latest.review_date} &nbsp;|&nbsp;
-        交易: {latest.total_trades} 笔 &nbsp;|&nbsp;
+        Review Date: {latest.review_date} &nbsp;|&nbsp;
+        Trades: {latest.total_trades} &nbsp;|&nbsp;
         PnL: <span style="color:{StarGold.GREEN if latest.total_pnl >= 0 else StarGold.RED}">{_pnl_sign(latest.total_pnl)}</span> &nbsp;|&nbsp;
-        胜率: {latest.overall_win_rate:.0%}
+        Win Rate: {latest.overall_win_rate:.0%}
     </div>
     """, unsafe_allow_html=True)
 
@@ -1100,9 +1123,9 @@ def render_daily_review(state: DashboardState) -> None:
         <table class="signal-table">
             <thead>
                 <tr>
-                    <th>币种</th><th>交易</th><th>胜/败</th><th>胜率</th>
-                    <th>PnL</th><th>均盈</th><th>均亏</th><th>盈亏比</th>
-                    <th>信号数</th><th>命中率</th><th>入场Ω</th><th>持仓时间</th>
+                    <th>Symbol</th><th>Trades</th><th>Wins/Losses</th><th>Win Rate</th>
+                    <th>PnL</th><th>Avg Win</th><th>Avg Loss</th><th>Profit Factor</th>
+                    <th>Signals</th><th>Hit Rate</th><th>Entry Ω</th><th>Hold Time</th>
                 </tr>
             </thead>
             <tbody>
@@ -1118,7 +1141,7 @@ def render_daily_review(state: DashboardState) -> None:
         <div style="margin-top:20px; padding:12px; background:{StarGold.PANEL};
                     border:1px solid {StarGold.GOLD}; border-radius:8px">
             <div style="color:{StarGold.GOLD}; font-weight:bold; margin-bottom:10px">
-                🔧 参数调整建议 ({len(suggestions)} 项) — 需人工确认后生效
+                🔧 Parameter Adjustment Suggestions ({len(suggestions)} items) — Requires manual confirmation
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -1177,7 +1200,7 @@ def render_demo_state() -> DashboardState:
     state = DashboardState(
         system_start_time=time.time() - 7200,
         last_update=time.time(),
-        dry_run=True,
+        dry_run=True
     )
 
     demo_prices = {
@@ -1212,8 +1235,7 @@ def render_demo_state() -> DashboardState:
             cooldown_active=random.random() > 0.85,
             consecutive_sl=random.randint(0, 3),
             total_trades=random.randint(5, 40),
-            winning_trades=random.randint(3, 25),
-            timestamp=time.time(),
+            winning_trades=random.randint(3, 25)
         )
 
         # Generate omega/price history
@@ -1242,7 +1264,7 @@ def render_demo_state() -> DashboardState:
             omega=random.uniform(1.5, 4.5),
             entry_price=demo_prices[sym] * (1 + random.uniform(-0.02, 0.02)),
             action=random.choice(actions),
-            reject_reason=random.choice(["", "", "btc01_hour_filter", "year1_dow_filter", "interceptor_pressure"]),
+            reject_reason=random.choice(["", "", "btc01_hour_filter", "year1_dow_filter", "interceptor_pressure"])
         ))
 
     # Demo trades
@@ -1263,34 +1285,19 @@ def render_demo_state() -> DashboardState:
             opened_at=time.time() - random.randint(1000, 7200),
             closed_at=time.time() - random.randint(0, 1000),
             omega_at_entry=random.uniform(2.5, 4.0),
-            signal_type=random.choice(signal_types),
+            signal_type=random.choice(signal_types)
         ))
 
-    # --- Demo: balance ---
-    state.balance = AccountBalance(
-        total_balance=10000.0,
-        available_balance=8500.0,
-        margin_used=1200.0,
-        unrealized_pnl=300.0,
-        margin_ratio=0.12,
-        timestamp=time.time(),
-    )
+    # --- Real balance from backend ---
 
-    # --- Demo: fund allocations (equal mode) ---
-    alloc_total = 10000.0 * 0.95  # 5% reserve
-    n = len(DEFAULT_SYMBOLS)
-    for sym in DEFAULT_SYMBOLS:
-        per_sym = alloc_total / n
-        used = random.uniform(0, per_sym * 0.4)
-        state.allocations[sym] = FundAllocation(
-            symbol=sym,
-            weight=1.0 / n,
-            allocated_usd=per_sym,
-            used_usd=used,
-            available_usd=per_sym - used,
-            max_position_usd=per_sym * 30,
-        )
-    state.allocation_mode = "equal"
+
+
+
+
+
+
+
+
 
     # --- Demo: daily review ---
     from dashboard.state import CoinReviewStats, DailyReview, FactorSuggestion
@@ -1317,7 +1324,7 @@ def render_demo_state() -> DashboardState:
             avg_omega_at_entry=random.uniform(2.5, 3.5),
             best_trade_pnl=random.uniform(50, 200),
             worst_trade_pnl=random.uniform(-100, -20),
-            avg_hold_time_min=random.uniform(5, 60),
+            avg_hold_time_min=random.uniform(5, 60)
         ))
 
     demo_suggestions = [
@@ -1327,7 +1334,7 @@ def render_demo_state() -> DashboardState:
             suggested_value=3.0,
             reason="高Omega交易胜率偏低(43%)，提高阈值可过滤弱信号",
             impact_estimate="预计胜率提升至 58%，但信号数减少 3 个",
-            confidence=0.65,
+            confidence=0.65
         ),
         FactorSuggestion(
             factor_name="SOLUSDT_risk_reduction",
@@ -1335,8 +1342,8 @@ def render_demo_state() -> DashboardState:
             suggested_value=0.5,
             reason="SOL 胜率仅 33%（1/3），建议降低仓位倍数",
             impact_estimate="降低该币种仓位至50%可减少亏损暴露",
-            confidence=0.55,
-        ),
+            confidence=0.55
+        )
     ]
 
     from datetime import datetime, timezone as tz
@@ -1348,7 +1355,7 @@ def render_demo_state() -> DashboardState:
         total_trades=sum(cs.trade_count for cs in review_coin_stats),
         overall_win_rate=sum(cs.win_count for cs in review_coin_stats) / max(1, sum(cs.trade_count for cs in review_coin_stats)),
         suggestions=demo_suggestions,
-        applied=False,
+        applied=False
     ))
     state.pending_suggestions = list(demo_suggestions)
 
@@ -1364,29 +1371,38 @@ def main() -> None:
 
     # Sidebar
     with st.sidebar:
-        st.markdown(f"### ⚡ 6celue 控制台")
-        demo_mode = st.checkbox("演示模式 (Demo)", value=state is None)
-        auto_refresh = st.checkbox("自动刷新", value=True)
+        st.markdown(f"### ⚡ 6celue Console")
+        demo_mode = st.checkbox("Demo Mode", value=state is None)
+        auto_refresh = st.checkbox("Auto Refresh", value=True)
         if auto_refresh:
-            refresh_rate = st.slider("刷新间隔 (秒)", 1, 30, REFRESH_SECONDS)
+            refresh_rate = st.slider("Refresh Interval (sec)", 1, 30, REFRESH_SECONDS)
 
         st.markdown("---")
-        st.markdown(f"**Omega 阈值**: {OMEGA_THRESHOLD}")
-        st.markdown(f"**杠杆**: 30x")
-        st.markdown(f"**风险/笔**: 1.5%")
+        st.markdown(f"**Omega Threshold**: {OMEGA_THRESHOLD}")
+        st.markdown(f"**Leverage**: 30x")
+        st.markdown(f"**Risk/Trade**: 1.5%")
         st.markdown("---")
         st.markdown(
             f'<span style="color:{StarGold.MUTED}; font-size:0.8em">'
-            f'最后更新: {_ts_fmt(state.last_update) if state else "—"}'
+            f'Last Updated: {_ts_fmt(state.last_update) if state else "—"}'
             f'</span>',
-            unsafe_allow_html=True,
+            unsafe_allow_html=True
         )
 
-    if demo_mode or state is None:
-        state = render_demo_state()
-        st.info("📡 演示模式 — 显示模拟数据。启动交易引擎后将显示实时数据。", icon="ℹ️")
+    if state is None:
+        st.warning("🔌 Trading engine not running. Please start the trading engine to see real data.", icon="⚠️")
+        # Create an empty state instead of returning
+        from dashboard.state import DashboardState
+        state = DashboardState()
+        # Set some default values to avoid errors
+        state.dry_run = True
+    
+    if demo_mode:
+        st.warning("📡 Demo Mode is disabled. Only real data will be displayed.", icon="ℹ️")
+        demo_mode = False
 
     # Render all panels
+    render_price_ticker(state)
     render_summary(state)
 
     # Account balance & fund allocation

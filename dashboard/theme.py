@@ -7,10 +7,10 @@ from __future__ import annotations
 
 class StarGold:
     """Dark gold cyber-mine color palette."""
-    BG = "#0a0a0a"
-    PANEL = "#121212"
+    BG = "#000000"
+    PANEL = "#0a0a0a"
     PANEL_BORDER = "#1e1e1e"
-    PLOT = "#0e0e0e"
+    PLOT = "#080808"
     GOLD = "#d4af37"
     GOLD_DIM = "#9a7b2c"
     TEXT = "#e8e4dc"
@@ -39,42 +39,125 @@ GLOBAL_CSS = """
 <style>
     /* --- Global --- */
     .stApp {
-        background-color: #0a0a0a;
+        background-color: #000000;
+        font-family: 'Microsoft YaHei', 'Courier New', monospace;
     }
     .block-container {
         padding-top: 1rem;
         padding-bottom: 1rem;
     }
-
+    
+    /* --- Font Sizes --- */
+    body {
+        font-size: 14px;
+    }
+    
+    /* --- Sidebar --- */
+    [data-testid="stSidebar"] {
+        background-color: #000000 !important;
+        border-right: 1px solid #3d3528;
+    }
+    [data-testid="stSidebarHeader"] {
+        background-color: #000000 !important;
+    }
+    [data-testid="stSidebarContent"] {
+        background-color: #000000 !important;
+    }
+    /* Sidebar text color */
+    [data-testid="stSidebar"] * {
+        color: #e8e4dc !important;
+    }
+    [data-testid="stSidebar"] .stTextInput input {
+        color: #e8e4dc !important;
+    }
+    
+    /* --- Main Header --- */
+    [data-testid="stHeader"] {
+        background-color: #000000 !important;
+        border-bottom: 1px solid #3d3528 !important;
+        box-shadow: none !important;
+    }
+    /* --- Header text color --- */
+    [data-testid="stHeader"] * {
+        color: #e8e4dc !important;
+    }
+    /* --- Price Ticker --- */
+    .price-ticker {
+        background: #080808;
+        border: 1px solid #3d3528;
+        border-radius: 8px;
+        padding: 12px 20px;
+        margin: 10px 0 20px 0;
+        overflow: hidden;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+        clear: both;
+    }
+    .ticker-content {
+        display: flex;
+        animation: scroll 30s linear infinite;
+    }
+    .ticker-content:hover {
+        animation-play-state: paused;
+    }
+    .ticker-item {
+        display: flex;
+        align-items: center;
+        margin-right: 40px;
+        min-width: 120px;
+    }
+    .ticker-symbol {
+        font-weight: bold;
+        font-family: 'Courier New', monospace;
+        margin-right: 10px;
+        font-size: 1em;
+    }
+    .ticker-price {
+        color: #e8e4dc;
+        font-family: 'Courier New', monospace;
+        font-size: 1em;
+    }
+    @keyframes scroll {
+        0% {
+            transform: translateX(100%);
+        }
+        100% {
+            transform: translateX(-100%);
+        }
+    }
+    
     /* --- Agent Card --- */
     .agent-card {
-        background: #121212;
+        background: #0a0a0a;
         border: 1px solid #3d3528;
         border-radius: 8px;
         padding: 16px;
         margin-bottom: 12px;
-        transition: border-color 0.3s;
+        transition: all 0.3s ease;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
     }
     .agent-card:hover {
         border-color: #d4af37;
+        box-shadow: 0 4px 12px rgba(212, 175, 55, 0.15);
+        transform: translateY(-2px);
     }
     .agent-card__header {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        margin-bottom: 10px;
+        margin-bottom: 12px;
     }
     .agent-card__symbol {
-        font-size: 1.3em;
+        font-size: 1.2em;
         font-weight: bold;
         color: #d4af37;
-        font-family: 'Courier New', monospace;
+        font-family: 'Microsoft YaHei', 'Courier New', monospace;
     }
     .agent-card__status {
         font-size: 0.85em;
-        padding: 3px 10px;
+        padding: 4px 12px;
         border-radius: 12px;
         font-weight: bold;
+        transition: all 0.3s ease;
     }
     .status-active { background: #1a3a1a; color: #2ecc71; border: 1px solid #2ecc71; }
     .status-cooldown { background: #3a2a1a; color: #f39c12; border: 1px solid #f39c12; }
@@ -87,10 +170,16 @@ GLOBAL_CSS = """
         gap: 8px;
     }
     .metric-box {
-        background: #0e0e0e;
+        background: #080808;
+        border: 1px solid #1e1e1e;
         border-radius: 6px;
-        padding: 8px 10px;
+        padding: 10px 12px;
         text-align: center;
+        transition: all 0.3s ease;
+    }
+    .metric-box:hover {
+        border-color: #d4af37;
+        background: #121212;
     }
     .metric-box__label {
         font-size: 0.7em;
@@ -110,15 +199,19 @@ GLOBAL_CSS = """
 
     /* --- Position Bar --- */
     .position-bar {
-        background: #0e0e0e;
+        background: #080808;
         border: 1px solid #1e1e1e;
         border-radius: 6px;
-        padding: 8px 12px;
-        margin-top: 8px;
+        padding: 10px 14px;
+        margin-top: 10px;
         display: flex;
         justify-content: space-between;
         align-items: center;
         font-size: 0.85em;
+        transition: all 0.3s ease;
+    }
+    .position-bar:hover {
+        border-color: #d4af37;
     }
     .position-bar__long { border-left: 3px solid #2ecc71; }
     .position-bar__short { border-left: 3px solid #e74c3c; }
@@ -126,37 +219,49 @@ GLOBAL_CSS = """
 
     /* --- Summary Banner --- */
     .summary-banner {
-        background: linear-gradient(135deg, #121212, #1a1510);
+        background: linear-gradient(135deg, #0a0a0a, #121212);
         border: 1px solid #3d3528;
         border-radius: 10px;
         padding: 20px;
         margin-bottom: 20px;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+        transition: all 0.3s ease;
+    }
+    .summary-banner:hover {
+        box-shadow: 0 6px 16px rgba(212, 175, 55, 0.1);
     }
     .summary-banner__title {
-        font-size: 1.5em;
+        font-size: 1.3em;
         color: #d4af37;
         font-weight: bold;
-        margin-bottom: 12px;
-        font-family: 'Courier New', monospace;
+        margin-bottom: 14px;
+        font-family: 'Microsoft YaHei', 'Courier New', monospace;
+        text-shadow: 0 0 10px rgba(212, 175, 55, 0.3);
     }
     .summary-banner__grid {
         display: grid;
         grid-template-columns: repeat(6, 1fr);
-        gap: 12px;
+        gap: 14px;
     }
     .summary-stat {
         text-align: center;
+        transition: all 0.3s ease;
+    }
+    .summary-stat:hover {
+        transform: scale(1.02);
     }
     .summary-stat__value {
         font-size: 1.8em;
         font-weight: bold;
         color: #e8e4dc;
         font-family: 'Courier New', monospace;
+        text-shadow: 0 0 5px rgba(232, 228, 220, 0.2);
     }
     .summary-stat__label {
         font-size: 0.75em;
         color: #8a8580;
         text-transform: uppercase;
+        letter-spacing: 0.5px;
     }
 
     /* --- Signal Table --- */
@@ -164,23 +269,34 @@ GLOBAL_CSS = """
         width: 100%;
         border-collapse: collapse;
         font-size: 0.85em;
+        background: #080808;
+        border: 1px solid #1e1e1e;
+        border-radius: 8px;
+        overflow: hidden;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
     }
     .signal-table th {
-        background: #121212;
+        background: #0a0a0a;
         color: #d4af37;
-        padding: 8px 12px;
+        padding: 10px 12px;
         text-align: left;
         border-bottom: 2px solid #3d3528;
         font-weight: bold;
+        font-family: 'Courier New', monospace;
     }
     .signal-table td {
-        padding: 6px 12px;
+        padding: 8px 12px;
         border-bottom: 1px solid #1e1e1e;
         color: #e8e4dc;
         font-family: 'Courier New', monospace;
+        transition: all 0.2s ease;
     }
     .signal-table tr:hover {
-        background: #1a1a1a;
+        background: #121212;
+        transform: scale(1.01);
+    }
+    .signal-table tr:last-child td {
+        border-bottom: none;
     }
 
     /* --- Trade History --- */
@@ -190,62 +306,79 @@ GLOBAL_CSS = """
     /* --- Section Header --- */
     .section-header {
         color: #d4af37;
-        font-size: 1.2em;
+        font-size: 1.1em;
         font-weight: bold;
         margin: 20px 0 12px 0;
         padding-bottom: 6px;
         border-bottom: 1px solid #3d3528;
-        font-family: 'Courier New', monospace;
+        font-family: 'Microsoft YaHei', 'Courier New', monospace;
+        text-shadow: 0 0 8px rgba(212, 175, 55, 0.2);
     }
 
     /* --- Omega Gauge --- */
     .omega-gauge {
         display: inline-block;
         width: 100%;
-        height: 6px;
+        height: 8px;
         background: #1e1e1e;
-        border-radius: 3px;
-        margin-top: 4px;
+        border-radius: 4px;
+        margin-top: 6px;
         overflow: hidden;
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
     }
     .omega-gauge__fill {
         height: 100%;
-        border-radius: 3px;
-        transition: width 0.5s ease;
+        border-radius: 4px;
+        transition: width 0.5s ease, background 0.5s ease;
+        box-shadow: 0 0 10px rgba(255, 255, 255, 0.1);
     }
     .omega-low { background: linear-gradient(90deg, #3498db, #2ecc71); }
     .omega-mid { background: linear-gradient(90deg, #2ecc71, #f39c12); }
     .omega-high { background: linear-gradient(90deg, #f39c12, #e74c3c); }
-    .omega-vacuum { background: linear-gradient(90deg, #e74c3c, #d4af37); }
+    .omega-vacuum { 
+        background: linear-gradient(90deg, #e74c3c, #d4af37);
+        box-shadow: 0 0 15px rgba(212, 175, 55, 0.5);
+    }
 
     /* --- Per-Coin Detail Panel --- */
     .coin-detail-header {
         display: flex;
         align-items: center;
         gap: 12px;
-        margin-bottom: 16px;
+        margin-bottom: 18px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid #3d3528;
     }
     .coin-detail-header__symbol {
         font-size: 1.6em;
         font-weight: bold;
         font-family: 'Courier New', monospace;
+        text-shadow: 0 0 10px rgba(212, 175, 55, 0.3);
     }
     .coin-detail-header__price {
         font-size: 1.3em;
         color: #e8e4dc;
         font-family: 'Courier New', monospace;
+        text-shadow: 0 0 5px rgba(232, 228, 220, 0.2);
     }
     .coin-detail-grid {
         display: grid;
         grid-template-columns: repeat(4, 1fr);
-        gap: 10px;
-        margin-bottom: 16px;
+        gap: 12px;
+        margin-bottom: 18px;
     }
     .coin-metric {
-        background: #0e0e0e;
+        background: #080808;
         border: 1px solid #1e1e1e;
         border-radius: 8px;
-        padding: 12px 14px;
+        padding: 14px 16px;
+        transition: all 0.3s ease;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+    }
+    .coin-metric:hover {
+        border-color: #d4af37;
+        box-shadow: 0 4px 12px rgba(212, 175, 55, 0.15);
+        transform: translateY(-2px);
     }
     .coin-metric__label {
         font-size: 0.7em;
@@ -268,44 +401,94 @@ GLOBAL_CSS = """
     .coin-pnl-row {
         display: grid;
         grid-template-columns: repeat(5, 1fr);
-        gap: 10px;
-        margin-bottom: 16px;
+        gap: 12px;
+        margin-bottom: 18px;
     }
     .coin-pnl-card {
-        background: #121212;
-        border: 1px solid #1e1e1e;
+        background: #0a0a0a;
+        border: 1px solid #3d3528;
         border-radius: 8px;
-        padding: 14px;
+        padding: 16px;
         text-align: center;
+        transition: all 0.3s ease;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+    }
+    .coin-pnl-card:hover {
+        border-color: #d4af37;
+        box-shadow: 0 4px 12px rgba(212, 175, 55, 0.15);
+        transform: translateY(-2px);
     }
     .coin-pnl-card__label {
         font-size: 0.72em;
         color: #8a8580;
         text-transform: uppercase;
-        margin-bottom: 6px;
+        margin-bottom: 8px;
+        letter-spacing: 0.5px;
     }
     .coin-pnl-card__value {
         font-size: 1.4em;
         font-weight: bold;
         font-family: 'Courier New', monospace;
+        text-shadow: 0 0 5px rgba(232, 228, 220, 0.2);
     }
     .coin-tabs {
         display: flex;
         gap: 2px;
-        margin-bottom: 12px;
+        margin-bottom: 14px;
         border-bottom: 2px solid #1e1e1e;
     }
     .coin-tab {
-        padding: 8px 18px;
+        padding: 10px 20px;
         font-size: 0.9em;
         color: #8a8580;
         font-family: 'Courier New', monospace;
         cursor: pointer;
         border-bottom: 2px solid transparent;
+        transition: all 0.3s ease;
+    }
+    .coin-tab:hover {
+        color: #d4af37;
     }
     .coin-tab.active {
         color: #d4af37;
         border-bottom: 2px solid #d4af37;
+    }
+    
+    /* --- Plotly Charts --- */
+    .plotly-graph-div {
+        border-radius: 8px !important;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5) !important;
+    }
+    
+    /* --- Selectbox and Inputs --- */
+    .stSelectbox div[role="listbox"] {
+        background-color: #0a0a0a !important;
+        border: 1px solid #3d3528 !important;
+        border-radius: 6px !important;
+    }
+    .stSelectbox div[role="option"] {
+        background-color: #0a0a0a !important;
+        color: #e8e4dc !important;
+    }
+    .stSelectbox div[role="option"]:hover {
+        background-color: #121212 !important;
+        color: #d4af37 !important;
+    }
+    
+    /* --- Custom Scrollbar --- */
+    ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+        background: #080808;
+    }
+    ::-webkit-scrollbar-thumb {
+        background: #3d3528;
+        border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+        background: #d4af37;
     }
 </style>
 """

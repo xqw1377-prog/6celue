@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Any
 
 
-STATE_DIR = Path("data/dashboard_state")
+# Use absolute path to avoid issues with working directory
+STATE_DIR = Path(__file__).parent.parent / "data" / "dashboard_state"
 
 
 @dataclass

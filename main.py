@@ -43,6 +43,7 @@ from typing import Any
 from dotenv import load_dotenv
 
 from agent.trading_agent import AgentConfig, TradingAgent
+from core.config import load_settings, parse_trading_settings
 from core.truth import DEFAULT_LEVERAGE, HEARTBEAT_INTERVAL_S
 from dashboard.state import AccountBalance, AgentSnapshot, FundAllocation, StateWriter
 from exchange.binance_client import BinanceClient
@@ -108,6 +109,16 @@ async def run_trading_system(
     logger.info("Leverage: %dx", leverage)
     logger.info("=" * 60)
 
+    raw_settings = load_settings(CONFIG_PATH)
+    settings = parse_trading_settings(raw_settings)
+
+    # Prefer config values unless explicitly supplied by args
+    if settings.symbols:
+        symbols = settings.symbols
+    testnet = bool(testnet or settings.testnet)
+    if leverage == DEFAULT_LEVERAGE:
+        leverage = settings.leverage
+
     # Initialize Binance client
     client = BinanceClient(
         api_key=api_key,
@@ -156,6 +167,11 @@ async def run_trading_system(
                 symbol=sym,
                 leverage=leverage,
                 dry_run=dry_run,
+                risk_per_trade_pct=settings.risk_per_trade_pct,
+                max_trade_pct=settings.max_trade_pct,
+                min_bars_before_trading=settings.min_bars_before_trading,
+                kline_interval=settings.kline_interval,
+                history_klines_limit=settings.history_klines_limit,
             )
             strategies = build_strategies()
             agent = TradingAgent(
@@ -175,7 +191,7 @@ async def run_trading_system(
         # Set up WebSocket stream
         ws_manager = MultiStreamManager(
             symbols=symbols,
-            interval="3m",
+            interval=settings.kline_interval,
             testnet=testnet,
         )
 
@@ -186,8 +202,16 @@ async def run_trading_system(
         # Start heartbeat task (also pushes state to dashboard)
         heartbeat_task = asyncio.create_task(
             _heartbeat_loop(
-                agents, HEARTBEAT_INTERVAL_S, state_writer, dry_run,
-                client, fund_allocator, review_engine,
+                agents,
+                settings.heartbeat_interval_s or HEARTBEAT_INTERVAL_S,
+                state_writer,
+                dry_run,
+                client,
+                fund_allocator,
+                review_engine,
+                max_margin_ratio=settings.max_margin_ratio,
+                max_daily_loss_usd=settings.max_daily_loss_usd,
+                balance_sync_fail_threshold=settings.balance_sync_fail_threshold,
             )
         )
 
@@ -212,9 +236,16 @@ async def _heartbeat_loop(
     client: BinanceClient | None = None,
     fund_allocator: FundAllocator | None = None,
     review_engine: DailyReviewEngine | None = None,
+    max_margin_ratio: float = 0.8,
+    max_daily_loss_usd: float = 0.0,
+    balance_sync_fail_threshold: int = 3,
 ) -> None:
     """Periodic heartbeat: log agent status, sync balance, push to dashboard."""
     last_review_date = ""
+    balance_sync_failures = 0
+    daily_start_date = ""
+    daily_start_balance = 0.0
+    allow_new_entries = True
 
     while True:
         await asyncio.sleep(interval)
@@ -225,14 +256,26 @@ async def _heartbeat_loop(
         if client and not dry_run:
             try:
                 account_info = await client.get_account_info()
+                balance_sync_failures = 0
                 state_writer._state.balance = AccountBalance(
                     total_balance=float(account_info.get("totalWalletBalance", 0)),
                     available_balance=float(account_info.get("availableBalance", 0)),
                     margin_used=float(account_info.get("totalInitialMargin", 0)),
                     unrealized_pnl=float(account_info.get("totalUnrealizedProfit", 0)),
-                    margin_ratio=float(account_info.get("totalMaintMargin", 0)) / float(account_info.get("totalMarginBalance", 1) or 1),
+                    margin_ratio=float(account_info.get("totalMaintMargin", 0))
+                    / float(account_info.get("totalMarginBalance", 1) or 1),
                     timestamp=time.time(),
                 )
+
+                # Daily loss guard (uses wallet balance delta as a proxy)
+                from datetime import datetime, timezone
+
+                now_utc = datetime.now(timezone.utc)
+                today_str = now_utc.strftime("%Y-%m-%d")
+                if daily_start_date != today_str:
+                    daily_start_date = today_str
+                    daily_start_balance = state_writer._state.balance.total_balance
+
                 logger.info(
                     "  [Balance] total=$%.2f avail=$%.2f margin=$%.2f upnl=$%.2f",
                     state_writer._state.balance.total_balance,
@@ -241,7 +284,13 @@ async def _heartbeat_loop(
                     state_writer._state.balance.unrealized_pnl,
                 )
             except Exception as e:
-                logger.error("  [Balance] Failed to sync: %s", e)
+                balance_sync_failures += 1
+                logger.error(
+                    "  [Balance] Failed to sync (%d/%d): %s",
+                    balance_sync_failures,
+                    balance_sync_fail_threshold,
+                    e,
+                )
         elif dry_run:
             # Simulated balance for dry-run
             state_writer._state.balance = AccountBalance(
@@ -253,6 +302,29 @@ async def _heartbeat_loop(
                 timestamp=time.time(),
             )
 
+        # --- Global entry guards (pause opening new positions) ---
+        pause_reason = ""
+        if not dry_run:
+            if balance_sync_failures >= max(1, balance_sync_fail_threshold):
+                pause_reason = "balance_sync_failed"
+            elif max_margin_ratio > 0 and state_writer._state.balance.margin_ratio >= max_margin_ratio:
+                pause_reason = "margin_ratio_high"
+            elif max_daily_loss_usd > 0 and daily_start_balance > 0:
+                pnl_today = state_writer._state.balance.total_balance - daily_start_balance
+                if pnl_today <= -abs(max_daily_loss_usd):
+                    pause_reason = "max_daily_loss_reached"
+
+        new_allow = pause_reason == ""
+        if new_allow != allow_new_entries:
+            allow_new_entries = new_allow
+            logger.warning(
+                "  [Guard] allow_new_entries=%s reason=%s",
+                allow_new_entries,
+                pause_reason or "ok",
+            )
+            for agent in agents.values():
+                agent.set_allow_new_entries(allow_new_entries)
+
         # --- Compute fund allocations ---
         if fund_allocator:
             total_bal = state_writer._state.balance.total_balance
@@ -261,7 +333,7 @@ async def _heartbeat_loop(
                 if agent.position.is_open:
                     used_margins[sym] = (
                         agent.position.quantity * agent.position.entry_price
-                        / agent._config.leverage
+                        / agent.leverage
                     )
             allocations = fund_allocator.compute(total_bal, used_margins)
             for sym, alloc in allocations.items():

@@ -14,13 +14,16 @@ symbols:
 exchange:
   testnet: false
   leverage: 30
-  margin_type: CROSSED  # CROSSED or ISOLATED
+  margin_type: ISOLATED  # CROSSED or ISOLATED
 
 # Risk management
 risk:
   risk_per_trade_pct: 0.015   # 1.5% of balance per trade
+  max_trade_pct: 0.25          # Max single trade = 25% of coin's allocated capital
   max_position_size: 1.0       # Max fraction of leveraged balance
   base_position_size: 0.1
+  max_margin_ratio: 0.80       # Pause new entries if margin ratio >= this
+  max_daily_loss_usd: 0.0      # Pause new entries if daily PnL <= -this (0 disables)
 
 # Streak cooldown (口径B)
 streak_cooldown:
@@ -94,3 +97,8 @@ trading:
   heartbeat_interval_s: 30.0
   kline_interval: 3m
   min_bars_before_trading: 100
+  history_klines_limit: 500
+
+# Safety guards
+guards:
+  balance_sync_fail_threshold: 3

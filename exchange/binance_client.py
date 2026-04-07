@@ -11,6 +11,7 @@ Handles:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -26,6 +27,22 @@ logger = logging.getLogger(__name__)
 
 FUTURES_BASE_URL = "https://fapi.binance.com"
 TESTNET_BASE_URL = "https://testnet.binancefuture.com"
+
+
+class BinanceClientError(Exception):
+    pass
+
+
+class BinanceRequestError(BinanceClientError):
+    pass
+
+
+class BinanceApiError(BinanceClientError):
+    def __init__(self, code: int, msg: str, raw: dict[str, Any] | None = None) -> None:
+        super().__init__(f"[{code}] {msg}")
+        self.code = code
+        self.msg = msg
+        self.raw = raw
 
 
 @dataclass
@@ -122,11 +139,10 @@ class BinanceClient:
                 raise ValueError(f"Unsupported method: {method}")
 
             if isinstance(data, dict) and isinstance(data.get("code"), int) and data["code"] < 0:
-                logger.error("Binance API error: %s", data)
+                raise BinanceApiError(int(data.get("code", -1)), str(data.get("msg", "Unknown error")), raw=data)
             return data
-        except Exception as e:
-            logger.error("Request failed: %s %s - %s", method, path, e)
-            return {"code": -1, "msg": str(e)}
+        except (aiohttp.ClientError, asyncio.TimeoutError, json.JSONDecodeError) as e:
+            raise BinanceRequestError(f"Request failed: {method} {path} - {e}")
 
     # -----------------------------------------------------------------------
     # Account & Balance
@@ -201,8 +217,11 @@ class BinanceClient:
             "type": "MARKET",
             "quantity": f"{quantity:.8f}".rstrip("0").rstrip("."),
         }
-        resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
-        return self._parse_order_result(resp)
+        try:
+            resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
+            return self._parse_order_result(resp)
+        except BinanceClientError as e:
+            return OrderResult(error=str(e))
 
     async def place_limit_order(
         self,
@@ -221,8 +240,11 @@ class BinanceClient:
             "price": f"{price:.8f}".rstrip("0").rstrip("."),
             "timeInForce": time_in_force,
         }
-        resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
-        return self._parse_order_result(resp)
+        try:
+            resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
+            return self._parse_order_result(resp)
+        except BinanceClientError as e:
+            return OrderResult(error=str(e))
 
     async def place_stop_market_order(
         self,
@@ -240,8 +262,11 @@ class BinanceClient:
             "stopPrice": f"{stop_price:.8f}".rstrip("0").rstrip("."),
             "reduceOnly": "true",
         }
-        resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
-        return self._parse_order_result(resp)
+        try:
+            resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
+            return self._parse_order_result(resp)
+        except BinanceClientError as e:
+            return OrderResult(error=str(e))
 
     async def place_take_profit_market_order(
         self,
