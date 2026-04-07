@@ -169,7 +169,7 @@ def gen_signals(
     """
     κ/Ω 信号生成:
     1. 排除 RVR 事件 (entity > 3x 均值)
-    2. Ω 在 [omega_low, omega_high) 区间
+    2. Ω 在 (omega_low, omega_high) 区间
     3. 缩量: vol_ratio < vol_max
     4. 4H 边缘触发: close 在 h_max_4h/l_min_4h 的 edge_thr 边内
     5. (可选) κ 方向过滤: kappa_mom5 与方向一致
