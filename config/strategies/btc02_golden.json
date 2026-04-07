@@ -1,57 +1,83 @@
 {
   "strategy_id": "btc02_golden",
   "display_name": "BTC02 Golden",
-  "version": 4,
-  "description": "BTC v4 含成本+胜率优化。内置 fee=0.04%/side + slip=0.02%/side (0.12% RT)。硬约束 WR>=42%+MaxCL<=12 重新筛选28,800组合。v3追求R/DD最优(WR=35.6%,CL=13), v4追求胜率+连亏控制(WR=50.4%,CL=8), 年化从790%降至457%但DD从25.3%降至16.6%。",
+  "version": 5,
+  "description": "BTC v5 多维精调优化。年化 457->609%(+33%), WR 50.4->54.9%(+4.4%), R/DD 27.5->31.0。confirm_bars=1 过滤假突破, Omega下限1.6放入更多高质量信号。",
   "lineage": {
-    "base": "btc02_v3",
-    "optimization_method": "R-multiple + 内置交易成本 + WR>=42%+MaxCL<=12硬约束",
-    "data_range": "2022-04-07 → 2026-04-06 (4年, 701,095 bars)",
-    "search_space": "信号层 360 × 出场层 80 = 28,800 combos (含成本, WR+CL约束)",
-    "selection_criterion": "综合评分: r_dd × (wr/0.42) × (12/max_cl), 硬约束WR>=42%+CL<=12"
+    "base": "btc02_v4",
+    "optimization_method": "V5 三轮精调: 出场4D(ATR*Trail*MaxRR*Cool) -> 信号5D(Omega_lo*Omega_hi*vol*edge*kappa) -> confirm+maxhold",
+    "data_range": "2022-04-07 -> 2026-04-06 (4年, 701,095 bars)",
+    "search_space": "出场层 2646 + 信号层 4800 + 微调 8 = 7,454 combos (含成本)",
+    "selection_criterion": "ann_ratio * (1 + wr_delta*10) * (r_dd_ratio), 硬约束 WR>=V4-1%, CL<=V4+2"
   },
   "cost_model": {
     "fee_per_side": 0.0004,
     "slippage_per_side": 0.0002,
     "total_per_side": 0.0006,
     "round_trip": 0.0012,
-    "application": "Entry: ep_actual = ep_raw × (1±cost); Exit: pr -= ep×cost/sd (R单位)",
+    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)",
     "note": "fee=0.04% (Binance USDT-M taker) + slip=0.02% (conservative for 3M bars)"
   },
   "signal": {
-    "omega_range": [2.0, 5.0],
+    "omega_range": [
+      1.6,
+      5.0
+    ],
     "edge_threshold": 0.005,
     "kappa_direction_filter": false,
     "volume_ratio_max": 0.4,
-    "note": "Ω∈[2.0,5.0) + edge=0.005 + vol≤0.4 + κ过滤OFF"
+    "note": "Omega in [1.6,5.0) + edge=0.005 + vol<=0.4 + kappa过滤OFF"
   },
   "exit_rules": {
-    "atr_sl_multiplier": 15.0,
+    "atr_sl_multiplier": 12.0,
     "atr_period": 60,
-    "trailing_step": 0.7,
-    "max_rr": 8.0,
+    "trailing_step": 0.6,
+    "max_rr": 10.0,
     "cooldown_bars": 5,
-    "confirm_bars": 0,
+    "confirm_bars": 1,
     "max_hold_bars": 480,
     "risk_pct": 0.05,
-    "note": "ATR=15.0 超宽止损+Trail=0.7 快锁利 → WR 35.6%→50.4%, MaxCL 13→8"
+    "note": "ATR=12.0 Trail=0.6 MaxRR=10 confirm=1 -> ann+33% WR+4.4%"
   },
   "backtest_metrics_rmultiple": {
     "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
-    "trades_per_year": 443.1,
+    "trades_per_year": 547.1,
     "years": 4.0,
-    "total_R": 365.54,
-    "avg_R": 0.2063,
-    "win_rate": 0.504,
-    "profit_factor": 3.14,
+    "total_R": 487.06,
+    "avg_R": 0.2226,
+    "win_rate": 0.5489,
+    "profit_factor": 3.39,
     "max_consec_loss": 8,
     "risk_scaling_table": {
-      "risk_5pct": {"ann_ret_pct": 457.0, "max_dd_pct": 16.6, "ret_dd": 27.5}
+      "risk_5pct": {
+        "ann_ret_pct": 609.0,
+        "max_dd_pct": 19.7,
+        "ret_dd": 31.0
+      }
     }
   },
   "vs_previous": {
-    "v1_with_cost": {"atr": 2.58, "trail": 1.0, "n_yr": 492, "ann_pct": -2201, "dd_pct": 8804, "r_dd": -0.3, "wr": 0.149, "note": "含成本后爆仓"},
-    "v3_with_cost": {"atr": 10.0, "trail": 2.0, "n_yr": 466, "ann_pct": 790, "dd_pct": 25.3, "r_dd": 31.2, "wr": 0.356, "max_cl": 13, "note": "R/DD最优但WR低+CL高"},
-    "v4_with_cost": {"atr": 15.0, "trail": 0.7, "n_yr": 443, "ann_pct": 457, "dd_pct": 16.6, "r_dd": 27.5, "wr": 0.504, "max_cl": 8, "note": "WR+CL优化版 ← 当前"}
+    "v4_with_cost": {
+      "atr": 15.0,
+      "trail": 0.7,
+      "n_yr": 443,
+      "ann_pct": 457,
+      "dd_pct": 16.6,
+      "r_dd": 27.5,
+      "wr": 0.504,
+      "max_cl": 8,
+      "note": "V4基线"
+    },
+    "v5_with_cost": {
+      "atr": 12.0,
+      "trail": 0.6,
+      "n_yr": 547,
+      "ann_pct": 609,
+      "dd_pct": 19.7,
+      "r_dd": 31.0,
+      "wr": 0.549,
+      "max_cl": 8,
+      "note": "V5优化, ann+33% WR+4.4%"
+    }
   }
 }

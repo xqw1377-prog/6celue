@@ -1,83 +1,62 @@
 {
   "strategy_id": "sol02_golden",
   "display_name": "SOL02 Golden",
-  "version": 4,
-  "description": "SOL v4 含成本+胜率优化。内置 fee=0.04%/side + slip=0.02%/side (0.12% RT)。硬约束 WR>=42%+MaxCL<=12 重新筛选28,800组合。WR 47.5%→59.6%, MaxCL 9→6(六币最低), DD 11.8%→9.5%(六币最低)。",
+  "version": 5,
+  "description": "SOL v5 多维精调优化。年化 670->772%(+15%), WR 59.6->61.8%(+2.2%), R/DD 70.3->71.5。Omega收窄至[1.8,3.0)+edge=0.007精选+cooldown=8防过拟合。",
   "lineage": {
-    "base": "sol02_v3",
-    "optimization_method": "R-multiple + 内置交易成本 + WR>=42%+MaxCL<=12硬约束",
-    "data_range": "2022-04-07 → 2026-04-06 (4年, 700,801 bars)",
-    "search_space": "信号层 360 × 出场层 80 = 28,800 combos (含成本, WR+CL约束)",
-    "selection_criterion": "综合评分: r_dd × (wr/0.42) × (12/max_cl), 硬约束WR>=42%+CL<=12"
+    "base": "sol02_v4",
+    "optimization_method": "V5 三轮精调: 出场4D -> 信号5D -> confirm+maxhold",
+    "data_range": "2022-04-07 -> 2026-04-06 (4年, 700,801 bars)",
+    "search_space": "出场层 2646 + 信号层 4930 + 微调 8 = 7,576 combos (含成本)",
+    "selection_criterion": "ann_ratio * (1 + wr_delta*10) * (r_dd_ratio), 硬约束 WR>=V4-1%, CL<=V4+2"
   },
   "cost_model": {
     "fee_per_side": 0.0004,
     "slippage_per_side": 0.0002,
     "total_per_side": 0.0006,
     "round_trip": 0.0012,
-    "application": "Entry: ep_actual = ep_raw × (1±cost); Exit: pr -= ep×cost/sd (R单位)",
+    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)",
     "note": "fee=0.04% (Binance USDT-M taker) + slip=0.02% (conservative for 3M bars)"
   },
   "signal": {
     "omega_range": [
-      1.5,
-      3.8
+      1.8,
+      3.0
     ],
-    "edge_threshold": 0.005,
+    "edge_threshold": 0.007,
     "kappa_direction_filter": false,
-    "volume_ratio_max": 0.4,
-    "note": "Ω∈[1.5,3.8) + edge=0.005 + vol≤0.4 + κ过滤OFF"
+    "volume_ratio_max": 0.5,
+    "note": "Omega in [1.8,3.0) + edge=0.007 + vol<=0.5 + kappa过滤OFF"
   },
   "exit_rules": {
     "atr_sl_multiplier": 12.0,
     "atr_period": 60,
     "trailing_step": 0.5,
-    "max_rr": 8.0,
-    "cooldown_bars": 5,
-    "confirm_bars": 0,
+    "max_rr": 9.0,
+    "cooldown_bars": 8,
+    "confirm_bars": 1,
     "max_hold_bars": 480,
     "risk_pct": 0.05,
-    "note": "ATR=12.0 超宽止损+Trail=0.5 快锁利 → WR 47.5%→59.6%, MaxCL 9→6"
+    "note": "ATR=12.0 Trail=0.5 MaxRR=9 cooldown=8 confirm=1 -> ann+15% WR+2.2%"
   },
   "backtest_metrics_rmultiple": {
     "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
-    "trades_per_year": 511.3,
+    "trades_per_year": 561.4,
     "years": 4.0,
-    "total_R": 535.73,
-    "avg_R": 0.2621,
-    "win_rate": 0.596,
-    "profit_factor": 5.84,
-    "max_consec_loss": 6,
+    "total_R": 617.45,
+    "avg_R": 0.2752,
+    "win_rate": 0.6176,
+    "profit_factor": 6.82,
+    "max_consec_loss": 8,
     "risk_scaling_table": {
       "risk_5pct": {
-        "ann_ret_pct": 670.1,
-        "max_dd_pct": 9.5,
-        "ret_dd": 70.3
+        "ann_ret_pct": 772.3,
+        "max_dd_pct": 10.8,
+        "ret_dd": 71.5
       }
     }
   },
   "vs_previous": {
-    "v1_with_cost": {
-      "atr": 3.0,
-      "trail": 0.9,
-      "n_yr": 101,
-      "ann_pct": -37,
-      "dd_pct": 185,
-      "r_dd": -0.2,
-      "wr": 0.333,
-      "note": "含成本后亏损"
-    },
-    "v3_with_cost": {
-      "atr": 7.0,
-      "trail": 0.9,
-      "n_yr": 620,
-      "ann_pct": 1170,
-      "dd_pct": 11.8,
-      "r_dd": 99.3,
-      "wr": 0.475,
-      "max_cl": 9,
-      "note": "R/DD最优"
-    },
     "v4_with_cost": {
       "atr": 12.0,
       "trail": 0.5,
@@ -87,7 +66,18 @@
       "r_dd": 70.3,
       "wr": 0.596,
       "max_cl": 6,
-      "note": "WR+CL优化版 ← 当前, DD六币最低"
+      "note": "V4基线"
+    },
+    "v5_with_cost": {
+      "atr": 12.0,
+      "trail": 0.5,
+      "n_yr": 561,
+      "ann_pct": 772,
+      "dd_pct": 10.8,
+      "r_dd": 71.5,
+      "wr": 0.618,
+      "max_cl": 8,
+      "note": "V5优化, ann+15% WR+2.2%"
     }
   }
 }
