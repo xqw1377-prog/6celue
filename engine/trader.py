@@ -612,7 +612,7 @@ class V4LiveTrader:
             return events
 
         # 4. 超时平仓 (与回测一致: range(eb, eb+max_hold) 最后一根是 eb+max_hold-1)
-        if hold_bars > self.max_hold_bars - 1:
+        if hold_bars >= self.max_hold_bars - 1:
             if pos.side == Side.LONG:
                 pr = (bar.close - ep) / sd
             else:
