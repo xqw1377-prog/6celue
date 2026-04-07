@@ -47,6 +47,7 @@ from strategies.base import Verdict
 from strategies.btc01_filter import Btc01Config, Btc01FilterStrategy
 from strategies.interceptor import InterceptorStrategy
 from strategies.omega_weights import OmegaWeightsStrategy
+from strategies.evolution_engine import EvolutionEngineStrategy
 from strategies.pnl_manager import PnlManagerStrategy
 from strategies.year1_opt_filter import Year1OptFilterStrategy
 
@@ -244,12 +245,13 @@ async def fetch_all_symbols(
 # ── Strategy pipeline (backtest-adapted) ─────────────────────────────────
 
 def create_strategies() -> list:
-    """Create strategy instances for backtest."""
+    """Create strategy instances for backtest (all 6 strategies)."""
     return [
         Btc01FilterStrategy(),
         Year1OptFilterStrategy(),
         InterceptorStrategy(),
         OmegaWeightsStrategy(),
+        EvolutionEngineStrategy(),
         PnlManagerStrategy(),
     ]
 
@@ -269,14 +271,21 @@ def evaluate_strategies_at_time(
     adjusted_stop_loss = signal.stop_loss
     take_profit_targets: list[float] = []
 
-    # Override time.gmtime to use bar timestamp for hour/dow filters
+    # Override time.gmtime AND time.time to use bar timestamp so that
+    # hour/dow filters (gmtime) and InterceptorStrategy's impulse window
+    # (time.time) both operate on historical bar time, not wall-clock.
     import time
     original_gmtime = time.gmtime
+    original_time = time.time
 
     def mock_gmtime(secs=None):
         return original_gmtime(bar_timestamp_s)
 
+    def mock_time() -> float:
+        return bar_timestamp_s
+
     time.gmtime = mock_gmtime  # type: ignore
+    time.time = mock_time  # type: ignore
 
     try:
         for strategy in strategies:
@@ -290,6 +299,7 @@ def evaluate_strategies_at_time(
                 take_profit_targets = verdict.take_profit_targets
     finally:
         time.gmtime = original_gmtime  # type: ignore
+        time.time = original_time  # type: ignore
 
     return True, position_multiplier, adjusted_stop_loss, take_profit_targets
 

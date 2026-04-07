@@ -453,6 +453,7 @@ class TradingAgent:
                         # 3) Move stop-loss to entry price (breakeven)
                         self._position.stop_loss = self._position.entry_price
                         # 4) Place new SL order for remaining quantity
+                        # 5) Re-place TP2 order so position has exchange-side protection
                         if not self._config.dry_run:
                             try:
                                 sl_side = "SELL" if self._position.side == "BUY" else "BUY"
@@ -460,8 +461,21 @@ class TradingAgent:
                                     sym, sl_side, self._position.remaining_quantity,
                                     self._position.entry_price,
                                 )
+                                # Re-place remaining TP orders that haven't been hit
+                                for j, tp_price in enumerate(self._position.take_profit_targets):
+                                    if j <= i:
+                                        continue  # Skip already-hit tiers
+                                    if j < len(self._position.tp_tiers_hit) and self._position.tp_tiers_hit[j]:
+                                        continue
+                                    tp_order = await self._client.place_take_profit_market_order(
+                                        sym, sl_side, self._position.remaining_quantity, tp_price,
+                                    )
+                                    if tp_order.error:
+                                        self._logger.error(
+                                            "[%s] TP%d re-place failed: %s", sym, j + 1, tp_order.error
+                                        )
                             except Exception as e:
-                                self._logger.error("[%s] Failed to place new SL: %s", sym, e)
+                                self._logger.error("[%s] Failed to place new SL/TP: %s", sym, e)
                 else:
                     # Tier 2+: close all remaining
                     self._logger.info(
