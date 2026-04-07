@@ -121,7 +121,7 @@ class BinanceClient:
             else:
                 raise ValueError(f"Unsupported method: {method}")
 
-            if isinstance(data, dict) and data.get("code"):
+            if isinstance(data, dict) and isinstance(data.get("code"), int) and data["code"] < 0:
                 logger.error("Binance API error: %s", data)
             return data
         except Exception as e:
@@ -398,7 +398,7 @@ class BinanceClient:
         if not isinstance(resp, dict):
             return OrderResult(error="Invalid response")
 
-        if resp.get("code"):
+        if isinstance(resp.get("code"), int) and resp["code"] < 0:
             return OrderResult(
                 error=f"[{resp.get('code')}] {resp.get('msg', 'Unknown error')}",
                 raw=resp,

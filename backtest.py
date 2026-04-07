@@ -92,6 +92,7 @@ class BacktestPosition:
     tp_tiers_hit: list[bool] = field(default_factory=list)
     opened_at: float = 0.0
     signal_type: str = ""
+    partial_pnl_accum: float = 0.0  # Accumulated PnL from partial closes (Tier 1)
 
 
 @dataclass
@@ -482,12 +483,15 @@ def run_backtest(
                         pnl = (st.position.stop_loss - st.position.entry_price) * st.position.remaining_quantity
                     else:
                         pnl = (st.position.entry_price - st.position.stop_loss) * st.position.remaining_quantity
-                    
+                    # Include accumulated partial PnL in the trade record
+                    total_pnl = pnl + st.position.partial_pnl_accum
+                    # If we had partial profit (Tier 1), this is a breakeven/profitable trade
+                    outcome = "breakeven" if st.position.partial_pnl_accum > 0 and total_pnl >= 0 else "sl"
                     trade = BacktestTrade(
                         symbol=sym, side=st.position.side,
                         entry_price=st.position.entry_price, exit_price=st.position.stop_loss,
-                        quantity=st.position.quantity, pnl_usd=pnl,
-                        outcome="sl",
+                        quantity=st.position.quantity, pnl_usd=total_pnl,
+                        outcome=outcome,
                         opened_at=st.position.opened_at, closed_at=bar_ts_s,
                         signal_type=st.position.signal_type,
                     )
@@ -495,7 +499,7 @@ def run_backtest(
                     all_trades.append(trade)
                     year_trades[year].append(trade)
                     balance += pnl
-                    record_outcome(st, sym, "sl", bar_ts_s)
+                    record_outcome(st, sym, outcome, bar_ts_s)
                     st.position = BacktestPosition()
                     st.omega_history.clear()
                     continue
@@ -523,6 +527,7 @@ def run_backtest(
                                 else:
                                     partial_pnl = (st.position.entry_price - current_price) * reduce_qty
                                 balance += partial_pnl
+                                st.position.partial_pnl_accum += partial_pnl
                                 st.position.remaining_quantity -= reduce_qty
                                 st.position.stop_loss = st.position.entry_price  # breakeven
                         else:
@@ -532,10 +537,12 @@ def run_backtest(
                             else:
                                 pnl = (st.position.entry_price - current_price) * st.position.remaining_quantity
                             
+                            # Include accumulated partial PnL in the trade record
+                            total_pnl = pnl + st.position.partial_pnl_accum
                             trade = BacktestTrade(
                                 symbol=sym, side=st.position.side,
                                 entry_price=st.position.entry_price, exit_price=current_price,
-                                quantity=st.position.quantity, pnl_usd=pnl,
+                                quantity=st.position.quantity, pnl_usd=total_pnl,
                                 outcome="tp",
                                 opened_at=st.position.opened_at, closed_at=bar_ts_s,
                                 signal_type=st.position.signal_type,

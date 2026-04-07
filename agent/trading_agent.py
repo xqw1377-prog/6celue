@@ -62,6 +62,7 @@ class AgentPosition:
     signal_id: str = ""
     opened_at: float = 0.0
     pnl_usd: float = 0.0
+    has_partial_profit: bool = False  # True after Tier 1 partial close
 
 
 class TradingAgent:
@@ -453,6 +454,8 @@ class TradingAgent:
                                 self._logger.error("[%s] Failed to cancel orders: %s", sym, e)
                         # 2) Partial close with reduceOnly to avoid reverse position
                         closed_ok = await self._partial_close(reduce_qty, "tier1_reduce_30pct")
+                        if closed_ok:
+                            self._position.has_partial_profit = True
                         if not closed_ok:
                             # Partial close failed — un-mark tier so it can retry next bar.
                             # Re-place original SL/TP since we already cancelled them.
@@ -536,8 +539,13 @@ class TradingAgent:
             self._position.entry_price, self._position.signal_id,
         )
 
-        # Record outcome for streak tracking
-        self._streak.record_outcome(sym, outcome)
+        # Record outcome for streak tracking.
+        # A breakeven SL after Tier 1 partial profit is net-profitable;
+        # don't count it as a streak loss that triggers cooldown.
+        streak_outcome = outcome
+        if outcome == "sl" and self._position.has_partial_profit:
+            streak_outcome = "breakeven"
+        self._streak.record_outcome(sym, streak_outcome)
 
         # Record for evolution engine
         for strategy in self._strategies:
