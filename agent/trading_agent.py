@@ -355,11 +355,23 @@ class TradingAgent:
         return peak >= OMEGA_VACUUM_THRESHOLD and current <= OMEGA_COLLAPSE_THRESHOLD
 
     async def _partial_close(self, quantity: float, reason: str) -> None:
-        """Close a partial amount of the current position."""
+        """Close a partial amount of the current position.
+
+        Uses reduceOnly to prevent accidentally opening a reverse position
+        if the exchange-side TP order already filled.
+        """
         sym = self._config.symbol
         if not self._config.dry_run:
             close_side = "SELL" if self._position.side == "BUY" else "BUY"
-            order = await self._client.place_market_order(sym, close_side, quantity)
+            params = {
+                "symbol": sym,
+                "side": close_side.upper(),
+                "type": "MARKET",
+                "quantity": f"{quantity:.8f}".rstrip("0").rstrip("."),
+                "reduceOnly": "true",
+            }
+            resp = await self._client._request("POST", "/fapi/v1/order", params=params, signed=True)
+            order = self._client._parse_order_result(resp)
             if order.error:
                 self._logger.error("[%s] Partial close failed: %s", sym, order.error)
                 return
@@ -421,26 +433,35 @@ class TradingAgent:
                 self._position.tp_tiers_hit[i] = True
                 if i == 0:
                     # Tier 1: reduce 30%, move SL to entry (breakeven)
+                    # Cancel exchange-side TP/SL orders FIRST to prevent
+                    # race condition where both exchange TP and agent try
+                    # to close the same 30%.
                     reduce_qty = self._position.quantity * 0.30
                     if reduce_qty > 0 and self._position.remaining_quantity > reduce_qty:
                         self._logger.info(
                             "[%s] TIER 1 HIT at %.4f: reducing 30%%, SL -> entry",
                             sym, current_price,
                         )
-                        await self._partial_close(reduce_qty, "tier1_reduce_30pct")
-                        # Move stop-loss to entry price (breakeven)
-                        self._position.stop_loss = self._position.entry_price
-                        # Update SL order on exchange
+                        # 1) Cancel ALL exchange orders first (TP + SL)
                         if not self._config.dry_run:
                             try:
                                 await self._client.cancel_all_orders(sym)
+                            except Exception as e:
+                                self._logger.error("[%s] Failed to cancel orders: %s", sym, e)
+                        # 2) Partial close with reduceOnly to avoid reverse position
+                        await self._partial_close(reduce_qty, "tier1_reduce_30pct")
+                        # 3) Move stop-loss to entry price (breakeven)
+                        self._position.stop_loss = self._position.entry_price
+                        # 4) Place new SL order for remaining quantity
+                        if not self._config.dry_run:
+                            try:
                                 sl_side = "SELL" if self._position.side == "BUY" else "BUY"
                                 await self._client.place_stop_market_order(
                                     sym, sl_side, self._position.remaining_quantity,
                                     self._position.entry_price,
                                 )
                             except Exception as e:
-                                self._logger.error("[%s] Failed to update SL: %s", sym, e)
+                                self._logger.error("[%s] Failed to place new SL: %s", sym, e)
                 else:
                     # Tier 2+: close all remaining
                     self._logger.info(

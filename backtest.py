@@ -107,7 +107,7 @@ class SymbolState:
 
 # ── Binance data.binance.vision kline fetcher ────────────────────────────
 
-BASE_DATA_URL = "https://data.binance.vision/data/spot/monthly/klines"
+BASE_DATA_URL = "https://data.binance.vision/data/futures/um/monthly/klines"
 
 
 async def fetch_monthly_zip(
@@ -151,10 +151,12 @@ async def fetch_monthly_zip(
                         for row in reader:
                             if len(row) < 6:
                                 continue
+                            # Skip header row
+                            if row[0] == "open_time":
+                                continue
                             try:
                                 raw_ts = int(row[0])
-                                # Binance changed CSV format: older months use ms (13 digits),
-                                # newer months use µs (16 digits). Normalize to ms.
+                                # Normalize µs timestamps (16 digits) to ms (13 digits)
                                 if raw_ts > 1e15:
                                     raw_ts = raw_ts // 1000
                                 bars.append({
