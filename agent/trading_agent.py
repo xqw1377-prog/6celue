@@ -570,7 +570,7 @@ class TradingAgent:
         # Record for evolution engine
         for strategy in self._strategies:
             if hasattr(strategy, "record_outcome"):
-                strategy.record_outcome(sym, outcome == "tp")
+                strategy.record_outcome(sym, streak_outcome in ("tp", "breakeven"))
 
         # Reset position and omega history
         self._position = AgentPosition()

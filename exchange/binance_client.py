@@ -284,8 +284,11 @@ class BinanceClient:
             "stopPrice": f"{stop_price:.8f}".rstrip("0").rstrip("."),
             "reduceOnly": "true",
         }
-        resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
-        return self._parse_order_result(resp)
+        try:
+            resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
+            return self._parse_order_result(resp)
+        except BinanceClientError as e:
+            return OrderResult(error=str(e))
 
     async def cancel_all_orders(self, symbol: str) -> dict[str, Any]:
         """Cancel all open orders for a symbol."""
