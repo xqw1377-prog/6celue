@@ -140,7 +140,9 @@ class StreakStateManager:
             if state.consecutive_sl >= threshold:
                 cooldown_seconds = cooldown_bars * BAR_SECONDS_3M
                 state.cooldown_until_ts = time.time() + cooldown_seconds
-        elif outcome == "tp":
+        elif outcome in ("tp", "breakeven"):
+            # A breakeven SL after Tier 1 partial profit is net-profitable;
+            # reset the streak counter just like a take-profit.
             state.consecutive_sl = 0
             state.cooldown_until_ts = 0.0
 
