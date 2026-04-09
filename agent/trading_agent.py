@@ -425,20 +425,26 @@ class TradingAgent:
                             "[%s] TIER 1 HIT at %.4f: reducing 30%%, SL -> entry",
                             sym, current_price,
                         )
-                        await self._partial_close(reduce_qty, "tier1_reduce_30pct")
-                        # Move stop-loss to entry price (breakeven)
-                        self._position.stop_loss = self._position.entry_price
-                        # Update SL order on exchange
+                        # Cancel ALL exchange orders FIRST to prevent race condition
+                        # where exchange TP order fills simultaneously with our partial close
                         if not self._config.dry_run:
                             try:
                                 await self._client.cancel_all_orders(sym)
+                            except Exception as e:
+                                self._logger.error("[%s] Failed to cancel orders before partial close: %s", sym, e)
+                        await self._partial_close(reduce_qty, "tier1_reduce_30pct")
+                        # Move stop-loss to entry price (breakeven)
+                        self._position.stop_loss = self._position.entry_price
+                        # Place new SL order at breakeven
+                        if not self._config.dry_run:
+                            try:
                                 sl_side = "SELL" if self._position.side == "BUY" else "BUY"
                                 await self._client.place_stop_market_order(
                                     sym, sl_side, self._position.remaining_quantity,
                                     self._position.entry_price,
                                 )
                             except Exception as e:
-                                self._logger.error("[%s] Failed to update SL: %s", sym, e)
+                                self._logger.error("[%s] Failed to place new SL at breakeven: %s", sym, e)
                 else:
                     # Tier 2+: close all remaining
                     self._logger.info(
