@@ -158,6 +158,15 @@ async def run_trading_system(
                 dry_run=dry_run,
             )
             strategies = build_strategies()
+
+            # Set realistic win-rate baseline for evolution engine.
+            # Default 0.75 is too optimistic; backtest data shows ~45% WR.
+            # Without this, the evolution engine falsely detects severe drift
+            # after ~10 trades and starts rejecting valid signals.
+            for strat in strategies:
+                if isinstance(strat, EvolutionEngineStrategy):
+                    strat.set_historical_baseline(sym, 0.45)
+
             agent = TradingAgent(
                 config=config,
                 strategies=strategies,
