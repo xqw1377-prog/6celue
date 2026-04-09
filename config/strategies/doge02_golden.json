@@ -1,0 +1,83 @@
+{
+  "strategy_id": "doge02_golden",
+  "display_name": "DOGE02 Golden",
+  "version": 5,
+  "description": "DOGE v5 多维精调优化。年化 853->1014%(+19%), WR 52.5->57.5%(+5.0%), R/DD 59.9->85.3(+42%)。DD从14.2->11.9%, PF从4.8->8.0。confirm_bars=1 + maxhold=720。",
+  "lineage": {
+    "base": "doge02_v4",
+    "optimization_method": "V5 三轮精调: 出场4D -> 信号5D -> confirm+maxhold",
+    "data_range": "2022-04-07 -> 2026-04-06 (4年, 700,801 bars)",
+    "search_space": "出场层 2646 + 信号层 4800 + 微调 8 = 7,454 combos (含成本)",
+    "selection_criterion": "ann_ratio * (1 + wr_delta*10) * (r_dd_ratio), 硬约束 WR>=V4-1%, CL<=V4+2"
+  },
+  "cost_model": {
+    "fee_per_side": 0.0004,
+    "slippage_per_side": 0.0002,
+    "total_per_side": 0.0006,
+    "round_trip": 0.0012,
+    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)",
+    "note": "fee=0.04% (Binance USDT-M taker) + slip=0.02% (conservative for 3M bars)"
+  },
+  "signal": {
+    "omega_range": [
+      1.6,
+      999
+    ],
+    "edge_threshold": 0.008,
+    "kappa_direction_filter": true,
+    "volume_ratio_max": 0.6,
+    "note": "Omega>=1.6 (无上限) + edge=0.008 + vol<=0.6 + kappa过滤ON"
+  },
+  "exit_rules": {
+    "atr_sl_multiplier": 10.0,
+    "atr_period": 60,
+    "trailing_step": 0.6,
+    "max_rr": 6.0,
+    "cooldown_bars": 3,
+    "confirm_bars": 1,
+    "max_hold_bars": 720,
+    "risk_pct": 0.05,
+    "note": "ATR=10.0 Trail=0.6 MaxRR=6 cooldown=3 confirm=1 maxhold=720 -> ann+19% WR+5.0%"
+  },
+  "backtest_metrics_rmultiple": {
+    "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
+    "trades_per_year": 595.7,
+    "years": 4.0,
+    "total_R": 810.66,
+    "avg_R": 0.3405,
+    "win_rate": 0.575,
+    "profit_factor": 8.02,
+    "max_consec_loss": 8,
+    "risk_scaling_table": {
+      "risk_5pct": {
+        "ann_ret_pct": 1014.0,
+        "max_dd_pct": 11.9,
+        "ret_dd": 85.3
+      }
+    }
+  },
+  "vs_previous": {
+    "v4_with_cost": {
+      "atr": 10.0,
+      "trail": 0.7,
+      "n_yr": 568,
+      "ann_pct": 853,
+      "dd_pct": 14.2,
+      "r_dd": 59.9,
+      "wr": 0.525,
+      "max_cl": 9,
+      "note": "V4基线"
+    },
+    "v5_with_cost": {
+      "atr": 10.0,
+      "trail": 0.6,
+      "n_yr": 596,
+      "ann_pct": 1014,
+      "dd_pct": 11.9,
+      "r_dd": 85.3,
+      "wr": 0.575,
+      "max_cl": 8,
+      "note": "V5优化, ann+19% WR+5.0%"
+    }
+  }
+}
