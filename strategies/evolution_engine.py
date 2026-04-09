@@ -111,8 +111,12 @@ class EvolutionEngineStrategy(BaseStrategy):
         # Compute drift
         delta = state.realtime_win_rate - state.historical_win_rate
 
+        # Need minimum trades before drift-based decisions are meaningful.
+        # With < 10 trades, a single loss can swing win-rate wildly.
+        MIN_TRADES_FOR_DRIFT = 10
+
         # Severe drift: reject signals
-        if delta < -EVOLUTION_DECAY_THRESHOLD * 2:
+        if state.total_trades >= MIN_TRADES_FOR_DRIFT and delta < -EVOLUTION_DECAY_THRESHOLD * 2:
             return StrategyVerdict(
                 strategy_name=self.name,
                 verdict=Verdict.REJECT,
@@ -127,7 +131,7 @@ class EvolutionEngineStrategy(BaseStrategy):
             )
 
         # Moderate drift: reduce position
-        if delta < -EVOLUTION_DECAY_THRESHOLD:
+        if state.total_trades >= MIN_TRADES_FOR_DRIFT and delta < -EVOLUTION_DECAY_THRESHOLD:
             multiplier = max(0.3, 1.0 + delta)
             return StrategyVerdict(
                 strategy_name=self.name,

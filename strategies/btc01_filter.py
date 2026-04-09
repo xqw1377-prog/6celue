@@ -88,7 +88,13 @@ class Btc01FilterStrategy(BaseStrategy):
         cfg = self._configs.get(symbol.upper(), Btc01Config())
 
         # Check UTC hour exclusion
-        utc_hour = time.gmtime().tm_hour
+        # In backtest mode, use bar timestamp from context instead of wall clock
+        ctx = context or {}
+        bar_ts = ctx.get("bar_timestamp", 0)
+        if bar_ts > 0:
+            utc_hour = time.gmtime(bar_ts / 1000).tm_hour
+        else:
+            utc_hour = time.gmtime().tm_hour
         if utc_hour in cfg.exclude_hours_utc:
             return StrategyVerdict(
                 strategy_name=self.name,

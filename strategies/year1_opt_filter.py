@@ -79,7 +79,13 @@ class Year1OptFilterStrategy(BaseStrategy):
     ) -> StrategyVerdict:
         cfg = self._configs.get(symbol.upper(), Year1OptConfig())
 
-        now = time.gmtime()
+        # In backtest mode, use bar timestamp from context instead of wall clock
+        ctx = context or {}
+        bar_ts = ctx.get("bar_timestamp", 0)
+        if bar_ts > 0:
+            now = time.gmtime(bar_ts / 1000)
+        else:
+            now = time.gmtime()
         utc_hour = now.tm_hour
         # tm_wday: 0=Mon...6=Sun (same as pandas dayofweek)
         utc_dow = now.tm_wday
