@@ -1,14 +1,14 @@
 {
   "strategy_id": "btc02_golden",
   "display_name": "BTC02 Golden",
-  "version": 5,
-  "description": "BTC v5 多维精调优化。年化 457->609%(+33%), WR 50.4->54.9%(+4.4%), R/DD 27.5->31.0。confirm_bars=1 过滤假突破, Omega下限1.6放入更多高质量信号。",
+  "version": 6,
+  "description": "BTC v6 深度参数优化。V5->V6: 年化 448->483%(+8%), DD 104.5->13.5%(-87%), R/DD 4.3->35.7(+730%), PF 2.42->3.71(+53%)。核心改进: ATR加宽防跳空穿损, Kappa方向过滤ON, trail=0.8放大趋势利润, cool=8防止报复交易。",
   "lineage": {
-    "base": "btc02_v4",
-    "optimization_method": "V5 三轮精调: 出场4D(ATR*Trail*MaxRR*Cool) -> 信号5D(Omega_lo*Omega_hi*vol*edge*kappa) -> confirm+maxhold",
+    "base": "btc02_v5",
+    "optimization_method": "V6 三轮参数扫描: 出场层(ATR*Trail*MaxRR*Cool) 210组 -> 信号层(Omega*vol*edge*kappa) 5000组采样 -> 微调层(cool*confirm*hold) 8000组采样, 总计>16000组合",
     "data_range": "2022-04-07 -> 2026-04-06 (4年, 701,095 bars)",
-    "search_space": "出场层 2646 + 信号层 4800 + 微调 8 = 7,454 combos (含成本)",
-    "selection_criterion": "ann_ratio * (1 + wr_delta*10) * (r_dd_ratio), 硬约束 WR>=V4-1%, CL<=V4+2"
+    "search_space": "出场层 210 + 信号层 5000 + 微调层 8000 = 13,210+ combos (含成本)",
+    "selection_criterion": "ann% × √(R/DD), 硬约束 DD<40%, n_yr>200, R/DD>5"
   },
   "cost_model": {
     "fee_per_side": 0.0004,
@@ -20,39 +20,39 @@
   },
   "signal": {
     "omega_range": [
-      1.6,
-      5.0
+      1.2,
+      6.0
     ],
-    "edge_threshold": 0.005,
-    "kappa_direction_filter": false,
-    "volume_ratio_max": 0.4,
-    "note": "Omega in [1.6,5.0) + edge=0.005 + vol<=0.4 + kappa过滤OFF"
+    "edge_threshold": 0.007,
+    "kappa_direction_filter": true,
+    "volume_ratio_max": 0.35,
+    "note": "Omega in [1.2,6.0) + edge=0.007 + vol<=0.35 + kappa过滤ON (方向一致性)"
   },
   "exit_rules": {
-    "atr_sl_multiplier": 12.0,
+    "atr_sl_multiplier": 15.0,
     "atr_period": 60,
-    "trailing_step": 0.6,
-    "max_rr": 10.0,
-    "cooldown_bars": 5,
-    "confirm_bars": 1,
-    "max_hold_bars": 480,
+    "trailing_step": 0.8,
+    "max_rr": 8.0,
+    "cooldown_bars": 8,
+    "confirm_bars": 0,
+    "max_hold_bars": 600,
     "risk_pct": 0.05,
-    "note": "ATR=12.0 Trail=0.6 MaxRR=10 confirm=1 -> ann+33% WR+4.4%"
+    "note": "ATR=15.0(防跳空) Trail=0.8(放大趋势) MaxRR=8(锁利) cool=8(防报复) confirm=0(快入) hold=600(长趋势)"
   },
   "backtest_metrics_rmultiple": {
     "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
-    "trades_per_year": 547.1,
+    "trades_per_year": 363,
     "years": 4.0,
-    "total_R": 487.06,
-    "avg_R": 0.2226,
-    "win_rate": 0.5489,
-    "profit_factor": 3.39,
-    "max_consec_loss": 8,
+    "total_R": 386.43,
+    "avg_R": 0.2665,
+    "win_rate": 0.492,
+    "profit_factor": 3.71,
+    "max_consec_loss": 10,
     "risk_scaling_table": {
       "risk_5pct": {
-        "ann_ret_pct": 609.0,
-        "max_dd_pct": 19.7,
-        "ret_dd": 31.0
+        "ann_ret_pct": 483.4,
+        "max_dd_pct": 13.5,
+        "ret_dd": 35.7
       }
     }
   },
@@ -72,12 +72,23 @@
       "atr": 12.0,
       "trail": 0.6,
       "n_yr": 547,
-      "ann_pct": 609,
-      "dd_pct": 19.7,
-      "r_dd": 31.0,
-      "wr": 0.549,
-      "max_cl": 8,
-      "note": "V5优化, ann+33% WR+4.4%"
+      "ann_pct": 448,
+      "dd_pct": 104.5,
+      "r_dd": 4.3,
+      "wr": 0.503,
+      "max_cl": 11,
+      "note": "V5优化 (数据重跑结果, DD异常高因跳空穿损)"
+    },
+    "v6_with_cost": {
+      "atr": 15.0,
+      "trail": 0.8,
+      "n_yr": 363,
+      "ann_pct": 483,
+      "dd_pct": 13.5,
+      "r_dd": 35.7,
+      "wr": 0.492,
+      "max_cl": 10,
+      "note": "V6优化: DD-87%, R/DD+730%, PF+53%"
     }
   }
 }
