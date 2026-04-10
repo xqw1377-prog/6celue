@@ -31,7 +31,7 @@ class Btc01Config:
 # ── 10币种独立配置 ──────────────────────────────────────────────
 # BTC: 原始btc01参数, 排除6个弱时段, Omega要求最高
 # ETH/SOL/BNB/XRP/DOGE: 6币主池, 排除3个弱时段
-# ADA/DOT/LINK/LTC: V6新增4币, 独立优化参数
+# ADA/DOT/LINK/LTC: V5新增4币, 独立优化参数
 DEFAULT_CONFIGS: dict[str, Btc01Config] = {
     # ── 原始6币 ──
     "BTCUSDT": Btc01Config(
