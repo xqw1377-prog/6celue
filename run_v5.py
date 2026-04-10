@@ -43,6 +43,8 @@ COIN_MAP = {
     "DOT":  ("dot02_golden.json",  "dot_futures_3m_4y.parquet"),
     "LINK": ("link02_golden.json", "link_futures_3m_4y.parquet"),
     "LTC":  ("ltc02_golden.json",  "ltc_futures_3m_4y.parquet"),
+    "TAO":  ("tao02_golden.json",  "tao_futures_3m_4y.parquet"),
+    "AAVE": ("aave02_golden.json", "aave_futures_3m_4y.parquet"),
 }
 
 
@@ -150,7 +152,7 @@ def main():
     coins = args.coin or list(COIN_MAP.keys())
 
     print("=" * 110)
-    print("  V5 十币种回测引擎 — 多维精调优化 (出场4维 + 信号5维 + 确认/最大持仓)")
+    print("  V5 十二币种回测引擎 — 多维精调优化 (出场4维 + 信号5维 + 确认/最大持仓)")
     print(f"  成本: 手续费=0.04%/边 + 滑点=0.02%/边 = 0.12% 双边")
     print(f"  风险: 5% (固定金额, 非复利)")
     print("=" * 110)
