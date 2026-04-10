@@ -199,17 +199,17 @@ async def run_trading_system(
         for sym, agent in agents.items():
             ws_manager.register_callback(sym, agent.on_kline)
 
-            # Initialize health monitor
-            health_monitor = HealthMonitor(symbols)
-            health_monitor.set_ws_connected(True)
+        # Initialize health monitor (once, outside loop)
+        health_monitor = HealthMonitor(symbols)
+        health_monitor.set_ws_connected(True)
 
-            # Start heartbeat task (also pushes state to dashboard)
-            heartbeat_task = asyncio.create_task(
-                _heartbeat_loop(
-                    agents, HEARTBEAT_INTERVAL_S, state_writer, dry_run,
-                    client, fund_allocator, review_engine, health_monitor,
-                )
+        # Start heartbeat task (once, outside loop)
+        heartbeat_task = asyncio.create_task(
+            _heartbeat_loop(
+                agents, HEARTBEAT_INTERVAL_S, state_writer, dry_run,
+                client, fund_allocator, review_engine, health_monitor,
             )
+        )
 
         # Start WebSocket (runs forever)
         try:

@@ -264,9 +264,10 @@ def _deserialize(data: dict[str, Any]) -> DashboardState:
     for k, v in data.get("allocations", {}).items():
         state.allocations[k] = FundAllocation(**v)
     for r in data.get("reviews", []):
-        coins = [CoinReviewStats(**c) for c in r.pop("coin_stats", [])]
-        sugs = [FactorSuggestion(**s) for s in r.pop("suggestions", [])]
-        state.reviews.append(DailyReview(**r, coin_stats=coins, suggestions=sugs))
+        coins = [CoinReviewStats(**c) for c in r.get("coin_stats", [])]
+        sugs = [FactorSuggestion(**s) for s in r.get("suggestions", [])]
+        review_data = {k: v for k, v in r.items() if k not in ("coin_stats", "suggestions")}
+        state.reviews.append(DailyReview(**review_data, coin_stats=coins, suggestions=sugs))
     for ps in data.get("pending_suggestions", []):
         state.pending_suggestions.append(FactorSuggestion(**ps))
     return state
