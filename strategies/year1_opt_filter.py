@@ -1,12 +1,12 @@
 """
-策略2: Year-1 优化过滤器 (10币种独立配置)
+策略2: Year-1 优化过滤器 (12币种独立配置)
 
 增强的入场过滤，增加星期维度:
 - UTC小时排除
 - UTC星期排除 (0=周一...6=周日)
 - 多空不对称Omega最低阈值
 
-10币种: BTC, ETH, SOL, BNB, XRP, DOGE, ADA, DOT, LINK, LTC
+12币种: BTC, ETH, SOL, BNB, XRP, DOGE, ADA, DOT, LINK, LTC, TAO, AAVE
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ class Year1OptConfig:
     omega_min_short: float = 2.85
 
 
-# ── 10币种独立配置 ──────────────────────────────────────────────
+# ── 12币种独立配置 ──────────────────────────────────────────────
 DEFAULT_CONFIGS: dict[str, Year1OptConfig] = {
     # ── 原始6币 ──
     "BTCUSDT": Year1OptConfig(
@@ -94,6 +94,19 @@ DEFAULT_CONFIGS: dict[str, Year1OptConfig] = {
     "LTCUSDT": Year1OptConfig(
         exclude_hours_utc=[7, 18, 19],
         exclude_dow_utc=[],            # LTC: 不排除任何星期
+        omega_min_long=2.80,
+        omega_min_short=2.80,
+    ),
+    # ── V5新增2币 (TAO/AAVE 独立优化参数) ──
+    "TAOUSDT": Year1OptConfig(
+        exclude_hours_utc=[7, 18, 19],
+        exclude_dow_utc=[],            # TAO: 不排除任何星期 (767次/年)
+        omega_min_long=2.80,
+        omega_min_short=2.80,
+    ),
+    "AAVEUSDT": Year1OptConfig(
+        exclude_hours_utc=[7, 18, 19],
+        exclude_dow_utc=[],            # AAVE: 不排除任何星期 (826次/年)
         omega_min_long=2.80,
         omega_min_short=2.80,
     ),

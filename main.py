@@ -61,7 +61,7 @@ from utils.logger import setup_logging
 
 logger = logging.getLogger(__name__)
 
-# Default 10 symbols (V5 统一版本, 每币种独立配置)
+# Default 12 symbols (V5 统一版本, 每币种独立配置)
 DEFAULT_SYMBOLS = [
     "BTCUSDT",
     "ETHUSDT",
@@ -73,6 +73,8 @@ DEFAULT_SYMBOLS = [
     "DOTUSDT",
     "LINKUSDT",
     "LTCUSDT",
+    "TAOUSDT",
+    "AAVEUSDT",
 ]
 
 ROOT = Path(__file__).resolve().parent
@@ -351,7 +353,7 @@ def parse_args() -> argparse.Namespace:
         "--symbols",
         nargs="+",
         default=DEFAULT_SYMBOLS,
-        help="Trading symbols (default: 10币种 V5策略)",
+        help="Trading symbols (default: 12币种 V5策略)",
     )
     parser.add_argument(
         "--live",

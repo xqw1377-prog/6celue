@@ -299,7 +299,7 @@ class TradingAgent:
                 self._logger.error("[%s] Failed to get balance: %s", sym, e)
                 return
         else:
-            balance = 10000.0 / 10  # Dry-run: equal split across 10 coins
+            balance = 10000.0 / 12  # Dry-run: equal split across 12 coins
 
         pos_params = PositionParams(
             symbol=sym,

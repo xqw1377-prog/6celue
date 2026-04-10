@@ -36,6 +36,8 @@ SYMBOL_COLORS: dict[str, str] = {
     "DOTUSDT": "#e6007a",   # Polkadot pink
     "LINKUSDT": "#2a5ada",  # Chainlink blue
     "LTCUSDT": "#bfbbbb",   # Litecoin silver
+    "TAOUSDT": "#6366f1",   # TAO indigo
+    "AAVEUSDT": "#b6509e",  # AAVE purple
 }
 
 

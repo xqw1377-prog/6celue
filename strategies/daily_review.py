@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_SYMBOLS = [
     "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT",
     "DOGEUSDT", "ADAUSDT", "DOTUSDT", "LINKUSDT", "LTCUSDT",
+    "TAOUSDT", "AAVEUSDT",
 ]
 
 

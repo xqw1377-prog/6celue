@@ -1,12 +1,12 @@
 """
-策略1: BTC01 入场过滤器 (10币种独立配置)
+策略1: BTC01 入场过滤器 (12币种独立配置)
 
 每个币种拥有独立的过滤参数:
 - UTC小时排除 (弱胜率时段)
 - 多空不对称Omega最低阈值
 - 参数来源: V5独立优化后的golden配置
 
-10币种: BTC, ETH, SOL, BNB, XRP, DOGE, ADA, DOT, LINK, LTC
+12币种: BTC, ETH, SOL, BNB, XRP, DOGE, ADA, DOT, LINK, LTC, TAO, AAVE
 """
 
 from __future__ import annotations
@@ -28,10 +28,11 @@ class Btc01Config:
     omega_min_short: float = 2.85
 
 
-# ── 10币种独立配置 ──────────────────────────────────────────────
+# ── 12币种独立配置 ──────────────────────────────────────────────
 # BTC: 原始btc01参数, 排除6个弱时段, Omega要求最高
 # ETH/SOL/BNB/XRP/DOGE: 6币主池, 排除3个弱时段
 # ADA/DOT/LINK/LTC: V5新增4币, 独立优化参数
+# TAO/AAVE: V5新增2币, 独立优化参数
 DEFAULT_CONFIGS: dict[str, Btc01Config] = {
     # ── 原始6币 ──
     "BTCUSDT": Btc01Config(
@@ -83,6 +84,17 @@ DEFAULT_CONFIGS: dict[str, Btc01Config] = {
     "LTCUSDT": Btc01Config(
         exclude_hours_utc=[7, 18, 19],
         omega_min_long=2.80,   # LTC: Omega范围[1.8, 5.0], 宽松入场
+        omega_min_short=2.80,
+    ),
+    # ── V5新增2币 (TAO/AAVE 独立优化参数) ──
+    "TAOUSDT": Btc01Config(
+        exclude_hours_utc=[7, 18, 19],
+        omega_min_long=2.80,   # TAO: Omega范围[1.8, 999], R/DD=208.3
+        omega_min_short=2.80,
+    ),
+    "AAVEUSDT": Btc01Config(
+        exclude_hours_utc=[7, 18, 19],
+        omega_min_long=2.80,   # AAVE: Omega范围[1.4, 999], 年化1601%
         omega_min_short=2.80,
     ),
 }

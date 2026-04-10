@@ -70,6 +70,7 @@ st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
 DEFAULT_SYMBOLS = [
     "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT",
     "DOGEUSDT", "ADAUSDT", "DOTUSDT", "LINKUSDT", "LTCUSDT",
+    "TAOUSDT", "AAVEUSDT",
 ]
 OMEGA_THRESHOLD = 2.8
 REFRESH_SECONDS = 5
@@ -196,12 +197,12 @@ def render_summary(state: DashboardState) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Render: Agent Cards (dynamic grid, 5 per row for 10 coins)
+# Render: Agent Cards (dynamic grid, 6 per row for 12 coins)
 # ---------------------------------------------------------------------------
 def render_agent_cards(state: DashboardState) -> None:
     st.markdown('<div class="section-header">📡 Agent 状态面板</div>', unsafe_allow_html=True)
 
-    cols_per_row = 5
+    cols_per_row = 6
     for row_start in range(0, len(DEFAULT_SYMBOLS), cols_per_row):
         row_syms = DEFAULT_SYMBOLS[row_start:row_start + cols_per_row]
         cols = st.columns(cols_per_row)
@@ -280,7 +281,7 @@ def render_omega_charts(state: DashboardState) -> None:
 
     st.markdown('<div class="section-header">🔬 Omega (Ω) 压强监控</div>', unsafe_allow_html=True)
 
-    n_cols = 5
+    n_cols = 6
     n_rows = (len(DEFAULT_SYMBOLS) + n_cols - 1) // n_cols
     fig = make_subplots(
         rows=n_rows, cols=n_cols,
@@ -546,7 +547,7 @@ def render_trade_history(state: DashboardState) -> None:
 def render_risk_panel(state: DashboardState) -> None:
     st.markdown('<div class="section-header">🛡 风险管理</div>', unsafe_allow_html=True)
 
-    cols_per_row = 5
+    cols_per_row = 6
     for row_start in range(0, len(DEFAULT_SYMBOLS), cols_per_row):
         row_syms = DEFAULT_SYMBOLS[row_start:row_start + cols_per_row]
         cols = st.columns(cols_per_row)
@@ -1197,6 +1198,8 @@ def render_demo_state() -> DashboardState:
         "DOTUSDT": 4.80,
         "LINKUSDT": 14.50,
         "LTCUSDT": 85.0,
+        "TAOUSDT": 380.0,
+        "AAVEUSDT": 195.0,
     }
 
     for sym in DEFAULT_SYMBOLS:

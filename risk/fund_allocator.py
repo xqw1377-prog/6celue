@@ -1,5 +1,5 @@
 """
-Fund Allocator: manages capital distribution across 6 trading agents.
+Fund Allocator: manages capital distribution across 12 trading agents.
 
 Supports three allocation modes:
 - equal: Each symbol gets 1/N of total capital
@@ -21,13 +21,20 @@ from core.truth import DEFAULT_LEVERAGE
 logger = logging.getLogger(__name__)
 
 # Default weights when using "weighted" mode (sums to 1.0)
+# Based on V5 backtest ranking: higher annual return -> higher weight
 DEFAULT_WEIGHTS: dict[str, float] = {
-    "BTCUSDT": 0.25,
-    "ETHUSDT": 0.20,
-    "SOLUSDT": 0.15,
-    "BNBUSDT": 0.15,
-    "XRPUSDT": 0.13,
-    "DOGEUSDT": 0.12,
+    "AAVEUSDT": 0.12,
+    "ADAUSDT": 0.11,
+    "LINKUSDT": 0.10,
+    "TAOUSDT": 0.10,
+    "LTCUSDT": 0.09,
+    "DOTUSDT": 0.09,
+    "DOGEUSDT": 0.08,
+    "XRPUSDT": 0.08,
+    "BNBUSDT": 0.07,
+    "SOLUSDT": 0.06,
+    "ETHUSDT": 0.05,
+    "BTCUSDT": 0.05,
 }
 
 
