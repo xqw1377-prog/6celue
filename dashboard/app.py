@@ -67,7 +67,10 @@ st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
-DEFAULT_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"]
+DEFAULT_SYMBOLS = [
+    "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT",
+    "DOGEUSDT", "ADAUSDT", "DOTUSDT", "LINKUSDT", "LTCUSDT",
+]
 OMEGA_THRESHOLD = 2.8
 REFRESH_SECONDS = 5
 
@@ -193,20 +196,18 @@ def render_summary(state: DashboardState) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Render: Agent Cards (6 cards in 3x2 grid)
+# Render: Agent Cards (dynamic grid, 5 per row for 10 coins)
 # ---------------------------------------------------------------------------
 def render_agent_cards(state: DashboardState) -> None:
     st.markdown('<div class="section-header">📡 Agent 状态面板</div>', unsafe_allow_html=True)
 
-    for row_start in range(0, 6, 3):
-        cols = st.columns(3)
-        for i, col in enumerate(cols):
-            idx = row_start + i
-            if idx >= len(DEFAULT_SYMBOLS):
-                break
-            sym = DEFAULT_SYMBOLS[idx]
+    cols_per_row = 5
+    for row_start in range(0, len(DEFAULT_SYMBOLS), cols_per_row):
+        row_syms = DEFAULT_SYMBOLS[row_start:row_start + cols_per_row]
+        cols = st.columns(cols_per_row)
+        for i, sym in enumerate(row_syms):
             snap = state.agents.get(sym, AgentSnapshot(symbol=sym))
-            with col:
+            with cols[i]:
                 _render_single_card(snap)
 
 
@@ -279,16 +280,18 @@ def render_omega_charts(state: DashboardState) -> None:
 
     st.markdown('<div class="section-header">🔬 Omega (Ω) 压强监控</div>', unsafe_allow_html=True)
 
+    n_cols = 5
+    n_rows = (len(DEFAULT_SYMBOLS) + n_cols - 1) // n_cols
     fig = make_subplots(
-        rows=2, cols=3,
+        rows=n_rows, cols=n_cols,
         subplot_titles=[s.replace("USDT", "") for s in DEFAULT_SYMBOLS],
         vertical_spacing=0.12,
         horizontal_spacing=0.05,
     )
 
     for i, sym in enumerate(DEFAULT_SYMBOLS):
-        row = i // 3 + 1
-        col_idx = i % 3 + 1
+        row = i // n_cols + 1
+        col_idx = i % n_cols + 1
         history = state.omega_history.get(sym, [])
         if history:
             times = [datetime.fromtimestamp(t[0], tz=timezone.utc) for t in history]
@@ -543,41 +546,44 @@ def render_trade_history(state: DashboardState) -> None:
 def render_risk_panel(state: DashboardState) -> None:
     st.markdown('<div class="section-header">🛡 风险管理</div>', unsafe_allow_html=True)
 
-    cols = st.columns(6)
-    for i, sym in enumerate(DEFAULT_SYMBOLS):
-        snap = state.agents.get(sym, AgentSnapshot(symbol=sym))
-        with cols[i]:
-            sym_short = sym.replace("USDT", "")
-            sym_color = SYMBOL_COLORS.get(sym, StarGold.GOLD)
+    cols_per_row = 5
+    for row_start in range(0, len(DEFAULT_SYMBOLS), cols_per_row):
+        row_syms = DEFAULT_SYMBOLS[row_start:row_start + cols_per_row]
+        cols = st.columns(cols_per_row)
+        for i, sym in enumerate(row_syms):
+            snap = state.agents.get(sym, AgentSnapshot(symbol=sym))
+            with cols[i]:
+                sym_short = sym.replace("USDT", "")
+                sym_color = SYMBOL_COLORS.get(sym, StarGold.GOLD)
 
-            # Cooldown status
-            if snap.cooldown_active:
-                cd_html = f'<span style="color:{StarGold.ORANGE}">冷静期中</span>'
-            else:
-                cd_html = f'<span style="color:{StarGold.GREEN}">正常</span>'
+                # Cooldown status
+                if snap.cooldown_active:
+                    cd_html = f'<span style="color:{StarGold.ORANGE}">冷静期中</span>'
+                else:
+                    cd_html = f'<span style="color:{StarGold.GREEN}">正常</span>'
 
-            # Streak bar
-            max_streak = 4 if "BTC" in sym else 3
-            streak_pct = min(snap.consecutive_sl / max_streak * 100, 100)
-            streak_color = StarGold.GREEN if snap.consecutive_sl < max_streak - 1 else (
-                StarGold.ORANGE if snap.consecutive_sl < max_streak else StarGold.RED
-            )
+                # Streak bar
+                max_streak = 4 if "BTC" in sym else 3
+                streak_pct = min(snap.consecutive_sl / max_streak * 100, 100)
+                streak_color = StarGold.GREEN if snap.consecutive_sl < max_streak - 1 else (
+                    StarGold.ORANGE if snap.consecutive_sl < max_streak else StarGold.RED
+                )
 
-            st.markdown(f"""
-            <div class="agent-card" style="padding:12px">
-                <div style="color:{sym_color}; font-weight:bold; font-family:Courier New; margin-bottom:8px">
-                    {sym_short}
+                st.markdown(f"""
+                <div class="agent-card" style="padding:12px">
+                    <div style="color:{sym_color}; font-weight:bold; font-family:Courier New; margin-bottom:8px">
+                        {sym_short}
+                    </div>
+                    <div style="font-size:0.8em; color:{StarGold.MUTED}; margin-bottom:4px">连亏: {snap.consecutive_sl}/{max_streak}</div>
+                    <div class="omega-gauge">
+                        <div style="height:100%; width:{streak_pct:.0f}%; background:{streak_color}; border-radius:3px"></div>
+                    </div>
+                    <div style="font-size:0.8em; margin-top:8px">{cd_html}</div>
+                    <div style="font-size:0.75em; color:{StarGold.MUTED}; margin-top:4px">
+                        Bars: {snap.bar_count} | κ: {snap.kappa:.6f}
+                    </div>
                 </div>
-                <div style="font-size:0.8em; color:{StarGold.MUTED}; margin-bottom:4px">连亏: {snap.consecutive_sl}/{max_streak}</div>
-                <div class="omega-gauge">
-                    <div style="height:100%; width:{streak_pct:.0f}%; background:{streak_color}; border-radius:3px"></div>
-                </div>
-                <div style="font-size:0.8em; margin-top:8px">{cd_html}</div>
-                <div style="font-size:0.75em; color:{StarGold.MUTED}; margin-top:4px">
-                    Bars: {snap.bar_count} | κ: {snap.kappa:.6f}
-                </div>
-            </div>
-            """, unsafe_allow_html=True)
+                """, unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
@@ -680,7 +686,7 @@ def render_coin_detail(state: DashboardState) -> None:
 
 
 def _render_coin_summary_table(coin_stats: dict[str, dict]) -> None:
-    """Render a comparison table across all 6 coins."""
+    """Render a comparison table across all coins."""
     rows_html = []
     for sym in DEFAULT_SYMBOLS:
         s = coin_stats[sym]
@@ -1187,6 +1193,10 @@ def render_demo_state() -> DashboardState:
         "BNBUSDT": 610.0,
         "XRPUSDT": 2.15,
         "DOGEUSDT": 0.175,
+        "ADAUSDT": 0.45,
+        "DOTUSDT": 4.80,
+        "LINKUSDT": 14.50,
+        "LTCUSDT": 85.0,
     }
 
     for sym in DEFAULT_SYMBOLS:

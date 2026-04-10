@@ -32,6 +32,10 @@ SYMBOL_COLORS: dict[str, str] = {
     "BNBUSDT": "#f3ba2f",   # BNB yellow
     "XRPUSDT": "#00aae4",   # XRP blue
     "DOGEUSDT": "#c2a633",  # Doge gold
+    "ADAUSDT": "#0033ad",   # Cardano blue
+    "DOTUSDT": "#e6007a",   # Polkadot pink
+    "LINKUSDT": "#2a5ada",  # Chainlink blue
+    "LTCUSDT": "#bfbbbb",   # Litecoin silver
 }
 
 
