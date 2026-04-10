@@ -1,12 +1,12 @@
 """
-Strategy 2: Year-1 Optimization Filter
+策略2: Year-1 优化过滤器 (10币种独立配置)
 
-Enhanced entry filter with additional day-of-week exclusion:
-- UTC hour exclusion
-- UTC day-of-week exclusion (pandas convention: 0=Mon...6=Sun)
-- Asymmetric Omega minimums for long/short
+增强的入场过滤，增加星期维度:
+- UTC小时排除
+- UTC星期排除 (0=周一...6=周日)
+- 多空不对称Omega最低阈值
 
-Config reference: config/strategies/year1_opt_v1.json
+10币种: BTC, ETH, SOL, BNB, XRP, DOGE, ADA, DOT, LINK, LTC
 """
 
 from __future__ import annotations
@@ -22,35 +22,80 @@ from strategies.base import BaseStrategy, StrategyVerdict, Verdict
 
 @dataclass
 class Year1OptConfig:
-    """Per-symbol year-1 optimization filter configuration."""
+    """每币种独立的Year-1优化过滤器配置。"""
     exclude_hours_utc: list[int] = field(
-        default_factory=lambda: [1, 7, 9, 12, 17, 18, 20, 22]
+        default_factory=lambda: [7, 18, 19]
     )
     exclude_dow_utc: list[int] = field(
-        default_factory=lambda: [0, 1, 3]  # Mon, Tue, Thu
+        default_factory=lambda: [0]  # 默认: 周一
     )
-    omega_min_long: float = 2.88
-    omega_min_short: float = 2.90
+    omega_min_long: float = 2.85
+    omega_min_short: float = 2.85
 
 
+# ── 10币种独立配置 ──────────────────────────────────────────────
 DEFAULT_CONFIGS: dict[str, Year1OptConfig] = {
+    # ── 原始6币 ──
     "BTCUSDT": Year1OptConfig(
         exclude_hours_utc=[1, 7, 9, 12, 17, 18, 20, 22],
-        exclude_dow_utc=[0, 1, 3],
+        exclude_dow_utc=[0, 1, 3],   # 周一、周二、周四
         omega_min_long=2.88,
         omega_min_short=2.90,
     ),
     "ETHUSDT": Year1OptConfig(
         exclude_hours_utc=[7, 18, 19],
-        exclude_dow_utc=[0, 3],
+        exclude_dow_utc=[0, 3],       # 周一、周四
         omega_min_long=2.85,
         omega_min_short=2.85,
     ),
     "SOLUSDT": Year1OptConfig(
         exclude_hours_utc=[7, 18, 19],
+        exclude_dow_utc=[0],           # 周一
+        omega_min_long=2.85,
+        omega_min_short=2.85,
+    ),
+    "BNBUSDT": Year1OptConfig(
+        exclude_hours_utc=[7, 18, 19],
         exclude_dow_utc=[0],
         omega_min_long=2.85,
         omega_min_short=2.85,
+    ),
+    "XRPUSDT": Year1OptConfig(
+        exclude_hours_utc=[7, 18, 19],
+        exclude_dow_utc=[0],
+        omega_min_long=2.85,
+        omega_min_short=2.85,
+    ),
+    "DOGEUSDT": Year1OptConfig(
+        exclude_hours_utc=[7, 18, 19],
+        exclude_dow_utc=[0],
+        omega_min_long=2.85,
+        omega_min_short=2.85,
+    ),
+    # ── V5新增4币 (独立优化参数) ──
+    "ADAUSDT": Year1OptConfig(
+        exclude_hours_utc=[7, 18, 19],
+        exclude_dow_utc=[],            # ADA: 不排除任何星期 (高频交易1493次/年)
+        omega_min_long=2.80,
+        omega_min_short=2.80,
+    ),
+    "DOTUSDT": Year1OptConfig(
+        exclude_hours_utc=[7, 18, 19],
+        exclude_dow_utc=[],            # DOT: 不排除任何星期
+        omega_min_long=2.80,
+        omega_min_short=2.80,
+    ),
+    "LINKUSDT": Year1OptConfig(
+        exclude_hours_utc=[7, 18, 19],
+        exclude_dow_utc=[],            # LINK: 不排除任何星期
+        omega_min_long=2.80,
+        omega_min_short=2.80,
+    ),
+    "LTCUSDT": Year1OptConfig(
+        exclude_hours_utc=[7, 18, 19],
+        exclude_dow_utc=[],            # LTC: 不排除任何星期
+        omega_min_long=2.80,
+        omega_min_short=2.80,
     ),
 }
 

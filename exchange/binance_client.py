@@ -231,13 +231,14 @@ class BinanceClient:
         quantity: float,
         stop_price: float,
     ) -> OrderResult:
-        """Place a stop-market order (for stop-loss)."""
+        """Place a stop-market order (for stop-loss). Always reduceOnly to prevent opening unintended positions."""
         params = {
             "symbol": symbol,
             "side": side.upper(),
             "type": "STOP_MARKET",
             "quantity": f"{quantity:.8f}".rstrip("0").rstrip("."),
             "stopPrice": f"{stop_price:.8f}".rstrip("0").rstrip("."),
+            "reduceOnly": "true",
         }
         resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
         return self._parse_order_result(resp)
@@ -249,13 +250,14 @@ class BinanceClient:
         quantity: float,
         stop_price: float,
     ) -> OrderResult:
-        """Place a take-profit market order."""
+        """Place a take-profit market order. Always reduceOnly to prevent opening unintended positions."""
         params = {
             "symbol": symbol,
             "side": side.upper(),
             "type": "TAKE_PROFIT_MARKET",
             "quantity": f"{quantity:.8f}".rstrip("0").rstrip("."),
             "stopPrice": f"{stop_price:.8f}".rstrip("0").rstrip("."),
+            "reduceOnly": "true",
         }
         resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
         return self._parse_order_result(resp)

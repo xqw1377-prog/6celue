@@ -1,11 +1,22 @@
 """
-Independent Trading Agent: one per symbol.
+独立交易Agent: 每个币种一个实例 (V5 统一版本)
 
-Each agent:
-- Maintains its own PhysicsEngine with rolling kline window
-- Runs all 6 strategies on every signal
-- Manages its own position state and streak cooldown
-- Places orders independently via the shared Binance client
+每个Agent独立运行:
+1. 拥有自己的PhysicsEngine滚动K线窗口
+2. 每根K线跑全部6个策略
+3. 独立管理仓位状态和连亏冷却
+4. 通过共享的币安客户端独立下单
+
+交易流程:
+  信号生成 -> 6策略过滤 -> 仓位计算 -> 开仓执行 -> 持仓监控 -> 止损/止盈/平仓
+
+止损逻辑:
+  - ATR基础止损: 入场价 +/- ATR * 止损倍数
+  - Omega溩散紧急退出: Omega从真空阈值上方突然跌至崩溃线以下
+
+止盈逻辑 (分层收割):
+  - Tier 1 (期望移动的50%): 减仓30% + 止损移到入场价(保本)
+  - Tier 2 (期望移动的100%): 全部平仓
 """
 
 from __future__ import annotations
@@ -137,16 +148,17 @@ class TradingAgent:
 
     async def on_kline(self, symbol: str, bar: dict[str, Any]) -> None:
         """
-        Process a new kline bar from WebSocket.
+        处理WebSocket推送的新K线。
 
-        This is the main entry point called on every 3-minute bar.
+        这是每根3分钟K线的主入口。
+        流程: K线接收 -> 物理引擎更新 -> 信号生成 -> 策略评估 -> 交易执行
         """
         if symbol.upper() != self._config.symbol:
             return
 
-        # Only feed closed bars into the physics rolling window;
-        # for intermediate ticks, just update the latest snapshot's price
-        # for position monitoring without corrupting the bar history.
+        # ── 第1步: K线分流 ──
+        # 只有收盘K线才能进入物理引擎的滚动窗口;
+        # 中间tick仅用于持仓监控(止损/止盈检查), 不污染K线历史。
         is_closed = bar.get("is_closed", False)
         if is_closed:
             snapshot = self._physics.update(bar)
@@ -164,35 +176,49 @@ class TradingAgent:
         if not self.is_ready:
             return
 
-        # Compute signal from physics
+        # ── 第2步: 信号生成 ──
+        # 物理引擎计算Omega/Kappa/Entity等指标, 生成交易信号
         signal = compute_signal(snapshot)
         self._last_signal = signal
 
-        # If we have an open position, monitor it
+        # ── 第3步: 状态分流 ──
+        # 有持仓 -> 监控止损/止盈/Omega溩散
         if self._position.is_open:
             await self._monitor_position(snapshot)
             return
 
-        # No position: evaluate for new entry
+        # 无持仓 + 有可操作信号 -> 评估并执行开仓
         if signal.is_actionable:
             await self._evaluate_and_execute(signal, snapshot)
 
     async def _evaluate_and_execute(
         self, signal: SignalResult, snapshot: PhysicsSnapshot
     ) -> None:
-        """Run the signal through all 6 strategies and execute if all pass."""
+        """
+        第4步: 6策略管线过滤 + 触发交易。
+
+        信号必须通过所有6个策略才能执行开仓:
+        1. btc01_filter   - UTC小时+Omega阈值过滤
+        2. year1_opt      - 星期+小时+Omega过滤
+        3. interceptor    - 压强/一致性/流动性三闸
+        4. omega_weights  - Omega因子权重
+        5. evolution      - 逻辑自噬进化反馈
+        6. pnl_manager    - 仓位计算+止盈分层
+
+        任何一个策略REJECT即封杀当前信号。
+        """
         sym = self._config.symbol
 
-        # Check streak cooldown first
+        # ── 检查连亏冷却期 ──
         can_enter, cooldown_reason = self._streak.can_enter(sym)
         if not can_enter:
-            self._logger.info("[%s] Blocked by cooldown: %s", sym, cooldown_reason)
+            self._logger.info("[%s] 冷却期拦截: %s", sym, cooldown_reason)
             return
 
-        # Collect market context for strategies
+        # ── 收集市场上下文 (funding rate, 深度等) ──
         context = await self._gather_context()
 
-        # Run all strategies
+        # ── 遍历所有6个策略进行评估 ──
         verdicts: list[StrategyVerdict] = []
         position_multiplier = 1.0
         adjusted_stop_loss = signal.stop_loss
@@ -205,13 +231,13 @@ class TradingAgent:
 
             if verdict.verdict == Verdict.REJECT:
                 self._logger.info(
-                    "[%s] REJECTED by %s: %s",
+                    "[%s] 被 %s 拒绝: %s",
                     sym, verdict.strategy_name, verdict.reason,
                 )
                 rejected = True
                 break
 
-            # Accumulate adjustments
+            # 累积策略调整 (仓位倍数/止损/止盈目标)
             position_multiplier *= verdict.position_multiplier
             if verdict.adjusted_stop_loss is not None:
                 adjusted_stop_loss = verdict.adjusted_stop_loss
@@ -221,7 +247,7 @@ class TradingAgent:
         if rejected:
             return
 
-        # All strategies passed - execute trade
+        # ── 全部策略通过, 触发开仓 ──
         self._signal_counter += 1
         signal_id = f"{sym}_{self._signal_counter}_{int(time.time())}"
 
@@ -249,12 +275,20 @@ class TradingAgent:
         stop_loss: float,
         take_profit_targets: list[float],
     ) -> None:
-        """Execute a trade entry."""
+        """
+        第5步: 执行开仓。
+
+        流程:
+        1. 计算仓位大小 (基于分配资金 + 风险百分比 + 单笔上限)
+        2. 下市价单 (BUY/SELL)
+        3. 下止损单 (STOP_MARKET, reduceOnly)
+        4. 下止盈单 (TAKE_PROFIT_MARKET, reduceOnly)
+        5. 更新本地持仓状态
+        """
         sym = self._config.symbol
 
-        # Compute position size
-        # Use per-coin allocated balance if set by fund allocator,
-        # otherwise fall back to full account balance
+        # ── 计算仓位大小 ──
+        # 优先使用资金分配器设定的每币种配额, 否则回退到总账户余额
         balance = 0.0
         if self._config.allocated_balance > 0:
             balance = self._config.allocated_balance
@@ -327,7 +361,7 @@ class TradingAgent:
                         "[%s] TP order %d failed: %s", sym, i + 1, tp_order.error
                     )
 
-        # Update position state
+        # ── 更新本地持仓状态 ──
         self._position = AgentPosition(
             is_open=True,
             side=order_side,
@@ -344,7 +378,12 @@ class TradingAgent:
         self._omega_history.clear()
 
     def _detect_omega_collapse(self) -> bool:
-        """Detect sudden Omega collapse during open position."""
+        """
+        检测Omega溩散 (压强崩溃)。
+
+        触发条件: 近期Omega从真空阈值以上突然跌至崩溃阈值以下。
+        作用: 持仓期间紧急退出, 防止市场突变造成更大亏损。
+        """
         if len(self._omega_history) < OMEGA_COLLAPSE_WINDOW_MIN:
             return False
         recent = self._omega_history[-OMEGA_COLLAPSE_WINDOW_MIN:]
@@ -371,19 +410,27 @@ class TradingAgent:
         )
 
     async def _monitor_position(self, snapshot: PhysicsSnapshot) -> None:
-        """Monitor an open position for exit conditions."""
+        """
+        第6步: 持仓监控 (止损/止盈/紧急退出)。
+
+        检查顺序 (优先级从高到低):
+        1. Omega溩散紧急退出 (最高优先级)
+        2. 止损价格触发
+        3. 分层止盈 (Tier 1: 减仓+保本, Tier 2: 全平)
+        4. 更新未实现PnL
+        """
         if not self._position.is_open:
             return
 
         sym = self._config.symbol
         current_price = snapshot.close
 
-        # Track omega for collapse detection
+        # ── 记录Omega历史 (用于溩散检测) ──
         self._omega_history.append(snapshot.omega)
         if len(self._omega_history) > 20:
             self._omega_history = self._omega_history[-20:]
 
-        # --- Omega collapse emergency exit ---
+        # ── 检查1: Omega溩散紧急退出 (最高优先级) ──
         if self._detect_omega_collapse():
             self._logger.info(
                 "[%s] OMEGA COLLAPSE detected: emergency exit (omega=%.4f)",
@@ -392,7 +439,7 @@ class TradingAgent:
             await self._close_position("omega_collapse")
             return
 
-        # --- Stop-loss check ---
+        # ── 检查2: 止损价格触发 ──
         if self._position.side == "BUY":
             if current_price <= self._position.stop_loss:
                 self._logger.info("[%s] STOP-LOSS HIT at %.4f", sym, current_price)
@@ -404,7 +451,7 @@ class TradingAgent:
                 await self._close_position("sl")
                 return
 
-        # --- Tiered take-profit check ---
+        # ── 检查3: 分层止盈 ──
         for i, tp in enumerate(self._position.take_profit_targets):
             if i >= len(self._position.tp_tiers_hit) or self._position.tp_tiers_hit[i]:
                 continue  # Already triggered or invalid
@@ -418,7 +465,7 @@ class TradingAgent:
             if tp_hit:
                 self._position.tp_tiers_hit[i] = True
                 if i == 0:
-                    # Tier 1: reduce 30%, move SL to entry (breakeven)
+                    # Tier 1: 减仓30% + 止损移到入场价(保本)
                     reduce_qty = self._position.quantity * 0.30
                     if reduce_qty > 0 and self._position.remaining_quantity > reduce_qty:
                         self._logger.info(
@@ -446,7 +493,7 @@ class TradingAgent:
                             except Exception as e:
                                 self._logger.error("[%s] Failed to place new SL at breakeven: %s", sym, e)
                 else:
-                    # Tier 2+: close all remaining
+                    # Tier 2+: 全部平仓
                     self._logger.info(
                         "[%s] TIER %d HIT at %.4f: closing all remaining",
                         sym, i + 1, current_price,
@@ -454,14 +501,19 @@ class TradingAgent:
                     await self._close_position("tp")
                     return
 
-        # Compute unrealized PnL
+        # ── 检查4: 更新未实现PnL ──
         if self._position.side == "BUY":
             self._position.pnl_usd = (current_price - self._position.entry_price) * self._position.remaining_quantity
         else:
             self._position.pnl_usd = (self._position.entry_price - current_price) * self._position.remaining_quantity
 
     async def _close_position(self, outcome: str) -> None:
-        """Close the current position and record outcome."""
+        """
+        平仓并记录结果。
+
+        outcome 取值: 'sl'(止损), 'tp'(止盈), 'omega_collapse'(溩散退出)
+        流程: 取消所有挂单 -> 平仓 -> 记录连胜连亏 -> 重置Agent状态
+        """
         sym = self._config.symbol
 
         if not self._config.dry_run:

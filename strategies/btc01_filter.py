@@ -1,12 +1,12 @@
 """
-Strategy 1: BTC01 Entry Filter
+策略1: BTC01 入场过滤器 (10币种独立配置)
 
-Filters signals based on:
-- UTC hour exclusion (weak win-rate hours)
-- Asymmetric Omega minimum for long vs short sides
-- Originally designed for BTC but can be adapted per symbol
+每个币种拥有独立的过滤参数:
+- UTC小时排除 (弱胜率时段)
+- 多空不对称Omega最低阈值
+- 参数来源: V5独立优化后的golden配置
 
-Config reference: config/strategies/btc01.json
+10币种: BTC, ETH, SOL, BNB, XRP, DOGE, ADA, DOT, LINK, LTC
 """
 
 from __future__ import annotations
@@ -22,14 +22,18 @@ from strategies.base import BaseStrategy, StrategyVerdict, Verdict
 
 @dataclass
 class Btc01Config:
-    """Per-symbol BTC01-style filter configuration."""
-    exclude_hours_utc: list[int] = field(default_factory=lambda: [1, 7, 9, 12, 15, 19])
-    omega_min_long: float = 2.92
-    omega_min_short: float = 2.90
+    """每币种独立的BTC01过滤器配置。"""
+    exclude_hours_utc: list[int] = field(default_factory=lambda: [7, 18, 19])
+    omega_min_long: float = 2.85
+    omega_min_short: float = 2.85
 
 
-# Default configs per symbol (BTC uses original btc01, others use relaxed defaults)
+# ── 10币种独立配置 ──────────────────────────────────────────────
+# BTC: 原始btc01参数, 排除6个弱时段, Omega要求最高
+# ETH/SOL/BNB/XRP/DOGE: 6币主池, 排除3个弱时段
+# ADA/DOT/LINK/LTC: V6新增4币, 独立优化参数
 DEFAULT_CONFIGS: dict[str, Btc01Config] = {
+    # ── 原始6币 ──
     "BTCUSDT": Btc01Config(
         exclude_hours_utc=[1, 7, 9, 12, 15, 19],
         omega_min_long=2.92,
@@ -59,6 +63,27 @@ DEFAULT_CONFIGS: dict[str, Btc01Config] = {
         exclude_hours_utc=[7, 18, 19],
         omega_min_long=2.85,
         omega_min_short=2.85,
+    ),
+    # ── V5新增4币 (独立优化参数) ──
+    "ADAUSDT": Btc01Config(
+        exclude_hours_utc=[7, 18, 19],
+        omega_min_long=2.80,   # ADA: Omega范围[1.8, 999], 入场阈值更宽松
+        omega_min_short=2.80,
+    ),
+    "DOTUSDT": Btc01Config(
+        exclude_hours_utc=[7, 18, 19],
+        omega_min_long=2.80,   # DOT: Omega范围[1.6, 999], 宽松入场
+        omega_min_short=2.80,
+    ),
+    "LINKUSDT": Btc01Config(
+        exclude_hours_utc=[7, 18, 19],
+        omega_min_long=2.80,   # LINK: Omega范围[1.6, 999], 宽松入场
+        omega_min_short=2.80,
+    ),
+    "LTCUSDT": Btc01Config(
+        exclude_hours_utc=[7, 18, 19],
+        omega_min_long=2.80,   # LTC: Omega范围[1.8, 5.0], 宽松入场
+        omega_min_short=2.80,
     ),
 }
 

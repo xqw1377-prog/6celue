@@ -1,13 +1,17 @@
 """
-Strategy 6: Dual-Axis PnL Manager
+策略6: 双轴PnL管理器 (V5 统一版本)
 
-Pressure-driven position sizing and tiered take-profit:
-- Exponential position scaling based on Omega pressure
-- Tier 1 (50% of expected move): reduce 30%, move SL to entry
-- Tier 2 (100% of expected move): close all
-- Dynamic stop-loss on Omega collapse
+轴1 - 压强驱动仓位计算:
+  - 基于Omega压强的指数仓位缩放
+  - Omega < 真空阈值 -> 半仓; Omega越高 -> 仓位越大 (上限封顶)
 
-Config reference: config/strategies/pnl_manager_v1.yaml
+轴2 - 分层止盈 + 动态止损:
+  - Tier 1 (期望移动的50%): 减仓30% + 止损移到入场价(保本)
+  - Tier 2 (期望移动的100%): 全部平仓
+  - ATR基础止损: 取ATR止损和4H止损中更紧的一个
+
+注意: Omega溩散检测已移至trading_agent.py统一处理,
+      此处仅保留入场前的Omega评估。
 """
 
 from __future__ import annotations
@@ -23,10 +27,7 @@ from core.truth import (
     DEFAULT_LEVERAGE,
     EXPONENTIAL_FACTOR,
     MAX_POSITION_SIZE,
-    OMEGA_COLLAPSE_THRESHOLD,
-    OMEGA_COLLAPSE_WINDOW_MIN,
     OMEGA_VACUUM_THRESHOLD,
-    SL_PERCENT,
     TIER1_PNL_PCT,
     TIER1_REDUCE_PCT,
     TIER2_PNL_PCT,
@@ -37,7 +38,7 @@ from strategies.base import BaseStrategy, StrategyVerdict, Verdict
 
 @dataclass
 class TakeProfitTier:
-    """A take-profit tier with target and action."""
+    """止盈分层配置。"""
     name: str
     pnl_percentage: float       # % of expected move
     reduce_position: float      # % to close
@@ -46,7 +47,7 @@ class TakeProfitTier:
 
 @dataclass
 class PnlPlan:
-    """Complete PnL management plan for a trade."""
+    """完整的PnL管理计划。"""
     position_size: float = 0.0
     leverage: int = DEFAULT_LEVERAGE
     entry_price: float = 0.0
@@ -73,10 +74,10 @@ DEFAULT_TIERS = [
 
 class PnlManagerStrategy(BaseStrategy):
     """
-    Dual-axis PnL management strategy.
+    双轴PnL管理策略。
 
-    Axis 1: Pressure-driven position sizing (exponential scaling with Omega)
-    Axis 2: God-view tiered take-profit with dynamic stop-loss
+    轴1: 压强驱动仓位计算 (基于Omega的指数缩放)
+    轴2: 分层止盈 + ATR动态止损
     """
 
     def __init__(
@@ -86,7 +87,7 @@ class PnlManagerStrategy(BaseStrategy):
     ) -> None:
         self._tiers = tiers or DEFAULT_TIERS
         self._leverage = leverage
-        # Track recent omega for collapse detection per symbol
+        # 记录每币种Omega历史 (用于入场前评估)
         self._omega_history: dict[str, list[float]] = {}
 
     @property
@@ -94,7 +95,7 @@ class PnlManagerStrategy(BaseStrategy):
         return "pnl_manager"
 
     def record_omega(self, symbol: str, omega: float) -> None:
-        """Track omega for collapse detection."""
+        """记录Omega历史 (用于入场前评估)。"""
         sym = symbol.upper()
         if sym not in self._omega_history:
             self._omega_history[sym] = []
@@ -113,26 +114,14 @@ class PnlManagerStrategy(BaseStrategy):
         sym = symbol.upper()
         self.record_omega(sym, snapshot.omega)
 
-        # --- Axis 1: Position sizing ---
+        # ── 轴1: 压强驱动仓位计算 ──
         position_size = self._compute_position_size(snapshot.omega)
         position_multiplier = position_size / BASE_POSITION_SIZE if BASE_POSITION_SIZE > 0 else 1.0
 
-        # --- Axis 2: Dynamic stop-loss (Omega collapse) ---
-        if self._detect_omega_collapse(sym):
-            return StrategyVerdict(
-                strategy_name=self.name,
-                verdict=Verdict.REJECT,
-                reason="Omega collapse detected: emergency exit recommended",
-                adjustments={
-                    "action": "EMERGENCY_EXIT",
-                    "omega_history": self._omega_history.get(sym, [])[-5:],
-                },
-            )
-
-        # --- Compute take-profit targets ---
+        # ── 计算分层止盈目标价 ──
         tp_targets = self._compute_take_profit_targets(signal, snapshot)
 
-        # --- ATR-based stop-loss adjustment ---
+        # ── 轴2: ATR动态止损调整 ──
         adjusted_sl = self._compute_atr_stop(signal, snapshot)
 
         return StrategyVerdict(
@@ -153,7 +142,12 @@ class PnlManagerStrategy(BaseStrategy):
         )
 
     def _compute_position_size(self, omega: float) -> float:
-        """Exponential position scaling based on Omega pressure."""
+        """
+        压强驱动仓位计算。
+
+        Omega < 真空阈值 -> 半仓 (保守)
+        Omega >= 真空阈值 -> 指数放大 (封顶于MAX_POSITION_SIZE)
+        """
         if omega < OMEGA_VACUUM_THRESHOLD:
             return BASE_POSITION_SIZE * 0.5
 
@@ -165,7 +159,13 @@ class PnlManagerStrategy(BaseStrategy):
     def _compute_take_profit_targets(
         self, signal: SignalResult, snapshot: PhysicsSnapshot
     ) -> list[float]:
-        """Compute price targets for each take-profit tier."""
+        """
+        计算分层止盈目标价。
+
+        基于风险距离(entry-SL)的倍数:
+        - Tier 1: risk_distance * 2 * 50% = 1R处
+        - Tier 2: risk_distance * 2 * 100% = 2R处
+        """
         if signal.stop_loss == 0 or signal.entry_price == 0:
             return []
 
@@ -188,7 +188,12 @@ class PnlManagerStrategy(BaseStrategy):
     def _compute_atr_stop(
         self, signal: SignalResult, snapshot: PhysicsSnapshot
     ) -> float:
-        """Compute ATR-based stop-loss."""
+        """
+        ATR动态止损。
+
+        计算: 入场价 +/- ATR(14) * ATR倍数
+        选择: 取ATR止损和4H止损中更紧(更近入场价)的一个
+        """
         if snapshot.atr_14 <= 0 or signal.entry_price <= 0:
             return signal.stop_loss
 
@@ -201,30 +206,11 @@ class PnlManagerStrategy(BaseStrategy):
         else:
             return signal.stop_loss
 
-        # Use the tighter stop (closer to entry) between ATR and 4H-based
+        # 取ATR止损和4H止损中更紧(更近入场价)的一个
         if signal.side == TradeSide.LONG:
             return max(atr_sl, signal.stop_loss) if signal.stop_loss > 0 else atr_sl
         else:
             return min(atr_sl, signal.stop_loss) if signal.stop_loss > 0 else atr_sl
-
-    def _detect_omega_collapse(self, symbol: str) -> bool:
-        """Detect sudden Omega collapse (pressure disintegration)."""
-        history = self._omega_history.get(symbol, [])
-        if len(history) < 3:
-            return False
-
-        recent = history[-OMEGA_COLLAPSE_WINDOW_MIN:]
-        if len(recent) < 2:
-            return False
-
-        # Check if omega dropped from above threshold to below collapse level
-        peak = max(recent[:-1])
-        current = recent[-1]
-
-        return (
-            peak >= OMEGA_VACUUM_THRESHOLD
-            and current <= OMEGA_COLLAPSE_THRESHOLD
-        )
 
     def reset(self) -> None:
         self._omega_history.clear()
