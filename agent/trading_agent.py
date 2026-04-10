@@ -170,7 +170,7 @@ class TradingAgent:
             # Create a lightweight copy with the tick's close price
             snapshot = copy.copy(snapshot)
             snapshot.close = bar.get("close", snapshot.close)
-            await self._monitor_position(snapshot)
+            await self._monitor_position(snapshot, is_closed=False)
             return
 
         if not self.is_ready:
@@ -184,7 +184,7 @@ class TradingAgent:
         # ── 第3步: 状态分流 ──
         # 有持仓 -> 监控止损/止盈/Omega溩散
         if self._position.is_open:
-            await self._monitor_position(snapshot)
+            await self._monitor_position(snapshot, is_closed=True)
             return
 
         # 无持仓 + 有可操作信号 -> 评估并执行开仓
@@ -409,15 +409,19 @@ class TradingAgent:
             quantity, self._position.remaining_quantity, reason,
         )
 
-    async def _monitor_position(self, snapshot: PhysicsSnapshot) -> None:
+    async def _monitor_position(self, snapshot: PhysicsSnapshot, *, is_closed: bool = True) -> None:
         """
         第6步: 持仓监控 (止损/止盈/紧急退出)。
 
         检查顺序 (优先级从高到低):
-        1. Omega溩散紧急退出 (最高优先级)
-        2. 止损价格触发
-        3. 分层止盈 (Tier 1: 减仓+保本, Tier 2: 全平)
+        1. Omega溩散紧急退出 (最高优先级, 仅收盘K线更新)
+        2. 止损价格触发 (每tick检查)
+        3. 分层止盈 (每tick检查: Tier 1: 减仓+保本, Tier 2: 全平)
         4. 更新未实现PnL
+
+        参数:
+            is_closed: 是否为收盘K线。只有收盘K线才更新Omega历史,
+                       中间tick的omega是上一根K线的过期值, 会稀释溩散检测。
         """
         if not self._position.is_open:
             return
@@ -425,13 +429,14 @@ class TradingAgent:
         sym = self._config.symbol
         current_price = snapshot.close
 
-        # ── 记录Omega历史 (用于溩散检测) ──
-        self._omega_history.append(snapshot.omega)
-        if len(self._omega_history) > 20:
-            self._omega_history = self._omega_history[-20:]
+        # ── 记录Omega历史 (仅收盘K线, 避免中间tick的过期omega稀释检测窗口) ──
+        if is_closed:
+            self._omega_history.append(snapshot.omega)
+            if len(self._omega_history) > 20:
+                self._omega_history = self._omega_history[-20:]
 
         # ── 检查1: Omega溩散紧急退出 (最高优先级) ──
-        if self._detect_omega_collapse():
+        if is_closed and self._detect_omega_collapse():
             self._logger.info(
                 "[%s] OMEGA COLLAPSE detected: emergency exit (omega=%.4f)",
                 sym, snapshot.omega,
