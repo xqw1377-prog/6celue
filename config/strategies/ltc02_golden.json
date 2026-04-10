@@ -1,9 +1,9 @@
 {
   "strategy_id": "ltc02_golden",
-  "display_name": "BTC02 Golden",
-  "version": 5,
-  "description": "LTC/USDT V5 golden config (BTC baseline params)",
-  "lineage": "btc02_golden -> ltc02_golden (baseline copy)",
+  "display_name": "LTC02 Golden",
+  "version": 6,
+  "description": "LTC/USDT V6 golden config (independently optimized via 10000-combo sweep)",
+  "lineage": "btc02_golden -> ltc02_golden (baseline) -> ltc02_golden V6 (independent sweep)",
   "cost_model": {
     "fee_per_side": 0.0004,
     "slippage_per_side": 0.0002,
@@ -14,48 +14,56 @@
   },
   "signal": {
     "omega_range": [
-      1.6,
-      5.0
+      1.2,
+      4.0
     ],
-    "edge_threshold": 0.005,
+    "edge_threshold": 0.009,
     "kappa_direction_filter": false,
     "volume_ratio_max": 0.4,
-    "note": "Omega in [1.6,5.0) + edge=0.005 + vol<=0.4 + kappa过滤OFF"
+    "note": "Omega in [1.2,4.0) + edge=0.009 + vol<=0.4 + kappa过滤OFF"
   },
   "exit_rules": {
-    "atr_sl_multiplier": 12.0,
+    "atr_sl_multiplier": 8.0,
     "atr_period": 60,
-    "trailing_step": 0.6,
+    "trailing_step": 0.5,
     "max_rr": 10.0,
-    "cooldown_bars": 5,
-    "confirm_bars": 1,
-    "max_hold_bars": 480,
+    "cooldown_bars": 3,
+    "confirm_bars": 0,
+    "max_hold_bars": 720,
     "risk_pct": 0.05,
-    "note": "ATR=12.0 Trail=0.6 MaxRR=10 confirm=1 -> ann+33% WR+4.4%"
+    "note": "ATR=8.0 Trail=0.5 MaxRR=10 cool=3 conf=0 hold=720 -> ann=1391.2% DD=12.4%"
   },
-  "backtest_metrics_rmultiple": {},
+  "backtest_metrics_rmultiple": {
+    "n_yr": 1101,
+    "ann_pct": 1391.2,
+    "dd_pct": 12.4,
+    "r_dd": 111.8,
+    "wr": 0.592,
+    "pf": 5.69,
+    "max_cl": 10
+  },
   "vs_previous": {
-    "v4_with_cost": {
-      "atr": 15.0,
-      "trail": 0.7,
-      "n_yr": 443,
-      "ann_pct": 457,
-      "dd_pct": 16.6,
-      "r_dd": 27.5,
-      "wr": 0.504,
-      "max_cl": 8,
-      "note": "V4基线"
-    },
-    "v5_with_cost": {
+    "v5_baseline": {
       "atr": 12.0,
       "trail": 0.6,
       "n_yr": 547,
-      "ann_pct": 609,
-      "dd_pct": 19.7,
-      "r_dd": 31.0,
-      "wr": 0.549,
+      "ann_pct": 711.5,
+      "dd_pct": 15.0,
+      "r_dd": 47.4,
+      "wr": 0.567,
       "max_cl": 8,
-      "note": "V5优化, ann+33% WR+4.4%"
+      "note": "V5 BTC baseline params (unoptimized)"
+    },
+    "v6_optimized": {
+      "atr": 8.0,
+      "trail": 0.5,
+      "n_yr": 1101,
+      "ann_pct": 1391.2,
+      "dd_pct": 12.4,
+      "r_dd": 111.8,
+      "wr": 0.592,
+      "max_cl": 10,
+      "note": "V6 independent sweep, ann+96% R/DD+136%"
     }
   }
 }
