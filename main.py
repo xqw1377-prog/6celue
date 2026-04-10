@@ -43,6 +43,7 @@ from typing import Any
 from dotenv import load_dotenv
 
 from agent.trading_agent import AgentConfig, TradingAgent
+from core.health import HealthMonitor
 from core.truth import DEFAULT_LEVERAGE, HEARTBEAT_INTERVAL_S
 from dashboard.state import AccountBalance, AgentSnapshot, FundAllocation, StateWriter
 from exchange.binance_client import BinanceClient
@@ -198,13 +199,17 @@ async def run_trading_system(
         for sym, agent in agents.items():
             ws_manager.register_callback(sym, agent.on_kline)
 
-        # Start heartbeat task (also pushes state to dashboard)
-        heartbeat_task = asyncio.create_task(
-            _heartbeat_loop(
-                agents, HEARTBEAT_INTERVAL_S, state_writer, dry_run,
-                client, fund_allocator, review_engine,
+            # Initialize health monitor
+            health_monitor = HealthMonitor(symbols)
+            health_monitor.set_ws_connected(True)
+
+            # Start heartbeat task (also pushes state to dashboard)
+            heartbeat_task = asyncio.create_task(
+                _heartbeat_loop(
+                    agents, HEARTBEAT_INTERVAL_S, state_writer, dry_run,
+                    client, fund_allocator, review_engine, health_monitor,
+                )
             )
-        )
 
         # Start WebSocket (runs forever)
         try:
@@ -227,6 +232,7 @@ async def _heartbeat_loop(
     client: BinanceClient | None = None,
     fund_allocator: FundAllocator | None = None,
     review_engine: DailyReviewEngine | None = None,
+    health_monitor: HealthMonitor | None = None,
 ) -> None:
     """Periodic heartbeat: log agent status, sync balance, push to dashboard."""
     last_review_date = ""
@@ -340,6 +346,22 @@ async def _heartbeat_loop(
                 except Exception as e:
                     logger.error("  [DailyReview] Failed: %s", e)
 
+        # --- Health check ---
+        if health_monitor:
+            for sym, agent in agents.items():
+                health_monitor.record_heartbeat(sym)
+                status = agent.get_status()
+                if status.get("bar_count", 0) > 0:
+                    health_monitor.record_kline(sym, time.time() * 1000)
+            health = health_monitor.check()
+            if health.stale_symbols:
+                logger.warning(
+                    "  [Health] %d symbols stale: %s",
+                    len(health.stale_symbols),
+                    ", ".join(health.stale_symbols),
+                )
+            health_monitor.flush()
+
         state_writer._state.dry_run = dry_run
         state_writer.flush()
         logger.info("-" * 40)
@@ -397,6 +419,15 @@ def main() -> None:
         load_dotenv(env_path)
 
     args = parse_args()
+
+    # Read RISK_PCT and LEVERAGE from .env (config convergence)
+    env_risk_pct = os.environ.get("RISK_PCT")
+    env_leverage = os.environ.get("LEVERAGE")
+    if env_leverage and not any("--leverage" in a for a in sys.argv):
+        args.leverage = int(env_leverage)
+    if env_risk_pct:
+        # Store for agent config to use
+        os.environ["RISK_PCT"] = str(env_risk_pct)
 
     # Setup logging
     setup_logging(level=args.log_level)

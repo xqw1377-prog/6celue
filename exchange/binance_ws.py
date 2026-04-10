@@ -10,11 +10,16 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import time
 from typing import Any, Callable, Coroutine
 
 import websockets
 
 logger = logging.getLogger(__name__)
+
+# 高频品种 (>800次/年交易): AAVE, ADA, LINK, TAO
+HIGH_FREQ_SYMBOLS = {"AAVEUSDT", "ADAUSDT", "LINKUSDT", "TAOUSDT"}
 
 FUTURES_WS_URL = "wss://fstream.binance.com"
 TESTNET_WS_URL = "wss://stream.binancefuture.com"
@@ -43,6 +48,16 @@ class BinanceWebSocket:
         self._running = False
         self._reconnect_delay = 1.0
         self._max_reconnect_delay = 60.0
+        # 高频品种优化: 更短的ping间隔保持连接活跃
+        has_high_freq = any(
+            s.upper() in HIGH_FREQ_SYMBOLS for s in symbols
+        )
+        default_ping = 10 if has_high_freq else 20
+        self._ping_interval = int(
+            os.environ.get("HIGH_FREQ_WS_PING_INTERVAL", str(default_ping))
+        )
+        # K线延迟追踪 (高频品种调优用)
+        self._latency_stats: dict[str, list[float]] = {}
 
     @property
     def is_running(self) -> bool:
@@ -83,7 +98,7 @@ class BinanceWebSocket:
 
         logger.info("Connecting to WebSocket: %d streams", len(streams))
 
-        async with websockets.connect(url, ping_interval=20) as ws:
+        async with websockets.connect(url, ping_interval=self._ping_interval) as ws:
             self._ws = ws
             self._reconnect_delay = 1.0  # Reset on successful connect
             logger.info("WebSocket connected, listening for klines...")
@@ -124,6 +139,21 @@ class BinanceWebSocket:
             "trades": int(kline_data.get("n", 0)),
             "is_closed": is_closed,
         }
+
+        # 延迟追踪 (高频品种专项监控)
+        if symbol in HIGH_FREQ_SYMBOLS:
+            latency_ms = (time.time() * 1000) - bar["timestamp"]
+            stats = self._latency_stats.setdefault(symbol, [])
+            stats.append(latency_ms)
+            # 保留最近100个样本
+            if len(stats) > 100:
+                self._latency_stats[symbol] = stats[-100:]
+            # 延迟告警: 高频品种超过500ms
+            if latency_ms > 500:
+                logger.warning(
+                    "[%s] High latency: %.0fms (high-freq symbol)",
+                    symbol, latency_ms,
+                )
 
         if self._on_kline:
             await self._on_kline(symbol, bar)
