@@ -1,16 +1,16 @@
 {
   "strategy_id": "ltc02_golden",
-  "display_name": "LTC02 Golden",
+  "display_name": "LTC02 黄金配置",
   "version": 6,
-  "description": "LTC/USDT V6 golden config (independently optimized via 10000-combo sweep)",
-  "lineage": "btc02_golden -> ltc02_golden (baseline) -> ltc02_golden V6 (independent sweep)",
+  "description": "LTC/USDT V6 黄金配置（独立优化，10000组合参数扫描）",
+  "lineage": "btc02_golden -> ltc02_golden (基线) -> ltc02_golden V6 (独立扫描优化)",
   "cost_model": {
     "fee_per_side": 0.0004,
     "slippage_per_side": 0.0002,
     "total_per_side": 0.0006,
     "round_trip": 0.0012,
-    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)",
-    "note": "fee=0.04% (Binance USDT-M taker) + slip=0.02% (conservative for 3M bars)"
+    "application": "入场: ep_actual = ep_raw * (1+/-成本); 出场: pr -= ep*成本/sd (R单位)",
+    "note": "手续费=0.04% (币安USDT-M吃单) + 滑点=0.02% (3分钟K线保守估计)"
   },
   "signal": {
     "omega_range": [
@@ -20,7 +20,7 @@
     "edge_threshold": 0.009,
     "kappa_direction_filter": false,
     "volume_ratio_max": 0.4,
-    "note": "Omega in [1.2,4.0) + edge=0.009 + vol<=0.4 + kappa过滤OFF"
+    "note": "Omega范围[1.2,4.0) + 边缘阈值=0.009 + 成交量比<=0.4 + Kappa方向过滤关闭"
   },
   "exit_rules": {
     "atr_sl_multiplier": 8.0,
@@ -31,39 +31,39 @@
     "confirm_bars": 0,
     "max_hold_bars": 720,
     "risk_pct": 0.05,
-    "note": "ATR=8.0 Trail=0.5 MaxRR=10 cool=3 conf=0 hold=720 -> ann=1391.2% DD=12.4%"
+    "note": "ATR止损=8.0 追踪步长=0.5 最大盈亏比=10 冷却=3根 确认=0根 最大持仓=720根 -> 年化=1391.2% 回撤=12.4%"
   },
-  "backtest_metrics_rmultiple": {
-    "n_yr": 1101,
-    "ann_pct": 1391.2,
-    "dd_pct": 12.4,
-    "r_dd": 111.8,
-    "wr": 0.592,
-    "pf": 5.69,
-    "max_cl": 10
+  "回测指标_R倍数": {
+    "每年交易数": 1101,
+    "年化收益率": 1391.2,
+    "最大回撤": 12.4,
+    "收益回撤比": 111.8,
+    "胜率": 0.592,
+    "盈亏比": 5.69,
+    "最大连亏": 10
   },
-  "vs_previous": {
-    "v5_baseline": {
-      "atr": 12.0,
-      "trail": 0.6,
-      "n_yr": 547,
-      "ann_pct": 711.5,
-      "dd_pct": 15.0,
-      "r_dd": 47.4,
-      "wr": 0.567,
-      "max_cl": 8,
-      "note": "V5 BTC baseline params (unoptimized)"
+  "版本对比": {
+    "V5基线": {
+      "ATR止损": 12.0,
+      "追踪步长": 0.6,
+      "每年交易数": 547,
+      "年化收益率": 711.5,
+      "最大回撤": 15.0,
+      "收益回撤比": 47.4,
+      "胜率": 0.567,
+      "最大连亏": 8,
+      "说明": "V5 BTC基线参数（未优化）"
     },
-    "v6_optimized": {
-      "atr": 8.0,
-      "trail": 0.5,
-      "n_yr": 1101,
-      "ann_pct": 1391.2,
-      "dd_pct": 12.4,
-      "r_dd": 111.8,
-      "wr": 0.592,
-      "max_cl": 10,
-      "note": "V6 independent sweep, ann+96% R/DD+136%"
+    "V6优化后": {
+      "ATR止损": 8.0,
+      "追踪步长": 0.5,
+      "每年交易数": 1101,
+      "年化收益率": 1391.2,
+      "最大回撤": 12.4,
+      "收益回撤比": 111.8,
+      "胜率": 0.592,
+      "最大连亏": 10,
+      "说明": "V6独立扫描优化, 年化+96% 收益回撤比+136%"
     }
   }
 }

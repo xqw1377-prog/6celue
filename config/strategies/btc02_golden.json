@@ -1,22 +1,22 @@
 {
   "strategy_id": "btc02_golden",
-  "display_name": "BTC02 Golden",
+  "display_name": "BTC02 黄金配置",
   "version": 6,
-  "description": "BTC v6 深度参数优化。V5->V6: 年化 448->483%(+8%), DD 104.5->13.5%(-87%), R/DD 4.3->35.7(+730%), PF 2.42->3.71(+53%)。核心改进: ATR加宽防跳空穿损, Kappa方向过滤ON, trail=0.8放大趋势利润, cool=8防止报复交易。",
+  "description": "BTC V6 深度参数优化。V5->V6: 年化 448->483%(+8%), 回撤 104.5->13.5%(-87%), 收益回撤比 4.3->35.7(+730%), 盈亏比 2.42->3.71(+53%)。核心改进: ATR加宽防跳空穿损, Kappa方向过滤开启, 追踪步长=0.8放大趋势利润, 冷却=8防止报复交易。",
   "lineage": {
     "base": "btc02_v5",
-    "optimization_method": "V6 三轮参数扫描: 出场层(ATR*Trail*MaxRR*Cool) 210组 -> 信号层(Omega*vol*edge*kappa) 5000组采样 -> 微调层(cool*confirm*hold) 8000组采样, 总计>16000组合",
-    "data_range": "2022-04-07 -> 2026-04-06 (4年, 701,095 bars)",
-    "search_space": "出场层 210 + 信号层 5000 + 微调层 8000 = 13,210+ combos (含成本)",
-    "selection_criterion": "ann% × √(R/DD), 硬约束 DD<40%, n_yr>200, R/DD>5"
+    "optimization_method": "V6 三轮参数扫描: 出场层(ATR*追踪*最大盈亏比*冷却) 210组 -> 信号层(Omega*成交量*边缘*Kappa) 5000组采样 -> 微调层(冷却*确认*持仓) 8000组采样, 总计>16000组合",
+    "data_range": "2022-04-07 -> 2026-04-06 (4年, 701,095根K线)",
+    "search_space": "出场层 210 + 信号层 5000 + 微调层 8000 = 13,210+ 组合 (含成本)",
+    "selection_criterion": "年化% × √(收益回撤比), 硬约束 回撤<40%, 每年交易>200, 收益回撤比>5"
   },
   "cost_model": {
     "fee_per_side": 0.0004,
     "slippage_per_side": 0.0002,
     "total_per_side": 0.0006,
     "round_trip": 0.0012,
-    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)",
-    "note": "fee=0.04% (Binance USDT-M taker) + slip=0.02% (conservative for 3M bars)"
+    "application": "入场: ep_actual = ep_raw * (1+/-成本); 出场: pr -= ep*成本/sd (R单位)",
+    "note": "手续费=0.04% (币安USDT-M吃单) + 滑点=0.02% (3分钟K线保守估计)"
   },
   "signal": {
     "omega_range": [
@@ -26,7 +26,7 @@
     "edge_threshold": 0.007,
     "kappa_direction_filter": true,
     "volume_ratio_max": 0.35,
-    "note": "Omega in [1.2,6.0) + edge=0.007 + vol<=0.35 + kappa过滤ON (方向一致性)"
+    "note": "Omega范围[1.2,6.0) + 边缘阈值=0.007 + 成交量比<=0.35 + Kappa方向过滤开启（方向一致性）"
   },
   "exit_rules": {
     "atr_sl_multiplier": 15.0,
@@ -37,58 +37,58 @@
     "confirm_bars": 0,
     "max_hold_bars": 600,
     "risk_pct": 0.05,
-    "note": "ATR=15.0(防跳空) Trail=0.8(放大趋势) MaxRR=8(锁利) cool=8(防报复) confirm=0(快入) hold=600(长趋势)"
+    "note": "ATR止损=15.0(防跳空穿损) 追踪步长=0.8(放大趋势利润) 最大盈亏比=8(锁定利润) 冷却=8根(防报复交易) 确认=0根(快速入场) 最大持仓=600根(长趋势)"
   },
-  "backtest_metrics_rmultiple": {
-    "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
-    "trades_per_year": 363,
-    "years": 4.0,
-    "total_R": 386.43,
-    "avg_R": 0.2665,
-    "win_rate": 0.492,
-    "profit_factor": 3.71,
-    "max_consec_loss": 10,
-    "risk_scaling_table": {
-      "risk_5pct": {
-        "ann_ret_pct": 483.4,
-        "max_dd_pct": 13.5,
-        "ret_dd": 35.7
+  "回测指标_R倍数": {
+    "方法": "R倍数 (含成本 手续费=0.04%+滑点=0.02%)",
+    "每年交易数": 363,
+    "回测年数": 4.0,
+    "总计R": 386.43,
+    "平均R": 0.2665,
+    "胜率": 0.492,
+    "盈亏比": 3.71,
+    "最大连亏": 10,
+    "风险缩放表": {
+      "风险5%": {
+        "年化收益率": 483.4,
+        "最大回撤": 13.5,
+        "收益回撤比": 35.7
       }
     }
   },
-  "vs_previous": {
-    "v4_with_cost": {
-      "atr": 15.0,
-      "trail": 0.7,
-      "n_yr": 443,
-      "ann_pct": 457,
-      "dd_pct": 16.6,
-      "r_dd": 27.5,
-      "wr": 0.504,
-      "max_cl": 8,
-      "note": "V4基线"
+  "版本对比": {
+    "V4基线": {
+      "ATR止损": 15.0,
+      "追踪步长": 0.7,
+      "每年交易数": 443,
+      "年化收益率": 457,
+      "最大回撤": 16.6,
+      "收益回撤比": 27.5,
+      "胜率": 0.504,
+      "最大连亏": 8,
+      "说明": "V4基线"
     },
-    "v5_with_cost": {
-      "atr": 12.0,
-      "trail": 0.6,
-      "n_yr": 547,
-      "ann_pct": 448,
-      "dd_pct": 104.5,
-      "r_dd": 4.3,
-      "wr": 0.503,
-      "max_cl": 11,
-      "note": "V5优化 (数据重跑结果, DD异常高因跳空穿损)"
+    "V5优化": {
+      "ATR止损": 12.0,
+      "追踪步长": 0.6,
+      "每年交易数": 547,
+      "年化收益率": 448,
+      "最大回撤": 104.5,
+      "收益回撤比": 4.3,
+      "胜率": 0.503,
+      "最大连亏": 11,
+      "说明": "V5优化 (数据重跑结果, 回撤异常高因跳空穿损)"
     },
-    "v6_with_cost": {
-      "atr": 15.0,
-      "trail": 0.8,
-      "n_yr": 363,
-      "ann_pct": 483,
-      "dd_pct": 13.5,
-      "r_dd": 35.7,
-      "wr": 0.492,
-      "max_cl": 10,
-      "note": "V6优化: DD-87%, R/DD+730%, PF+53%"
+    "V6优化": {
+      "ATR止损": 15.0,
+      "追踪步长": 0.8,
+      "每年交易数": 363,
+      "年化收益率": 483,
+      "最大回撤": 13.5,
+      "收益回撤比": 35.7,
+      "胜率": 0.492,
+      "最大连亏": 10,
+      "说明": "V6优化: 回撤-87%, 收益回撤比+730%, 盈亏比+53%"
     }
   }
 }

@@ -119,12 +119,12 @@ def run_coin(coin: str, verbose: bool = True) -> dict | None:
     if verbose and m:
         print(f"\n{'='*50} {coin} {'='*50}")
         print(f"  K线: {n_bars:,} | 年数: {years:.2f} | 信号: {len(sig_r):,} | 耗时: {elapsed:.1f}s")
-        print(f"  配置: ATR={atr_sl} Trail={trail} Omega=[{omega_low},{omega_high}) edge={edge_thr} confirm={confirm} max_hold={max_hold}")
+        print(f"  配置: ATR止损={atr_sl} 追踪步长={trail} Omega=[{omega_low},{omega_high}) 边缘阈值={edge_thr} 确认={confirm} 最大持仓={max_hold}")
         print(f"  ─────────────────────────────────────────────────")
-        print(f"  交易/年: {m['n_yr']:>7.1f} | 总笔数: {m['n_trades']}")
-        print(f"  年化%:   {m['ann_pct']:>7.1f}% | DD%: {m['dd_pct']:.1f}% | R/DD: {m['r_dd']:.1f}")
-        print(f"  WR%:     {m['wr']*100:>7.1f}% | MaxCL: {m['max_cl']} | PF: {m['pf']:.2f}")
-        print(f"  avg_R:   {m['avg_R']:>7.4f} | total_R: {m['total_R']:.2f}")
+        print(f"  每年交易: {m['n_yr']:>7.1f} | 总笔数: {m['n_trades']}")
+        print(f"  年化%:    {m['ann_pct']:>7.1f}% | 最大回撤: {m['dd_pct']:.1f}% | 收益回撤比: {m['r_dd']:.1f}")
+        print(f"  胜率:     {m['wr']*100:>7.1f}% | 最大连亏: {m['max_cl']} | 盈亏比: {m['pf']:.2f}")
+        print(f"  平均R:    {m['avg_R']:>7.4f} | 总计R: {m['total_R']:.2f}")
 
     return m
 
@@ -150,14 +150,14 @@ def main():
     coins = args.coin or list(COIN_MAP.keys())
 
     print("=" * 110)
-    print("  V5 六币种回测引擎 — 多维精调优化 (出场4D + 信号5D + confirm/maxhold)")
-    print(f"  成本: fee=0.04%/side + slip=0.02%/side = 0.12% RT")
+    print("  V5 十币种回测引擎 — 多维精调优化 (出场4维 + 信号5维 + 确认/最大持仓)")
+    print(f"  成本: 手续费=0.04%/边 + 滑点=0.02%/边 = 0.12% 双边")
     print(f"  风险: 5% (固定金额, 非复利)")
     print("=" * 110)
 
-    print("\n[JIT 预热...]", end=" ", flush=True)
+    print("\n[JIT 编译预热...]", end=" ", flush=True)
     jit_warmup()
-    print("OK\n")
+    print("完成\n")
 
     results = {}
     for coin in coins:
@@ -173,9 +173,9 @@ def main():
     else:
         # 汇总表
         print(f"\n{'='*110}")
-        print(f"  V5 汇总 (risk=5%, 含成本 0.12% RT)")
+        print(f"  V5 汇总 (风险=5%, 含成本 0.12% 双边)")
         print(f"{'='*110}")
-        print(f"  {'币种':>6} | {'交易/年':>7} | {'年化%':>8} | {'DD%':>6} | {'R/DD':>5} | {'WR%':>6} | {'MaxCL':>5} | {'PF':>5} | {'avg_R':>7}")
+        print(f"  {'币种':>6} | {'每年交易':>7} | {'年化%':>8} | {'回撤%':>6} | {'收益回撤比':>5} | {'胜率%':>6} | {'最大连亏':>5} | {'盈亏比':>5} | {'平均R':>7}")
         print(f"  {'-'*6}-+-{'-'*7}-+-{'-'*8}-+-{'-'*6}-+-{'-'*5}-+-{'-'*6}-+-{'-'*5}-+-{'-'*5}-+-{'-'*7}")
         for coin in coins:
             if coin not in results:

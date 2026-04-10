@@ -1,17 +1,17 @@
-# V5 Strategy 10-Coin Backtest Comparison Report
+# V5 策略 10币种回测对比报告
 
-## Engine: V5 Numba JIT (PR#4)
-- **Data**: 4-year 3M klines (~700K bars/coin)
-- **Cost**: 0.04% fee/side + 0.02% slippage/side = 0.12% round-trip
-- **Risk**: 5% fixed (non-compounding)
-- **Method**: R-multiple returns, ATR SL, trailing stop, max R:R cap
+## 引擎: V5 Numba JIT (PR#4)
+- **数据**: 4年3分钟K线 (~700K根/币种)
+- **成本**: 手续费=0.04%/边 + 滑点=0.02%/边 = 0.12% 双边
+- **风险**: 5% 固定金额 (非复利)
+- **方法**: R倍数收益, ATR止损, 追踪止损, 最大盈亏比锁利
 
-## Results Summary
+## 结果汇总
 
-### Existing 6 Coins (Per-Coin Optimized Params from PR#4)
+### 现有6币种 (独立优化参数, 来自PR#4)
 
-| Rank | Coin | Trades/Yr | Ann% | DD% | R/DD | WR% | MaxCL | PF | avg_R |
-|-----:|------|----------:|-----:|----:|-----:|----:|------:|---:|------:|
+| 排名 | 币种 | 每年交易 | 年化% | 回撤% | 收益回撤比 | 胜率% | 最大连亏 | 盈亏比 | 平均R |
+|-----:|------|--------:|------:|------:|----------:|------:|--------:|------:|------:|
 | 1 | DOGE | 666.7 | 1031.9% | 11.0% | 94.1 | 55.2% | 7 | 7.58 | 0.3095 |
 | 2 | XRP | 609.4 | 878.6% | 30.4% | 28.9 | 56.8% | 9 | 5.58 | 0.2883 |
 | 3 | SOL | 593.4 | 808.7% | 14.1% | 57.3 | 61.1% | 7 | 6.21 | 0.2725 |
@@ -19,42 +19,42 @@
 | 5 | ETH | 561.2 | 683.5% | 17.2% | 39.7 | 58.9% | 8 | 4.54 | 0.2436 |
 | 6 | BTC | 535.6 | 447.9% | 104.5%* | 4.3 | 50.3% | 11 | 2.42 | 0.1673 |
 
-*BTC DD异常: 4笔>2R的gap-through止损亏损集中在#605-608
+*BTC 回撤异常: 4笔>2R的跳空穿损亏损集中在#605-608
 
-### New 4 Coins (BTC Baseline Params, Unoptimized)
+### 新增4币种 (BTC基线参数, 未优化)
 
-| Rank | Coin | Trades/Yr | Ann% | DD% | R/DD | WR% | MaxCL | PF | avg_R |
-|-----:|------|----------:|-----:|----:|-----:|----:|------:|---:|------:|
+| 排名 | 币种 | 每年交易 | 年化% | 回撤% | 收益回撤比 | 胜率% | 最大连亏 | 盈亏比 | 平均R |
+|-----:|------|--------:|------:|------:|----------:|------:|--------:|------:|------:|
 | 1 | ADA | 544.4 | 723.0% | 15.0% | 48.2 | 56.4% | 9 | 5.17 | 0.2656 |
 | 2 | LINK | 535.4 | 720.5% | 13.2% | 54.5 | 57.5% | 10 | 5.33 | 0.2692 |
 | 3 | LTC | 568.4 | 711.5% | 15.0% | 47.4 | 56.7% | 9 | 4.29 | 0.2503 |
 | 4 | DOT | 561.4 | 710.1% | 12.1% | 58.8 | 55.8% | 6 | 4.89 | 0.2530 |
 
-### Group Comparison
+### 分组对比
 
-| Metric | Existing 6 (Optimized) | New 4 (BTC Baseline) | Delta |
-|--------|----------------------:|--------------------:|------:|
-| Avg Ann% | 774.8% | 716.3% | -7.5% |
-| Avg DD% | 32.7% | 13.8% | -57.8% |
-| Avg R/DD | 44.3 | 52.2 | +17.8% |
-| Avg WR% | 55.4% | 56.6% | +2.1% |
-| Avg PF | 5.07 | 4.92 | -3.0% |
-| Avg avg_R | 0.2583 | 0.2595 | +0.5% |
+| 指标 | 现有6币种 (已优化) | 新增4币种 (BTC基线) | 变化 |
+|------|------------------:|-------------------:|-----:|
+| 平均年化% | 774.8% | 716.3% | -7.5% |
+| 平均回撤% | 32.7% | 13.8% | -57.8% |
+| 平均收益回撤比 | 44.3 | 52.2 | +17.8% |
+| 平均胜率% | 55.4% | 56.6% | +2.1% |
+| 平均盈亏比 | 5.07 | 4.92 | -3.0% |
+| 平均R | 0.2583 | 0.2595 | +0.5% |
 
-### Key Observations
+### 关键发现
 
-1. **All 10 coins are profitable** with V5 strategy (447-1032% annualized)
-2. **New 4 coins show excellent R/DD** (avg 52.2) vs existing 6 (44.3), even with unoptimized BTC params
-3. **DOT has best R/DD** (58.8) among new coins and lowest MaxCL (6)
-4. **LINK has highest WR%** (57.5%) among new coins
-5. **BTC is the weakest performer** due to anomalous gap-through SL losses
-6. **DOGE remains overall champion** (1032% ann, 94.1 R/DD, 7.58 PF)
-7. New coins would likely improve further with per-coin parameter optimization
+1. **10个币种全部盈利** — V5策略年化收益447-1032%
+2. **新增4币种收益回撤比优秀** (平均52.2) 优于现有6币种 (44.3)，即使使用未优化的BTC基线参数
+3. **DOT收益回撤比最佳** (58.8) 且最大连亏最低 (6)
+4. **LINK胜率最高** (57.5%) 在新增币种中
+5. **BTC表现最弱** 因跳空穿损止损异常亏损
+6. **DOGE仍为总冠军** (1032%年化, 94.1收益回撤比, 7.58盈亏比)
+7. 新增币种经独立参数优化后预计会进一步提升
 
-### Comparison with PR#4 Baseline (Existing 6 Coins)
+### 与PR#4基线对比 (现有6币种)
 
-| Coin | PR#4 Ann% | Current Ann% | PR#4 WR% | Current WR% | PR#4 R/DD | Current R/DD |
-|------|----------:|------------:|----------:|------------:|----------:|------------:|
+| 币种 | PR#4年化% | 当前年化% | PR#4胜率% | 当前胜率% | PR#4收益回撤比 | 当前收益回撤比 |
+|------|----------:|---------:|----------:|---------:|--------------:|-------------:|
 | BTC | 609.0% | 447.9% | 54.9% | 50.3% | 31.0 | 4.3* |
 | ETH | 675.9% | 683.5% | 60.8% | 58.9% | 51.9 | 39.7 |
 | SOL | 772.3% | 808.7% | 61.8% | 61.1% | 71.5 | 57.3 |
@@ -62,7 +62,7 @@
 | DOGE | 1014.0% | 1031.9% | 57.5% | 55.2% | 85.3 | 94.1 |
 | XRP | 970.1% | 878.6% | 59.0% | 56.8% | 83.1 | 28.9 |
 
-*BTC/XRP DD differences likely due to different data date ranges vs PR#4
+*BTC/XRP回撤差异可能源于与PR#4不同的数据日期范围
 
-### Conclusion
-V5 strategy performs well across all 10 coins. The 4 new coins (ADA/DOT/LINK/LTC) are strong candidates for the trading pool, especially DOT (best R/DD) and LINK (highest WR%). Per-coin parameter optimization would likely push them closer to 800-1000% annualized range.
+### 结论
+V5策略在全部10个币种上表现优异。新增4币种(ADA/DOT/LINK/LTC)是交易池的强力候选，尤其是DOT(最佳收益回撤比)和LINK(最高胜率)。经独立参数优化后预计可推升至800-1000%年化区间。
