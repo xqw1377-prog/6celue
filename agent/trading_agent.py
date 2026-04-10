@@ -429,6 +429,12 @@ class TradingAgent:
         sym = self._config.symbol
         current_price = snapshot.close
 
+        # ── 更新未实现PnL (在所有退出检查之前, 确保_close_position读到当前价格的PnL) ──
+        if self._position.side == "BUY":
+            self._position.pnl_usd = (current_price - self._position.entry_price) * self._position.remaining_quantity
+        else:
+            self._position.pnl_usd = (self._position.entry_price - current_price) * self._position.remaining_quantity
+
         # ── 记录Omega历史 (仅收盘K线, 避免中间tick的过期omega稀释检测窗口) ──
         if is_closed:
             self._omega_history.append(snapshot.omega)
@@ -506,11 +512,7 @@ class TradingAgent:
                     await self._close_position("tp")
                     return
 
-        # ── 检查4: 更新未实现PnL ──
-        if self._position.side == "BUY":
-            self._position.pnl_usd = (current_price - self._position.entry_price) * self._position.remaining_quantity
-        else:
-            self._position.pnl_usd = (self._position.entry_price - current_price) * self._position.remaining_quantity
+        # (PnL already updated at top of _monitor_position)
 
     async def _close_position(self, outcome: str) -> None:
         """

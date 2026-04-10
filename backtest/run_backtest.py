@@ -589,6 +589,11 @@ def generate_report(
     lines: list[str] = []
     lines.append("# 4年回测对比报告 (V5 进化引擎 + 完整6策略管线)")
     lines.append("")
+    if not sorted_metrics:
+        lines.append("**无回测数据**")
+        report_text = "\n".join(lines)
+        (output_dir / "backtest_report.md").write_text(report_text)
+        return report_text
     lines.append(f"**回测周期**: {sorted_metrics[0].data_start} → {sorted_metrics[0].data_end}")
     lines.append(f"**策略管线**: BTC01过滤 → Year1优化 → 冷核拦截器 → Omega权重 → 进化引擎V5 → PnL管理")
     lines.append(f"**杠杆**: {DEFAULT_LEVERAGE}x | **单笔风险**: 1.5% | **单笔上限**: 25%分配资金")
