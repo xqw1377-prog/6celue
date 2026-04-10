@@ -72,7 +72,8 @@ class AgentPosition:
     tp_tiers_hit: list[bool] = field(default_factory=list)  # Track which TP tiers triggered
     signal_id: str = ""
     opened_at: float = 0.0
-    pnl_usd: float = 0.0
+    realized_pnl: float = 0.0   # Accumulated PnL from partial closes
+    pnl_usd: float = 0.0        # Total PnL = realized + unrealized
 
 
 class TradingAgent:
@@ -393,7 +394,7 @@ class TradingAgent:
         current = recent[-1]
         return peak >= OMEGA_VACUUM_THRESHOLD and current <= OMEGA_COLLAPSE_THRESHOLD
 
-    async def _partial_close(self, quantity: float, reason: str) -> None:
+    async def _partial_close(self, quantity: float, current_price: float, reason: str) -> None:
         """Close a partial amount of the current position."""
         sym = self._config.symbol
         if not self._config.dry_run:
@@ -402,11 +403,17 @@ class TradingAgent:
             if order.error:
                 self._logger.error("[%s] Partial close failed: %s", sym, order.error)
                 return
+        # Accumulate realized PnL from this partial close (mirrors backtest logic)
+        if self._position.side == "BUY":
+            partial_pnl = (current_price - self._position.entry_price) * quantity
+        else:
+            partial_pnl = (self._position.entry_price - current_price) * quantity
+        self._position.realized_pnl += partial_pnl
         self._position.remaining_quantity -= quantity
         self._logger.info(
-            "[%s] PARTIAL CLOSE (%.0f%%): qty=%.6f remaining=%.6f reason=%s",
+            "[%s] PARTIAL CLOSE (%.0f%%): qty=%.6f remaining=%.6f realized_pnl=%.4f reason=%s",
             sym, (quantity / self._position.quantity) * 100,
-            quantity, self._position.remaining_quantity, reason,
+            quantity, self._position.remaining_quantity, partial_pnl, reason,
         )
 
     async def _monitor_position(self, snapshot: PhysicsSnapshot, *, is_closed: bool = True) -> None:
@@ -429,11 +436,12 @@ class TradingAgent:
         sym = self._config.symbol
         current_price = snapshot.close
 
-        # ── 更新未实现PnL (在所有退出检查之前, 确保_close_position读到当前价格的PnL) ──
+        # ── 更新总PnL = 已实现(部分平仓) + 未实现(剩余仓位), 与回测逻辑一致 ──
         if self._position.side == "BUY":
-            self._position.pnl_usd = (current_price - self._position.entry_price) * self._position.remaining_quantity
+            unrealized = (current_price - self._position.entry_price) * self._position.remaining_quantity
         else:
-            self._position.pnl_usd = (self._position.entry_price - current_price) * self._position.remaining_quantity
+            unrealized = (self._position.entry_price - current_price) * self._position.remaining_quantity
+        self._position.pnl_usd = self._position.realized_pnl + unrealized
 
         # ── 记录Omega历史 (仅收盘K线, 避免中间tick的过期omega稀释检测窗口) ──
         if is_closed:
@@ -490,7 +498,7 @@ class TradingAgent:
                                 await self._client.cancel_all_orders(sym)
                             except Exception as e:
                                 self._logger.error("[%s] Failed to cancel orders before partial close: %s", sym, e)
-                        await self._partial_close(reduce_qty, "tier1_reduce_30pct")
+                        await self._partial_close(reduce_qty, current_price, "tier1_reduce_30pct")
                         # Move stop-loss to entry price (breakeven)
                         self._position.stop_loss = self._position.entry_price
                         # Place new SL order at breakeven
