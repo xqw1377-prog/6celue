@@ -588,12 +588,26 @@ class TradingAgent:
 
             try:
                 result = await self._client.close_position(sym)
-                if result and result.error:
+                if result is None:
+                    # close_position returns None when get_position fails (API error)
+                    self._logger.warning("[%s] close_position returned None — treating as failure", sym)
+                    exchange_close_ok = False
+                elif result.error:
                     self._logger.error("[%s] Close position failed: %s", sym, result.error)
                     exchange_close_ok = False
             except Exception as e:
                 self._logger.error("[%s] Error closing position: %s", sym, e)
                 exchange_close_ok = False
+
+            if not exchange_close_ok and not cancel_ok:
+                # Both cancel and close failed — exchange state is unknown.
+                # Keep position state intact so agent continues monitoring.
+                # Original SL/TP orders may still be active on exchange.
+                self._logger.error(
+                    "[%s] CRITICAL: Both cancel and close failed — keeping local position state for continued monitoring",
+                    sym,
+                )
+                return
 
             if not exchange_close_ok and cancel_ok:
                 # Exchange close failed but we already cancelled protective orders.

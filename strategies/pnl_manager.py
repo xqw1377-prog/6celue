@@ -118,11 +118,11 @@ class PnlManagerStrategy(BaseStrategy):
         position_size = self._compute_position_size(snapshot.omega)
         position_multiplier = position_size / BASE_POSITION_SIZE if BASE_POSITION_SIZE > 0 else 1.0
 
-        # ── 计算分层止盈目标价 ──
-        tp_targets = self._compute_take_profit_targets(signal, snapshot)
-
-        # ── 轴2: ATR动态止损调整 ──
+        # ── 轴2: ATR动态止损调整 (先于TP计算, 确保TP基于实际风险距离) ──
         adjusted_sl = self._compute_atr_stop(signal, snapshot)
+
+        # ── 计算分层止盈目标价 (基于ATR调整后的实际SL) ──
+        tp_targets = self._compute_take_profit_targets(signal, snapshot, adjusted_sl)
 
         return StrategyVerdict(
             strategy_name=self.name,
@@ -157,19 +157,24 @@ class PnlManagerStrategy(BaseStrategy):
         return min(size, MAX_POSITION_SIZE)
 
     def _compute_take_profit_targets(
-        self, signal: SignalResult, snapshot: PhysicsSnapshot
+        self, signal: SignalResult, snapshot: PhysicsSnapshot,
+        adjusted_sl: float | None = None,
     ) -> list[float]:
         """
         计算分层止盈目标价。
 
-        基于风险距离(entry-SL)的倍数:
+        基于实际风险距离(entry - adjusted_SL)的倍数:
         - Tier 1: risk_distance * 2 * 50% = 1R处
         - Tier 2: risk_distance * 2 * 100% = 2R处
+
+        使用ATR调整后的止损 (adjusted_sl) 而非原始信号止损,
+        确保TP目标与实际交易风险距离一致。
         """
-        if signal.stop_loss == 0 or signal.entry_price == 0:
+        sl = adjusted_sl if adjusted_sl is not None else signal.stop_loss
+        if sl == 0 or signal.entry_price == 0:
             return []
 
-        risk_distance = abs(signal.entry_price - signal.stop_loss)
+        risk_distance = abs(signal.entry_price - sl)
         targets: list[float] = []
 
         for tier in self._tiers:
