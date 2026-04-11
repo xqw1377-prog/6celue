@@ -262,6 +262,16 @@ class BinanceClient:
         resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
         return self._parse_order_result(resp)
 
+    async def get_open_orders(self, symbol: str) -> list[dict[str, Any]]:
+        """Get all open orders for a symbol."""
+        resp = await self._request(
+            "GET",
+            "/fapi/v1/openOrders",
+            params={"symbol": symbol},
+            signed=True,
+        )
+        return resp if isinstance(resp, list) else []
+
     async def cancel_all_orders(self, symbol: str) -> dict[str, Any]:
         """Cancel all open orders for a symbol."""
         resp = await self._request(

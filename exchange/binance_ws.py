@@ -39,15 +39,18 @@ class BinanceWebSocket:
         interval: str = "3m",
         testnet: bool = False,
         on_kline: Callable[[str, dict[str, Any]], Coroutine[Any, Any, None]] | None = None,
+        on_reconnect: Callable[[], Coroutine[Any, Any, None]] | None = None,
     ) -> None:
         self._symbols = [s.lower() for s in symbols]
         self._interval = interval
         self._ws_url = TESTNET_WS_URL if testnet else FUTURES_WS_URL
         self._on_kline = on_kline
+        self._on_reconnect = on_reconnect
         self._ws: Any = None
         self._running = False
         self._reconnect_delay = 1.0
         self._max_reconnect_delay = 60.0
+        self._has_connected_before = False
         # 高频品种优化: 更短的ping间隔保持连接活跃
         has_high_freq = any(
             s.upper() in HIGH_FREQ_SYMBOLS for s in symbols
@@ -101,6 +104,17 @@ class BinanceWebSocket:
         async with websockets.connect(url, ping_interval=self._ping_interval) as ws:
             self._ws = ws
             self._reconnect_delay = 1.0  # Reset on successful connect
+
+            # 断网重连检测: 非首次连接 → 触发仓位同步
+            if self._has_connected_before:
+                logger.warning("WebSocket RECONNECTED — 触发仓位同步")
+                if self._on_reconnect:
+                    try:
+                        await self._on_reconnect()
+                    except Exception as e:
+                        logger.error("Reconnect callback failed: %s", e)
+            self._has_connected_before = True
+
             logger.info("WebSocket connected, listening for klines...")
 
             async for message in ws:
@@ -171,10 +185,12 @@ class MultiStreamManager:
         symbols: list[str],
         interval: str = "3m",
         testnet: bool = False,
+        on_reconnect: Callable[[], Coroutine[Any, Any, None]] | None = None,
     ) -> None:
         self._symbols = symbols
         self._interval = interval
         self._testnet = testnet
+        self._on_reconnect = on_reconnect
         self._callbacks: dict[str, Callable[[str, dict[str, Any]], Coroutine[Any, Any, None]]] = {}
         self._ws: BinanceWebSocket | None = None
 
@@ -200,6 +216,7 @@ class MultiStreamManager:
             interval=self._interval,
             testnet=self._testnet,
             on_kline=self._dispatch_kline,
+            on_reconnect=self._on_reconnect,
         )
         await self._ws.start()
 

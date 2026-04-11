@@ -188,11 +188,26 @@ async def run_trading_system(
         await asyncio.gather(*init_tasks)
         logger.info("All %d agents initialized", len(agents))
 
+        # ── 断网重连仓位同步回调 ──
+        async def _on_ws_reconnect() -> None:
+            """WebSocket重连后, 逐个Agent同步交易所实际持仓状态。"""
+            logger.warning("=" * 40)
+            logger.warning("WebSocket重连 — 开始12币种仓位同步")
+            logger.warning("=" * 40)
+            for sym, agent in agents.items():
+                try:
+                    await agent.sync_position_from_exchange()
+                except Exception as e:
+                    logger.error("[%s] 仓位同步异常: %s", sym, e)
+            logger.warning("仓位同步完成")
+            logger.warning("=" * 40)
+
         # Set up WebSocket stream
         ws_manager = MultiStreamManager(
             symbols=symbols,
             interval="3m",
             testnet=testnet,
+            on_reconnect=_on_ws_reconnect,
         )
 
         # Register callbacks

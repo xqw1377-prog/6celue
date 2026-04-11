@@ -558,6 +558,169 @@ class TradingAgent:
         self._position = AgentPosition()
         self._omega_history.clear()
 
+    async def sync_position_from_exchange(self) -> None:
+        """
+        断网重连后仓位同步: 查询币安实际持仓, 与本地状态对账。
+
+        处理4种情况:
+        1. 本地有仓位 + 交易所无仓位 → 断网期间止盈/止损已触发, 关闭本地仓位
+        2. 本地有仓位 + 交易所仓位量 < 本地 → 部分平仓已执行(如Tier1), 同步数量
+        3. 本地有仓位 + 交易所仓位量一致 → 一切正常, 更新PnL
+        4. 本地无仓位 + 交易所有仓位 → 外部开仓或状态丢失, 记录警告
+
+        同步后检查挂单状态, 确保止损/止盈单仍在交易所。
+        """
+        sym = self._config.symbol
+
+        if self._config.dry_run:
+            self._logger.info("[%s] SYNC: dry-run模式, 跳过仓位同步", sym)
+            return
+
+        try:
+            exchange_pos = await self._client.get_position(sym)
+        except Exception as e:
+            self._logger.error("[%s] SYNC: 查询交易所持仓失败: %s", sym, e)
+            return
+
+        exchange_qty = 0.0
+        exchange_side = ""
+        exchange_entry = 0.0
+        exchange_upnl = 0.0
+
+        if exchange_pos:
+            exchange_qty = abs(float(exchange_pos.get("positionAmt", 0)))
+            if exchange_qty > 0:
+                exchange_side = "BUY" if float(exchange_pos.get("positionAmt", 0)) > 0 else "SELL"
+                exchange_entry = float(exchange_pos.get("entryPrice", 0))
+                exchange_upnl = float(exchange_pos.get("unRealizedProfit", 0))
+
+        local_has_pos = self._position.is_open
+        exchange_has_pos = exchange_qty > 0
+
+        # ── 情况1: 本地有仓位, 交易所无仓位 → 断网期间被平仓 ──
+        if local_has_pos and not exchange_has_pos:
+            # 查询当前价格来计算最终PnL
+            try:
+                current_price = await self._client.get_ticker_price(sym)
+            except Exception:
+                current_price = self._position.entry_price
+
+            # 计算最终PnL: 已实现(部分平仓) + 全部剩余仓位的未实现
+            if self._position.side == "BUY":
+                final_unrealized = (current_price - self._position.entry_price) * self._position.remaining_quantity
+            else:
+                final_unrealized = (self._position.entry_price - current_price) * self._position.remaining_quantity
+            self._position.pnl_usd = self._position.realized_pnl + final_unrealized
+
+            # 检查挂单来推断退出原因
+            outcome = "sync_closed"
+            try:
+                open_orders = await self._client.get_open_orders(sym)
+                has_sl = any(o.get("type") == "STOP_MARKET" for o in open_orders)
+                has_tp = any(o.get("type") == "TAKE_PROFIT_MARKET" for o in open_orders)
+                if has_sl and not has_tp:
+                    outcome = "tp"  # SL单还在说明是TP触发的
+                elif has_tp and not has_sl:
+                    outcome = "sl"  # TP单还在说明是SL触发的
+                elif not has_sl and not has_tp:
+                    outcome = "sl_or_tp"  # 两个都没了, 可能都触发了
+                # 清理剩余挂单
+                if open_orders:
+                    await self._client.cancel_all_orders(sym)
+            except Exception as e:
+                self._logger.error("[%s] SYNC: 查询挂单失败: %s", sym, e)
+
+            self._logger.warning(
+                "[%s] SYNC: 断网期间仓位已被平仓 (推断: %s) pnl=%.4f entry=%.4f",
+                sym, outcome, self._position.pnl_usd, self._position.entry_price,
+            )
+
+            # 记录连胜连亏 + 进化引擎
+            self._streak.record_outcome(sym, outcome)
+            for strategy in self._strategies:
+                if hasattr(strategy, "record_outcome"):
+                    strategy.record_outcome(sym, self._position.pnl_usd > 0)
+
+            # 重置本地状态
+            self._position = AgentPosition()
+            self._omega_history.clear()
+            return
+
+        # ── 情况2: 本地有仓位, 交易所也有, 但数量不一致 → 部分平仓已执行 ──
+        if local_has_pos and exchange_has_pos:
+            local_qty = self._position.remaining_quantity
+            qty_diff = local_qty - exchange_qty
+
+            if qty_diff > local_qty * 0.01:  # 差异超过1%认为有部分平仓
+                # 交易所执行了部分平仓(例如Tier1的TP单在交易所触发)
+                try:
+                    current_price = await self._client.get_ticker_price(sym)
+                except Exception:
+                    current_price = self._position.entry_price
+
+                # 计算已关闭部分的已实现PnL
+                if self._position.side == "BUY":
+                    partial_pnl = (current_price - self._position.entry_price) * qty_diff
+                else:
+                    partial_pnl = (self._position.entry_price - current_price) * qty_diff
+                self._position.realized_pnl += partial_pnl
+                self._position.remaining_quantity = exchange_qty
+
+                # 标记Tier1已触发(如果减少了约30%)
+                tier1_ratio = qty_diff / self._position.quantity
+                if 0.2 < tier1_ratio < 0.4 and not self._position.tp_tiers_hit[0]:
+                    self._position.tp_tiers_hit[0] = True
+                    # 移动止损到入场价(保本)
+                    self._position.stop_loss = self._position.entry_price
+                    self._logger.info(
+                        "[%s] SYNC: 检测到Tier1已在断网期间触发, SL移至入场价 %.4f",
+                        sym, self._position.entry_price,
+                    )
+
+                self._logger.warning(
+                    "[%s] SYNC: 仓位数量不一致 本地=%.6f 交易所=%.6f 差额=%.6f realized_pnl=%.4f",
+                    sym, local_qty, exchange_qty, qty_diff, partial_pnl,
+                )
+            else:
+                self._logger.info(
+                    "[%s] SYNC: 仓位一致 qty=%.6f side=%s",
+                    sym, exchange_qty, exchange_side,
+                )
+
+            # 确保交易所有止损单保护
+            try:
+                open_orders = await self._client.get_open_orders(sym)
+                has_sl = any(o.get("type") == "STOP_MARKET" for o in open_orders)
+                if not has_sl:
+                    # 止损单丢失, 重新下单
+                    sl_side = "SELL" if self._position.side == "BUY" else "BUY"
+                    sl_order = await self._client.place_stop_market_order(
+                        sym, sl_side, exchange_qty, self._position.stop_loss,
+                    )
+                    if sl_order.error:
+                        self._logger.error("[%s] SYNC: 补下止损单失败: %s", sym, sl_order.error)
+                    else:
+                        self._logger.warning(
+                            "[%s] SYNC: 止损单丢失, 已重新下单 sl=%.4f qty=%.6f",
+                            sym, self._position.stop_loss, exchange_qty,
+                        )
+            except Exception as e:
+                self._logger.error("[%s] SYNC: 检查/补下止损单失败: %s", sym, e)
+            return
+
+        # ── 情况3: 本地无仓位, 交易所有仓位 → 外部开仓或状态丢失 ──
+        if not local_has_pos and exchange_has_pos:
+            self._logger.warning(
+                "[%s] SYNC: 交易所存在未知持仓 side=%s qty=%.6f entry=%.4f upnl=%.4f"
+                " (可能是外部开仓或Agent重启后状态丢失)",
+                sym, exchange_side, exchange_qty, exchange_entry, exchange_upnl,
+            )
+            # 不自动接管外部仓位, 只记录警告
+            return
+
+        # ── 情况4: 本地无仓位, 交易所无仓位 → 正常 ──
+        self._logger.info("[%s] SYNC: 无持仓, 状态一致", sym)
+
     async def _gather_context(self) -> dict[str, Any]:
         """Gather additional market context for strategy evaluation."""
         sym = self._config.symbol
