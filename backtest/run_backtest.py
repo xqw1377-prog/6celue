@@ -496,7 +496,8 @@ class SymbolBacktester:
 # ── Metrics computation ─────────────────────────────────────────────────────
 def compute_metrics(symbol: str, trades: list[BacktestTrade], bars_processed: int,
                     signal_count: int, reject_count: int,
-                    data_start: str, data_end: str) -> BacktestMetrics:
+                    data_start: str, data_end: str,
+                    years: float = 4.0) -> BacktestMetrics:
     """Compute aggregated metrics from a list of trades."""
     m = BacktestMetrics(symbol=symbol)
     m.bars_processed = bars_processed
@@ -544,8 +545,8 @@ def compute_metrics(symbol: str, trades: list[BacktestTrade], bars_processed: in
         mean_r = float(np.mean(pnl_arr))
         std_r = float(np.std(pnl_arr, ddof=1))
         if std_r > 0:
-            # Annualize: sqrt(trades_per_year / total_trades * years)
-            trades_per_year = m.total_trades / 4 if m.total_trades > 0 else 1
+            # Annualize: sqrt(trades_per_year)
+            trades_per_year = m.total_trades / years if m.total_trades > 0 else 1
             m.sharpe_ratio = (mean_r / std_r) * math.sqrt(trades_per_year)
         else:
             m.sharpe_ratio = 0.0
@@ -800,10 +801,16 @@ async def run(symbols: list[str], years: int = 4) -> None:
         data_start = datetime.fromtimestamp(klines[0]["timestamp"] / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
         data_end = datetime.fromtimestamp(klines[-1]["timestamp"] / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
 
+        # Compute actual data span in years for accurate Sharpe annualization
+        data_span_years = (klines[-1]["timestamp"] - klines[0]["timestamp"]) / (1000 * 86400 * 365.25)
+        if data_span_years <= 0:
+            data_span_years = float(years)
+
         metrics = compute_metrics(
             sym, trades, bt._bars_processed,
             bt._signal_count, bt._reject_count,
             data_start, data_end,
+            years=data_span_years,
         )
         all_metrics.append(metrics)
 

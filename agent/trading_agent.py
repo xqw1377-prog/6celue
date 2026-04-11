@@ -400,15 +400,15 @@ class TradingAgent:
         current = recent[-1]
         return peak >= OMEGA_VACUUM_THRESHOLD and current <= OMEGA_COLLAPSE_THRESHOLD
 
-    async def _partial_close(self, quantity: float, current_price: float, reason: str) -> None:
-        """Close a partial amount of the current position."""
+    async def _partial_close(self, quantity: float, current_price: float, reason: str) -> bool:
+        """Close a partial amount of the current position. Returns True on success."""
         sym = self._config.symbol
         if not self._config.dry_run:
             close_side = "SELL" if self._position.side == "BUY" else "BUY"
             order = await self._client.place_market_order(sym, close_side, quantity)
             if order.error:
                 self._logger.error("[%s] Partial close failed: %s", sym, order.error)
-                return
+                return False
         # Accumulate realized PnL from this partial close (mirrors backtest logic)
         if self._position.side == "BUY":
             partial_pnl = (current_price - self._position.entry_price) * quantity
@@ -421,6 +421,7 @@ class TradingAgent:
             sym, (quantity / self._position.quantity) * 100,
             quantity, self._position.remaining_quantity, partial_pnl, reason,
         )
+        return True
 
     async def _monitor_position(self, snapshot: PhysicsSnapshot, *, is_closed: bool = True) -> None:
         """
@@ -488,7 +489,6 @@ class TradingAgent:
                 tp_hit = True
 
             if tp_hit:
-                self._position.tp_tiers_hit[i] = True
                 if i == 0:
                     # Tier 1: 减仓30% + 止损移到入场价(保本)
                     reduce_qty = self._position.quantity * 0.30
@@ -504,7 +504,14 @@ class TradingAgent:
                                 await self._client.cancel_all_orders(sym)
                             except Exception as e:
                                 self._logger.error("[%s] Failed to cancel orders before partial close: %s", sym, e)
-                        await self._partial_close(reduce_qty, current_price, "tier1_reduce_30pct")
+                        success = await self._partial_close(reduce_qty, current_price, "tier1_reduce_30pct")
+                        if not success:
+                            # Partial close failed — do NOT mark tier as hit,
+                            # do NOT move SL. Re-place original orders if needed.
+                            self._logger.warning("[%s] Tier 1 partial close failed, keeping original SL", sym)
+                            continue
+                        # Only mark tier as done AFTER confirmed partial close
+                        self._position.tp_tiers_hit[i] = True
                         # Move stop-loss to entry price (breakeven)
                         self._position.stop_loss = self._position.entry_price
                         # Place new SL order at breakeven
