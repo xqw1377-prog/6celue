@@ -137,6 +137,53 @@ def _agent_status_class(snap: AgentSnapshot) -> tuple[str, str]:
 
 
 # ---------------------------------------------------------------------------
+# Render: Scrolling Ticker Bar (顶部滚动涨跌幅)
+# ---------------------------------------------------------------------------
+def render_ticker_bar(state: DashboardState) -> None:
+    """顶部滚动信息栏 — 12币种实时价格 + 24h涨跌幅 (从币安同步)."""
+    items_html = []
+    for sym in DEFAULT_SYMBOLS:
+        snap = state.agents.get(sym, AgentSnapshot(symbol=sym))
+        sym_color = SYMBOL_COLORS.get(sym, StarGold.GOLD)
+        coin_name = sym.replace("USDT", "")
+        price = snap.price
+        change = snap.price_change_pct
+
+        # 涨跌幅样式
+        if change > 0:
+            change_cls = "up"
+            change_str = f"+{change:.2f}%"
+            arrow = "▲"
+        elif change < 0:
+            change_cls = "down"
+            change_str = f"{change:.2f}%"
+            arrow = "▼"
+        else:
+            change_cls = "flat"
+            change_str = "0.00%"
+            arrow = "—"
+
+        items_html.append(
+            f'<span class="ticker-item">'
+            f'<span class="ticker-item__symbol" style="color:{sym_color}">{coin_name}</span>'
+            f'<span class="ticker-item__price">{price:,.2f}</span>'
+            f'<span class="ticker-item__change {change_cls}">{arrow} {change_str}</span>'
+            f'</span>'
+        )
+
+    # 复制一份实现无缝滚动
+    all_items = "".join(items_html)
+    st.markdown(f"""
+    <div class="ticker-wrap">
+        <div class="ticker-track">
+            {all_items}
+            {all_items}
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------------------
 # Render: Summary Banner
 # ---------------------------------------------------------------------------
 def render_summary(state: DashboardState) -> None:
@@ -1215,6 +1262,7 @@ def render_demo_state() -> DashboardState:
             entity=random.uniform(10, 200),
             atr_14=base_price * random.uniform(0.005, 0.02),
             volume=random.uniform(100, 10000),
+            price_change_pct=random.uniform(-8.0, 8.0),
             position_open=random.random() > 0.6,
             position_side=random.choice(["BUY", "SELL"]),
             position_entry=base_price * (1 + random.uniform(-0.01, 0.01)),
@@ -1400,6 +1448,7 @@ def main() -> None:
         st.info("📡 演示模式 — 显示模拟数据。启动交易引擎后将显示实时数据。", icon="ℹ️")
 
     # Render all panels
+    render_ticker_bar(state)
     render_summary(state)
 
     # Account balance & fund allocation

@@ -316,11 +316,25 @@ async def _heartbeat_loop(
                 if sym in agents:
                     agents[sym]._config.allocated_balance = alloc.available_usd
 
+        # --- Fetch 24h ticker data (涨跌幅) ---
+        ticker_24h: dict[str, dict[str, float]] = {}
+        if client:
+            try:
+                symbols_list = list(agents.keys())
+                ticker_24h = await client.get_24hr_tickers(symbols_list)
+                logger.info("  [Ticker] 24h涨跌幅已同步 (%d 币种)", len(ticker_24h))
+            except Exception as e:
+                logger.error("  [Ticker] 24h数据同步失败: %s", e)
+
         # --- Agent snapshots ---
         for sym, agent in agents.items():
             status = agent.get_status()
+            # 从24h ticker获取涨跌幅
+            t24 = ticker_24h.get(sym, {})
+            change_pct = t24.get("change_pct", 0.0)
+
             logger.info(
-                "  [%s] ready=%s price=%.2f omega=%.4f signal=%s pos=%s pnl=%.2f",
+                "  [%s] ready=%s price=%.2f omega=%.4f signal=%s pos=%s pnl=%.2f 24h=%.2f%%",
                 sym,
                 status["ready"],
                 status["price"],
@@ -328,6 +342,7 @@ async def _heartbeat_loop(
                 status["last_signal"],
                 "OPEN" if status["position_open"] else "NONE",
                 status["position_pnl"],
+                change_pct,
             )
             snap = AgentSnapshot(
                 symbol=sym,
@@ -335,6 +350,7 @@ async def _heartbeat_loop(
                 bar_count=status["bar_count"],
                 price=status["price"],
                 omega=status["omega"],
+                price_change_pct=change_pct,
                 position_open=status["position_open"],
                 position_side=status["position_side"],
                 position_pnl=status["position_pnl"],

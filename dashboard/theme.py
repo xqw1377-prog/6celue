@@ -52,6 +52,73 @@ GLOBAL_CSS = """
         padding-bottom: 1rem;
     }
 
+    /* --- Scrolling Ticker Bar --- */
+    .ticker-wrap {
+        width: 100%;
+        overflow: hidden;
+        background: linear-gradient(90deg, #0a0a0a, #121212, #0a0a0a);
+        border-bottom: 1px solid #1e1e1e;
+        padding: 8px 0;
+        margin-bottom: 16px;
+        position: relative;
+    }
+    .ticker-wrap::before,
+    .ticker-wrap::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 40px;
+        z-index: 2;
+        pointer-events: none;
+    }
+    .ticker-wrap::before {
+        left: 0;
+        background: linear-gradient(90deg, #0a0a0a, transparent);
+    }
+    .ticker-wrap::after {
+        right: 0;
+        background: linear-gradient(90deg, transparent, #0a0a0a);
+    }
+    .ticker-track {
+        display: flex;
+        animation: ticker-scroll 30s linear infinite;
+        width: max-content;
+    }
+    .ticker-track:hover {
+        animation-play-state: paused;
+    }
+    @keyframes ticker-scroll {
+        0% { transform: translateX(0); }
+        100% { transform: translateX(-50%); }
+    }
+    .ticker-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 24px;
+        font-family: 'Courier New', monospace;
+        font-size: 0.88em;
+        white-space: nowrap;
+    }
+    .ticker-item__symbol {
+        font-weight: bold;
+    }
+    .ticker-item__price {
+        color: #e8e4dc;
+    }
+    .ticker-item__change {
+        font-weight: bold;
+        font-size: 0.9em;
+    }
+    .ticker-item__change.up { color: #2ecc71; }
+    .ticker-item__change.down { color: #e74c3c; }
+    .ticker-item__change.flat { color: #8a8580; }
+    .ticker-sep {
+        color: #3d3528;
+        padding: 0 4px;
+    }
+
     /* --- Agent Card --- */
     .agent-card {
         background: #121212;

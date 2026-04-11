@@ -340,6 +340,32 @@ class BinanceClient:
             return float(resp.get("price", 0))
         return 0.0
 
+    async def get_24hr_tickers(self, symbols: list[str]) -> dict[str, dict[str, float]]:
+        """批量获取24h行情数据 (价格/涨跌幅/成交量).
+
+        Returns:
+            {symbol: {"price": float, "change_pct": float, "volume": float}}
+        """
+        result: dict[str, dict[str, float]] = {}
+        resp = await self._request(
+            "GET",
+            "/fapi/v1/ticker/24hr",
+        )
+        if not isinstance(resp, list):
+            return result
+        wanted = set(symbols)
+        for item in resp:
+            sym = item.get("symbol", "")
+            if sym in wanted:
+                result[sym] = {
+                    "price": float(item.get("lastPrice", 0)),
+                    "change_pct": float(item.get("priceChangePercent", 0)),
+                    "volume": float(item.get("quoteVolume", 0)),
+                    "high": float(item.get("highPrice", 0)),
+                    "low": float(item.get("lowPrice", 0)),
+                }
+        return result
+
     async def get_order_book(self, symbol: str, limit: int = 20) -> dict[str, Any]:
         """Get order book depth."""
         resp = await self._request(

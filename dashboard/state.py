@@ -60,6 +60,7 @@ class AgentSnapshot:
     entity: float = 0.0
     atr_14: float = 0.0
     volume: float = 0.0
+    price_change_pct: float = 0.0  # 24h涨跌幅 (%)
     position_open: bool = False
     position_side: str = ""
     position_entry: float = 0.0
