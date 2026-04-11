@@ -507,8 +507,19 @@ class TradingAgent:
                         success = await self._partial_close(reduce_qty, current_price, "tier1_reduce_30pct")
                         if not success:
                             # Partial close failed — do NOT mark tier as hit,
-                            # do NOT move SL. Re-place original orders if needed.
-                            self._logger.warning("[%s] Tier 1 partial close failed, keeping original SL", sym)
+                            # do NOT move SL. Re-place original SL/TP orders that were cancelled.
+                            self._logger.warning("[%s] Tier 1 partial close failed, re-placing original SL", sym)
+                            if not self._config.dry_run:
+                                try:
+                                    sl_side = "SELL" if self._position.side == "BUY" else "BUY"
+                                    await self._client.place_stop_market_order(
+                                        sym, sl_side, self._position.remaining_quantity,
+                                        self._position.stop_loss,
+                                    )
+                                except Exception as e:
+                                    self._logger.error(
+                                        "[%s] CRITICAL: Failed to re-place SL after partial close failure: %s", sym, e
+                                    )
                             continue
                         # Only mark tier as done AFTER confirmed partial close
                         self._position.tp_tiers_hit[i] = True
@@ -541,17 +552,49 @@ class TradingAgent:
 
         outcome 取值: 'sl'(止损), 'tp'(止盈), 'omega_collapse'(溩散退出)
         流程: 取消所有挂单 -> 平仓 -> 记录连胜连亏 -> 重置Agent状态
+
+        如果交易所平仓失败, 尝试补下止损单保护仓位, 并保留本地状态
+        以便后续tick继续监控。
         """
         sym = self._config.symbol
+        exchange_close_ok = True
 
         if not self._config.dry_run:
+            cancel_ok = False
             try:
                 await self._client.cancel_all_orders(sym)
+                cancel_ok = True
+            except Exception as e:
+                self._logger.error("[%s] Failed to cancel orders: %s", sym, e)
+
+            try:
                 result = await self._client.close_position(sym)
                 if result and result.error:
                     self._logger.error("[%s] Close position failed: %s", sym, result.error)
+                    exchange_close_ok = False
             except Exception as e:
                 self._logger.error("[%s] Error closing position: %s", sym, e)
+                exchange_close_ok = False
+
+            if not exchange_close_ok and cancel_ok:
+                # Exchange close failed but we already cancelled protective orders.
+                # Re-place a stop-loss to protect the still-open exchange position.
+                self._logger.warning(
+                    "[%s] Close failed after orders cancelled — re-placing SL at %.4f",
+                    sym, self._position.stop_loss,
+                )
+                try:
+                    sl_side = "SELL" if self._position.side == "BUY" else "BUY"
+                    await self._client.place_stop_market_order(
+                        sym, sl_side, self._position.remaining_quantity,
+                        self._position.stop_loss,
+                    )
+                except Exception as e:
+                    self._logger.error(
+                        "[%s] CRITICAL: Failed to re-place SL after close failure: %s", sym, e
+                    )
+                # Keep position state intact so agent continues monitoring
+                return
 
         self._logger.info(
             "[%s] POSITION CLOSED: outcome=%s pnl=%.4f entry=%.4f id=%s",
