@@ -668,7 +668,7 @@ class TradingAgent:
 
                 # 标记Tier1已触发(如果减少了约30%)
                 tier1_ratio = qty_diff / self._position.quantity
-                if 0.2 < tier1_ratio < 0.4 and not self._position.tp_tiers_hit[0]:
+                if 0.2 < tier1_ratio < 0.4 and self._position.tp_tiers_hit and not self._position.tp_tiers_hit[0]:
                     self._position.tp_tiers_hit[0] = True
                     # 移动止损到入场价(保本)
                     self._position.stop_loss = self._position.entry_price

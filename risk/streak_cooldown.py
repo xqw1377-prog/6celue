@@ -140,7 +140,10 @@ class StreakStateManager:
             if state.consecutive_sl >= threshold:
                 cooldown_seconds = cooldown_bars * BAR_SECONDS_3M
                 state.cooldown_until_ts = time.time() + cooldown_seconds
-        elif outcome == "tp":
+        elif outcome in ("tp", "sync_closed", "sl_or_tp"):
+            # tp: 正常止盈, 重置连亏计数
+            # sync_closed/sl_or_tp: 断网重连后无法确定退出原因,
+            #   保守处理 — 重置连亏, 避免误触冷却期阻止交易
             state.consecutive_sl = 0
             state.cooldown_until_ts = 0.0
 
