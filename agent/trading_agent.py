@@ -38,6 +38,7 @@ from core.truth import (
     OMEGA_COLLAPSE_WINDOW_MIN,
     OMEGA_VACUUM_THRESHOLD,
     POLL_INTERVAL_S,
+    TIER1_REDUCE_PCT,
 )
 from exchange.binance_client import BinanceClient, OrderResult
 from risk.position_sizer import PositionParams, PositionResult, compute_position
@@ -359,7 +360,7 @@ class TradingAgent:
             # Place take-profit orders
             for i, tp_price in enumerate(take_profit_targets):
                 tp_side = sl_side
-                tp_qty = pos_result.quantity * (0.3 if i == 0 else 0.7)
+                tp_qty = pos_result.quantity * (TIER1_REDUCE_PCT if i == 0 else (1.0 - TIER1_REDUCE_PCT))
                 tp_order = await self._client.place_take_profit_market_order(
                     sym, tp_side, tp_qty, tp_price
                 )
@@ -491,7 +492,7 @@ class TradingAgent:
             if tp_hit:
                 if i == 0:
                     # Tier 1: 减仓30% + 止损移到入场价(保本)
-                    reduce_qty = self._position.quantity * 0.30
+                    reduce_qty = self._position.quantity * TIER1_REDUCE_PCT
                     if reduce_qty > 0 and self._position.remaining_quantity > reduce_qty:
                         self._logger.info(
                             "[%s] TIER 1 HIT at %.4f: reducing 30%%, SL -> entry",
@@ -535,6 +536,20 @@ class TradingAgent:
                                 )
                             except Exception as e:
                                 self._logger.error("[%s] Failed to place new SL at breakeven: %s", sym, e)
+                        # Re-place Tier 2 TP order for remaining quantity
+                        if not self._config.dry_run and len(self._position.take_profit_targets) > 1:
+                            try:
+                                tp2_price = self._position.take_profit_targets[1]
+                                tp_side = "SELL" if self._position.side == "BUY" else "BUY"
+                                await self._client.place_take_profit_market_order(
+                                    sym, tp_side, self._position.remaining_quantity, tp2_price,
+                                )
+                                self._logger.info(
+                                    "[%s] Re-placed Tier 2 TP at %.4f for qty=%.6f",
+                                    sym, tp2_price, self._position.remaining_quantity,
+                                )
+                            except Exception as e:
+                                self._logger.error("[%s] Failed to re-place Tier 2 TP: %s", sym, e)
                 else:
                     # Tier 2+: 全部平仓
                     self._logger.info(
