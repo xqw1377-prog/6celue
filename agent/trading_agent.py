@@ -327,6 +327,9 @@ class TradingAgent:
             stop_loss, self._config.leverage, signal_id,
         )
 
+        # 实际入场价: 实盘用成交均价, dry-run用信号价
+        actual_entry_price = signal.entry_price
+
         if self._config.dry_run:
             self._logger.info("[%s] DRY RUN - no order placed", sym)
         else:
@@ -337,9 +340,12 @@ class TradingAgent:
             if order.error:
                 self._logger.error("[%s] Order failed: %s", sym, order.error)
                 return
+            # 使用交易所实际成交均价 (含滑点)
+            if order.avg_price and order.avg_price > 0:
+                actual_entry_price = order.avg_price
             self._logger.info(
-                "[%s] Order filled: id=%d status=%s avg_price=%s",
-                sym, order.order_id, order.status, order.avg_price,
+                "[%s] Order filled: id=%d status=%s avg_price=%.4f (signal=%.4f)",
+                sym, order.order_id, order.status, actual_entry_price, signal.entry_price,
             )
 
             # Place stop-loss order
@@ -366,7 +372,7 @@ class TradingAgent:
         self._position = AgentPosition(
             is_open=True,
             side=order_side,
-            entry_price=signal.entry_price,
+            entry_price=actual_entry_price,
             quantity=pos_result.quantity,
             remaining_quantity=pos_result.quantity,
             stop_loss=stop_loss,

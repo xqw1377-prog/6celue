@@ -296,7 +296,7 @@ async def _heartbeat_loop(
             for sym, agent in agents.items():
                 if agent.position.is_open:
                     used_margins[sym] = (
-                        agent.position.quantity * agent.position.entry_price
+                        agent.position.remaining_quantity * agent.position.entry_price
                         / agent._config.leverage
                     )
             allocations = fund_allocator.compute(total_bal, used_margins)
@@ -325,6 +325,30 @@ async def _heartbeat_loop(
                 logger.info("  [Ticker] 24h涨跌幅已同步 (%d 币种)", len(ticker_24h))
             except Exception as e:
                 logger.error("  [Ticker] 24h数据同步失败: %s", e)
+
+        # Fallback: 如果REST API受限(地域限制等), 从K线历史估算24h涨跌幅
+        if not ticker_24h:
+            now_ts = time.time()
+            for sym, agent in agents.items():
+                hist = state_writer._state.price_history.get(sym, [])
+                if len(hist) < 2:
+                    continue
+                current_price = agent.get_status().get("price", 0.0)
+                if current_price <= 0:
+                    continue
+                # 在历史中找 ~24h 前的价格 (24h = 86400s)
+                target_ts = now_ts - 86400
+                best_price = hist[0][1]  # 最早的价格作为回退
+                for ts, p in hist:
+                    if ts <= target_ts:
+                        best_price = p
+                    else:
+                        break
+                if best_price > 0:
+                    pct = (current_price - best_price) / best_price * 100
+                    ticker_24h[sym] = {"change_pct": pct}
+            if ticker_24h:
+                logger.info("  [Ticker] 24h涨跌幅从K线历史估算 (%d 币种)", len(ticker_24h))
 
         # --- Agent snapshots ---
         for sym, agent in agents.items():

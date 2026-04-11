@@ -58,9 +58,10 @@ GLOBAL_CSS = """
         overflow: hidden;
         background: linear-gradient(90deg, #0a0a0a, #121212, #0a0a0a);
         border-bottom: 1px solid #1e1e1e;
-        padding: 8px 0;
+        padding: 10px 0;
         margin-bottom: 16px;
         position: relative;
+        z-index: 100;
     }
     .ticker-wrap::before,
     .ticker-wrap::after {
