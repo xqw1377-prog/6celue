@@ -579,7 +579,7 @@ class TradingAgent:
             try:
                 cancel_result = await self._client.cancel_all_orders(sym)
                 # Check if the API actually succeeded (not just no exception)
-                if isinstance(cancel_result, dict) and cancel_result.get("code"):
+                if isinstance(cancel_result, dict) and cancel_result.get("code", 0) < 0:
                     self._logger.error("[%s] Cancel orders API error: %s", sym, cancel_result)
                 else:
                     cancel_ok = True
