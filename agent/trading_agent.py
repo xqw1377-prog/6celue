@@ -562,8 +562,12 @@ class TradingAgent:
         if not self._config.dry_run:
             cancel_ok = False
             try:
-                await self._client.cancel_all_orders(sym)
-                cancel_ok = True
+                cancel_result = await self._client.cancel_all_orders(sym)
+                # Check if the API actually succeeded (not just no exception)
+                if isinstance(cancel_result, dict) and cancel_result.get("code"):
+                    self._logger.error("[%s] Cancel orders API error: %s", sym, cancel_result)
+                else:
+                    cancel_ok = True
             except Exception as e:
                 self._logger.error("[%s] Failed to cancel orders: %s", sym, e)
 

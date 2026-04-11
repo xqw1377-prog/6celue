@@ -98,6 +98,10 @@ class EvolutionEngineStrategy(BaseStrategy):
         """Set the historical win-rate baseline for drift detection."""
         state = self.get_state(symbol)
         state.historical_win_rate = win_rate
+        # Also initialize realtime_win_rate to baseline when no trades yet,
+        # so drift starts at zero instead of a phantom +0.30
+        if state.total_trades == 0:
+            state.realtime_win_rate = win_rate
 
     def evaluate(
         self,

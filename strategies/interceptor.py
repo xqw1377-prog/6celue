@@ -60,16 +60,28 @@ class InterceptorStrategy(BaseStrategy):
     def name(self) -> str:
         return "interceptor"
 
-    def record_omega(self, symbol: str, omega: float) -> None:
-        """Record an omega observation for impulse tracking."""
+    def record_omega(self, symbol: str, omega: float, timestamp: float | None = None) -> None:
+        """Record an omega observation for impulse tracking.
+
+        Args:
+            symbol: Trading pair symbol.
+            omega: Current omega value.
+            timestamp: Bar timestamp (ms or s). Defaults to wall-clock time.
+                       Pass bar_timestamp from context during backtesting so
+                       the pressure gate window works correctly.
+        """
         sym = symbol.upper()
         if sym not in self._omega_traces:
             self._omega_traces[sym] = []
+        # Use provided timestamp (converted to seconds if in ms) or wall-clock
+        ts = timestamp if timestamp is not None else time.time()
+        if ts > 1e12:  # millisecond timestamp -> convert to seconds
+            ts = ts / 1000.0
         self._omega_traces[sym].append(
-            OmegaTracePoint(timestamp=time.time(), omega=omega)
+            OmegaTracePoint(timestamp=ts, omega=omega)
         )
         # Keep only last 5 minutes of traces
-        cutoff = time.time() - 300
+        cutoff = ts - 300
         self._omega_traces[sym] = [
             p for p in self._omega_traces[sym] if p.timestamp >= cutoff
         ]
@@ -93,8 +105,9 @@ class InterceptorStrategy(BaseStrategy):
         sym = symbol.upper()
         ctx = context or {}
 
-        # Record current omega
-        self.record_omega(sym, snapshot.omega)
+        # Record current omega (use bar timestamp from context for backtest correctness)
+        bar_ts = ctx.get("bar_timestamp") if ctx else None
+        self.record_omega(sym, snapshot.omega, timestamp=bar_ts)
 
         # --- Gate 1: Pressure Gate (Omega impulse) ---
         # GRINDER signals are low-omega edge plays; skip the pressure gate
@@ -151,7 +164,9 @@ class InterceptorStrategy(BaseStrategy):
             # Fallback: instant spike check
             return self._check_instant_spike(traces, current_omega)
 
-        cutoff = time.time() - (IMPULSE_WINDOW_MINUTES * 60)
+        # Use the latest trace's timestamp as reference (works for both live and backtest)
+        ref_time = traces[-1].timestamp if traces else time.time()
+        cutoff = ref_time - (IMPULSE_WINDOW_MINUTES * 60)
         window_traces = [p for p in traces if p.timestamp >= cutoff]
 
         if len(window_traces) < 2:
