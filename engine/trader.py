@@ -35,11 +35,25 @@ from __future__ import annotations
 
 import json
 import math
+import logging
 from collections import deque
 from dataclasses import dataclass, field, asdict
 from enum import Enum
 from pathlib import Path
 from typing import Optional
+
+# 配置诊断日志
+DIAGNOSTICS_LOG_PATH = Path("./shared/vault/stargold/diagnostics.log")
+DIAGNOSTICS_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+# 配置日志记录器
+logger = logging.getLogger("diagnostics")
+logger.setLevel(logging.INFO)
+handler = logging.FileHandler(DIAGNOSTICS_LOG_PATH)
+handler.setLevel(logging.INFO)
+formatter = logging.Formatter('%(asctime)s - %(message)s')
+handler.setFormatter(formatter)
+logger.addHandler(handler)
 
 
 # ═══════════════════════════════════════════════════
@@ -254,6 +268,7 @@ class V4LiveTrader:
         self._cur_omega: float = 0.0
         self._cur_vol_ratio: float = 0.0
         self._cur_kappa_mom5: float = 0.0
+        self._cur_atr: float = float("nan")
 
     @classmethod
     def from_config(cls, config_path: str, coin: str = "") -> "V4LiveTrader":
@@ -297,19 +312,27 @@ class V4LiveTrader:
         处理一根新的 3M K 线, 返回交易事件列表。
 
         前端每 3 分钟调用一次, 按返回的事件执行交易。
+        
+        交易流程 (6步):
+        1. 信号生成: 基于Ω/κ物理指标生成交易信号
+        2. 信号过滤: 应用RVR事件、缩量、4H边缘等过滤条件
+        3. 开仓: 计算仓位大小、设置止损、执行交易
+        4. 持仓监控: 实时监控价格变动和止损状态
+        5. 止盈: 达到最大R:R或追踪止损触发时止盈
+        6. 止损: 触及ATR止损或超时平仓
         """
         self._bar_idx += 1
         events: list[TradeEvent] = []
 
-        # 1. 更新指标
+        # 1. 更新指标 (信号生成的基础)
         self._update_indicators(bar)
 
-        # 2. 检查持仓管理 (止损/追踪/止盈/超时)
+        # 2. 检查持仓管理 (监控→止盈止亏)
         if self._position is not None:
             pos_events = self._manage_position(bar)
             events.extend(pos_events)
 
-        # 3. 检查 confirm_bars 延迟入场
+        # 3. 检查 confirm_bars 延迟入场 (信号过滤的一部分)
         if (self._pending_signal_bar >= 0
                 and self._bar_idx == self._pending_signal_bar + self.confirm_bars):
             open_evt = self._try_open(bar)
@@ -322,12 +345,12 @@ class V4LiveTrader:
             self._pending_signal_bar = -1
             self._pending_signal_side = None
 
-        # 4. 生成新信号 (仅当无持仓且不在冷却期)
+        # 4. 生成新信号 (信号生成)
         if self._position is None and self._pending_signal_bar < 0:
             signal = self._check_signal(bar)
             if signal is not None:
                 if self.confirm_bars == 0:
-                    # 立即入场
+                    # 立即入场 (开仓)
                     open_evt = self._try_open(bar, signal)
                     if open_evt:
                         events.append(open_evt)
@@ -336,7 +359,7 @@ class V4LiveTrader:
                             pos_events = self._manage_position(bar)
                             events.extend(pos_events)
                 else:
-                    # 延迟确认
+                    # 延迟确认 (信号过滤)
                     self._pending_signal_bar = self._bar_idx
                     self._pending_signal_side = signal
 
@@ -422,28 +445,40 @@ class V4LiveTrader:
 
         # 冷却期检查
         if self._bar_idx <= self._last_exit_bar + self.cooldown:
+            reason = f"Cooldown_Period_Active ({self._bar_idx} <= {self._last_exit_bar + self.cooldown})"
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
             return None
 
         # RVR 事件排除
         if self._cur_is_event:
+            reason = "RVR_Event_Detected"
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
             return None
 
         # Ω 区间过滤
         om = self._cur_omega
         if math.isnan(om) or om <= self.omega_low:
+            reason = f"Omega_Below_Threshold ({om:.2f} <= {self.omega_low})"
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
             return None
         if self.omega_high < 900.0 and om >= self.omega_high:
+            reason = f"Omega_Above_Threshold ({om:.2f} >= {self.omega_high})"
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
             return None
 
         # 缩量过滤
         vr = self._cur_vol_ratio
         if math.isnan(vr) or vr >= self.vol_max:
+            reason = f"Volume_Ratio_Too_High ({vr:.2f} >= {self.vol_max})"
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
             return None
 
         # 4H 极值有效性
         hm = self._cur_h_max_4h
         lm = self._cur_l_min_4h
         if math.isnan(hm) or math.isnan(lm) or hm <= 0 or lm <= 0:
+            reason = "4H_Extrema_Not_Ready"
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
             return None
 
         # 4H 边缘触发
@@ -455,15 +490,22 @@ class V4LiveTrader:
             if self.use_kappa_filter:
                 km = self._cur_kappa_mom5
                 if not math.isnan(km) and km > 0:
+                    reason = f"Kappa_Filter_Rejected (kappa_mom5={km:.6f} > 0)"
+                    logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
                     return None
             return Side.SHORT
         elif alert_low:
             if self.use_kappa_filter:
                 km = self._cur_kappa_mom5
                 if not math.isnan(km) and km < 0:
+                    reason = f"Kappa_Filter_Rejected (kappa_mom5={km:.6f} < 0)"
+                    logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
                     return None
             return Side.LONG
 
+        # 没有触碰边缘
+        reason = "No_Edge_Trigger"
+        logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
         return None
 
     # ─────────────────────────────────────────
@@ -544,6 +586,29 @@ class V4LiveTrader:
         sd = pos.risk_distance
         ep = pos.entry_price
         hold_bars = self._bar_idx - pos.entry_bar
+        
+        # 退出状态监视器
+        if pos.side == Side.LONG:
+            # 计算距离下个止盈点的价格差
+            target_1r = ep + sd
+            price_diff_to_target = target_1r - bar.close
+            # 计算当前利润回撤百分比
+            current_hwm_drawdown = 0.0
+            if pos.best_r > 0:
+                current_r = (bar.close - ep) / sd
+                current_hwm_drawdown = ((pos.best_r - current_r) / pos.best_r * 100) if pos.best_r > 0 else 0.0
+        else:
+            # 计算距离下个止盈点的价格差
+            target_1r = ep - sd
+            price_diff_to_target = bar.close - target_1r
+            # 计算当前利润回撤百分比
+            current_hwm_drawdown = 0.0
+            if pos.best_r > 0:
+                current_r = (ep - bar.close) / sd
+                current_hwm_drawdown = ((pos.best_r - current_r) / pos.best_r * 100) if pos.best_r > 0 else 0.0
+        
+        # 输出退出状态监视器日志
+        logger.info(f"[Active] {self.coin}_V5: HOLDING | Target_1.0R: {target_1r:.2f} | Current_HWM_Drawdown: {current_hwm_drawdown:.1f}% (Threshold: 20%)")
 
         # 1. 硬止损检查
         if pos.side == Side.LONG:
@@ -572,7 +637,35 @@ class V4LiveTrader:
         # 2. Trailing stop 更新
         if cr > pos.best_r:
             pos.best_r = cr
-            if pos.best_r >= self.trail_step:
+            # 当盈利超过 1.5 倍 ATR 时，将止损位强制移到开仓价（保本）
+            if pos.best_r >= 1.5:
+                if pos.side == Side.LONG:
+                    new_tsl = ep  # 移到开仓价
+                    if new_tsl > pos.stop_loss:
+                        pos.stop_loss = new_tsl
+                        events.append(TradeEvent(
+                            event=EventType.TRAIL_UPDATE,
+                            coin=self.coin,
+                            timestamp=bar.timestamp,
+                            bar_index=self._bar_idx,
+                            side=pos.side,
+                            new_trail_stop=round(new_tsl, 8),
+                            best_r=round(pos.best_r, 4),
+                        ))
+                else:
+                    new_tsl = ep  # 移到开仓价
+                    if new_tsl < pos.stop_loss:
+                        pos.stop_loss = new_tsl
+                        events.append(TradeEvent(
+                            event=EventType.TRAIL_UPDATE,
+                            coin=self.coin,
+                            timestamp=bar.timestamp,
+                            bar_index=self._bar_idx,
+                            side=pos.side,
+                            new_trail_stop=round(new_tsl, 8),
+                            best_r=round(pos.best_r, 4),
+                        ))
+            elif pos.best_r >= self.trail_step:
                 if pos.side == Side.LONG:
                     new_tsl = ep + (pos.best_r - self.trail_step) * sd
                     if new_tsl > pos.stop_loss:
@@ -692,3 +785,8 @@ class V4LiveTrader:
                 "atr": round(self._cur_atr, 8) if not math.isnan(self._cur_atr) else None,
             },
         }
+
+    def force_flatten(self) -> None:
+        """强制平仓"""
+        self._position = None
+        self._last_exit_bar = self._bar_idx

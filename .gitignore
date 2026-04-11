@@ -1,1 +1,11 @@
 engine/__pycache__/
+.env
+.env.*
+__pycache__/
+*.pyc
+*.pyo
+*.log
+.DS_Store
+data/dashboard_state/
+data/streak_state.json
+logs/
