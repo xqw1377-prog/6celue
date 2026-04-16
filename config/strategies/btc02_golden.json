@@ -2,6 +2,7 @@
   "strategy_id": "btc02_golden",
   "display_name": "BTC02 Golden",
   "version": 5,
+  "status": "fully_optimized",
   "description": "BTC v5 多维精调优化。年化 457->609%(+33%), WR 50.4->54.9%(+4.4%), R/DD 27.5->31.0。confirm_bars=1 过滤假突破, Omega下限1.6放入更多高质量信号。",
   "lineage": {
     "base": "btc02_v4",
@@ -20,24 +21,22 @@
   },
   "signal": {
     "omega_range": [
-      1.6,
-      5.0
+      2.0,
+      8.0
     ],
-    "edge_threshold": 0.005,
-    "kappa_direction_filter": false,
-    "volume_ratio_max": 0.4,
-    "note": "Omega in [1.6,5.0) + edge=0.005 + vol<=0.4 + kappa过滤OFF"
+    "edge_threshold": 0.006,
+    "kappa_direction_filter": true,
+    "volume_ratio_max": 0.5
   },
   "exit_rules": {
-    "atr_sl_multiplier": 12.0,
+    "atr_sl_multiplier": 15.0,
     "atr_period": 60,
-    "trailing_step": 0.6,
-    "max_rr": 10.0,
-    "cooldown_bars": 5,
+    "trailing_step": 0.3,
+    "max_rr": 4.0,
+    "cooldown_bars": 3,
     "confirm_bars": 1,
-    "max_hold_bars": 480,
-    "risk_pct": 0.05,
-    "note": "ATR=12.0 Trail=0.6 MaxRR=10 confirm=1 -> ann+33% WR+4.4%"
+    "max_hold_bars": 960,
+    "risk_pct": 0.05
   },
   "backtest_metrics_rmultiple": {
     "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",

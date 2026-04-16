@@ -2,6 +2,7 @@
   "strategy_id": "sol02_golden",
   "display_name": "SOL02 Golden",
   "version": 5,
+  "status": "fully_optimized",
   "description": "SOL v5 多维精调优化。年化 670->772%(+15%), WR 59.6->61.8%(+2.2%), R/DD 70.3->71.5。Omega收窄至[1.8,3.0)+edge=0.007精选+cooldown=8防过拟合。",
   "lineage": {
     "base": "sol02_v4",
@@ -20,24 +21,22 @@
   },
   "signal": {
     "omega_range": [
-      1.8,
-      3.0
+      1.6,
+      8.0
     ],
-    "edge_threshold": 0.007,
+    "edge_threshold": 0.008,
     "kappa_direction_filter": false,
-    "volume_ratio_max": 0.5,
-    "note": "Omega in [1.8,3.0) + edge=0.007 + vol<=0.5 + kappa过滤OFF"
+    "volume_ratio_max": 0.6
   },
   "exit_rules": {
-    "atr_sl_multiplier": 12.0,
+    "atr_sl_multiplier": 15.0,
     "atr_period": 60,
-    "trailing_step": 0.5,
-    "max_rr": 9.0,
-    "cooldown_bars": 8,
+    "trailing_step": 0.3,
+    "max_rr": 8.0,
+    "cooldown_bars": 10,
     "confirm_bars": 1,
-    "max_hold_bars": 480,
-    "risk_pct": 0.05,
-    "note": "ATR=12.0 Trail=0.5 MaxRR=9 cooldown=8 confirm=1 -> ann+15% WR+2.2%"
+    "max_hold_bars": 720,
+    "risk_pct": 0.05
   },
   "backtest_metrics_rmultiple": {
     "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",

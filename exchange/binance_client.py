@@ -18,6 +18,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass
+from decimal import Decimal, ROUND_DOWN
 from typing import Any
 from urllib.parse import urlencode
 
@@ -83,12 +84,21 @@ class BinanceClient:
         self._api_secret = api_secret
         self._base_url = TESTNET_BASE_URL if testnet else FUTURES_BASE_URL
         self._session: aiohttp.ClientSession | None = None
-        self._recv_window: int = 5000
+        self._recv_window: int = 10_000
+        self._time_offset_ms: int = 0
+        self._symbol_info_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
     async def __aenter__(self) -> BinanceClient:
+        timeout = aiohttp.ClientTimeout(total=25, connect=10, sock_read=20)
         self._session = aiohttp.ClientSession(
-            headers={"X-MBX-APIKEY": self._api_key}
+            headers={"X-MBX-APIKEY": self._api_key},
+            trust_env=True,
+            timeout=timeout,
         )
+        try:
+            await self.sync_time()
+        except Exception as e:
+            logger.warning("[TimeSync] Failed to sync server time: %s", e)
         return self
 
     async def __aexit__(self, *args: Any) -> None:
@@ -98,7 +108,7 @@ class BinanceClient:
 
     def _sign(self, params: dict[str, Any]) -> dict[str, Any]:
         """Add timestamp and HMAC-SHA256 signature to params."""
-        params["timestamp"] = int(time.time() * 1000)
+        params["timestamp"] = int(time.time() * 1000) + int(self._time_offset_ms or 0)
         params["recvWindow"] = self._recv_window
         query = urlencode(params)
         signature = hmac.new(
@@ -108,6 +118,34 @@ class BinanceClient:
         ).hexdigest()
         params["signature"] = signature
         return params
+
+    async def sync_time(self) -> None:
+        """Synchronize local time offset (ms) vs Binance server time.
+
+        Binance rejects signed requests when the timestamp drifts too far.
+        We keep an offset and apply it to all signed requests.
+        """
+        if self._session is None:
+            raise RuntimeError("Client not initialized. Use 'async with' context.")
+
+        url = f"{self._base_url}/fapi/v1/time"
+        async with self._session.get(url) as resp:
+            status = int(resp.status)
+            data: Any
+            try:
+                data = await resp.json()
+            except json.JSONDecodeError:
+                text = await resp.text()
+                raise BinanceRequestError(f"Time sync failed: HTTP {status} - Non-JSON response: {text[:200]}")
+        if status >= 400:
+            raise BinanceRequestError(f"Time sync failed: HTTP {status} - {data}")
+        if not isinstance(data, dict) or "serverTime" not in data:
+            raise BinanceRequestError(f"Time sync failed: unexpected response: {data}")
+
+        server_time_ms = int(data["serverTime"])
+        local_time_ms = int(time.time() * 1000)
+        self._time_offset_ms = int(server_time_ms - local_time_ms)
+        logger.info("[TimeSync] server_offset_ms=%d recvWindow=%d", self._time_offset_ms, self._recv_window)
 
     async def _request(
         self,
@@ -128,21 +166,30 @@ class BinanceClient:
 
         try:
             if method == "GET":
-                async with self._session.get(url, params=p) as resp:
-                    data = await resp.json()
+                req = self._session.get(url, params=p)
             elif method == "POST":
-                async with self._session.post(url, params=p) as resp:
-                    data = await resp.json()
+                req = self._session.post(url, params=p)
             elif method == "DELETE":
-                async with self._session.delete(url, params=p) as resp:
-                    data = await resp.json()
+                req = self._session.delete(url, params=p)
             else:
                 raise ValueError(f"Unsupported method: {method}")
 
-            if isinstance(data, dict) and isinstance(data.get("code"), int) and data["code"] < 0:
+            async with req as resp:
+                status = int(resp.status)
+                try:
+                    data: Any = await resp.json()
+                except json.JSONDecodeError:
+                    text = await resp.text()
+                    raise BinanceRequestError(
+                        f"Request failed: {method} {path} HTTP {status} - Non-JSON response: {text[:300]}"
+                    )
+
+            if isinstance(data, dict) and isinstance(data.get("code"), int) and int(data["code"]) < 0:
                 raise BinanceApiError(int(data.get("code", -1)), str(data.get("msg", "Unknown error")), raw=data)
+            if status >= 400:
+                raise BinanceRequestError(f"Request failed: {method} {path} HTTP {status} - {data}")
             return data
-        except (aiohttp.ClientError, asyncio.TimeoutError, json.JSONDecodeError) as e:
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             raise BinanceRequestError(f"Request failed: {method} {path} - {e}")
 
     # -----------------------------------------------------------------------
@@ -254,15 +301,19 @@ class BinanceClient:
         side: str,
         quantity: float,
         position_side: str = "BOTH",
+        reduce_only: bool = False,
     ) -> OrderResult:
         """Place a market order."""
+        qty_s, _, _ = await self._format_qty_price(symbol, quantity=quantity)
         params = {
             "symbol": symbol,
             "side": side.upper(),
             "type": "MARKET",
-            "quantity": f"{quantity:.8f}".rstrip("0").rstrip("."),
+            "quantity": qty_s,
             "positionSide": position_side.upper(),
         }
+        if reduce_only:
+            params["reduceOnly"] = "true"
         try:
             resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
             return self._parse_order_result(resp)
@@ -301,19 +352,51 @@ class BinanceClient:
         position_side: str = "BOTH",
     ) -> OrderResult:
         """Place a stop-market order (for stop-loss)."""
+        qty_s, _, stop_s = await self._format_qty_price(
+            symbol,
+            quantity=quantity,
+            trigger_price=stop_price,
+        )
         params = {
             "symbol": symbol,
             "side": side.upper(),
             "type": "STOP_MARKET",
-            "quantity": f"{quantity:.8f}".rstrip("0").rstrip("."),
-            "stopPrice": f"{stop_price:.8f}".rstrip("0").rstrip("."),
+            "quantity": qty_s,
+            "stopPrice": stop_s,
             "positionSide": position_side.upper(),
         }
         try:
             resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
             return self._parse_order_result(resp)
         except BinanceClientError as e:
-            if "[-4120]" in str(e):
+            if "[-4120]" in str(e) or "code': -4120" in str(e) or "\"code\": -4120" in str(e):
+                return await self.place_algo_order(
+                    symbol=symbol,
+                    side=side,
+                    quantity=quantity,
+                    trigger_price=stop_price,
+                    order_type="STOP_MARKET",
+                    position_side=position_side,
+                )
+            if "[-1102]" in str(e) or "code': -1102" in str(e) or "\"code\": -1102" in str(e):
+                return await self.place_algo_order(
+                    symbol=symbol,
+                    side=side,
+                    quantity=quantity,
+                    trigger_price=stop_price,
+                    order_type="STOP_MARKET",
+                    position_side=position_side,
+                )
+            if "[-1106]" in str(e) or "code': -1106" in str(e) or "\"code\": -1106" in str(e):
+                return await self.place_algo_order(
+                    symbol=symbol,
+                    side=side,
+                    quantity=quantity,
+                    trigger_price=stop_price,
+                    order_type="STOP_MARKET",
+                    position_side=position_side,
+                )
+            if "[-1111]" in str(e) or "code': -1111" in str(e) or "\"code\": -1111" in str(e):
                 return await self.place_algo_order(
                     symbol=symbol,
                     side=side,
@@ -345,7 +428,7 @@ class BinanceClient:
             resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
             return self._parse_order_result(resp)
         except BinanceClientError as e:
-            if "[-4120]" in str(e):
+            if "[-4120]" in str(e) or "code': -4120" in str(e) or "\"code\": -4120" in str(e):
                 return await self.place_algo_order(
                     symbol=symbol,
                     side=side,
@@ -366,13 +449,19 @@ class BinanceClient:
         position_side: str = "BOTH",
     ) -> OrderResult:
         """Place a conditional futures algo order via the Binance algo endpoint."""
-        params = {
+        qty_s, _, trig_s = await self._format_qty_price(
+            symbol,
+            quantity=quantity,
+            trigger_price=trigger_price,
+        )
+        params: dict[str, Any] = {
             "symbol": symbol,
             "side": side.upper(),
             "algoType": "CONDITIONAL",
-            "orderType": order_type.upper(),
-            "quantity": f"{quantity:.8f}".rstrip("0").rstrip("."),
-            "triggerPrice": f"{trigger_price:.8f}".rstrip("0").rstrip("."),
+            "type": order_type.upper(),
+            "timeInForce": "GTC",
+            "quantity": qty_s,
+            "triggerPrice": trig_s,
             "positionSide": position_side.upper(),
             "workingType": "CONTRACT_PRICE",
             "priceProtect": "FALSE",
@@ -436,6 +525,7 @@ class BinanceClient:
         qty = abs(amount)
         # Get position side from the position info
         position_side = pos.get("positionSide", "BOTH")
+        qty_s, _, _ = await self._format_qty_price(symbol, quantity=qty)
         
         # Use reduceOnly to prevent opening a reverse position if an
         # exchange-side SL/TP fills between get_position and this order.
@@ -443,11 +533,75 @@ class BinanceClient:
             "symbol": symbol,
             "side": side,
             "type": "MARKET",
-            "quantity": f"{qty:.8f}".rstrip("0").rstrip("."),
+            "quantity": qty_s,
             "positionSide": position_side,
         }
+        if str(position_side).upper() == "BOTH":
+            params["reduceOnly"] = "true"
         resp = await self._request("POST", "/fapi/v1/order", params=params, signed=True)
         return self._parse_order_result(resp)
+
+    async def reduce_position(self, symbol: str, reduce_ratio: float) -> OrderResult | None:
+        pos = await self.get_position(symbol)
+        if not pos:
+            return None
+        amount = float(pos.get("positionAmt", 0) or 0.0)
+        if abs(amount) <= 1e-12:
+            return None
+        reduce_ratio = max(0.0, min(1.0, float(reduce_ratio or 0.0)))
+        if reduce_ratio <= 0:
+            return None
+        qty = abs(amount) * reduce_ratio
+        side = "SELL" if amount > 0 else "BUY"
+        position_side = str(pos.get("positionSide", "BOTH") or "BOTH").upper()
+        return await self.place_market_order(
+            symbol=symbol,
+            side=side,
+            quantity=qty,
+            position_side=position_side,
+            reduce_only=(position_side == "BOTH"),
+        )
+
+    async def close_all_positions(
+        self,
+        symbols: list[str] | None = None,
+        max_rounds: int = 3,
+    ) -> list[OrderResult]:
+        """Close all open positions (hedge-aware) via reduce-only market orders."""
+        results: list[OrderResult] = []
+        target = set(symbols or [])
+
+        for _ in range(max_rounds):
+            positions = await self.get_positions()
+            open_positions = []
+            for p in positions:
+                sym = str(p.get("symbol", "") or "")
+                if target and sym not in target:
+                    continue
+                amt = float(p.get("positionAmt", 0) or 0)
+                if abs(amt) <= 1e-12:
+                    continue
+                open_positions.append(p)
+
+            if not open_positions:
+                return results
+
+            for p in open_positions:
+                sym = str(p.get("symbol", "") or "")
+                amt = float(p.get("positionAmt", 0) or 0)
+                side = "SELL" if amt > 0 else "BUY"
+                qty = abs(amt)
+                position_side = str(p.get("positionSide", "BOTH") or "BOTH").upper()
+                order = await self.place_market_order(
+                    symbol=sym,
+                    side=side,
+                    quantity=qty,
+                    position_side=position_side,
+                    reduce_only=(position_side == "BOTH"),
+                )
+                results.append(order)
+
+        return results
 
     # -----------------------------------------------------------------------
     # Market Data
@@ -457,12 +611,19 @@ class BinanceClient:
         symbol: str,
         interval: str = "3m",
         limit: int = 500,
+        startTime: int | None = None,
+        endTime: int | None = None,
     ) -> list[dict[str, Any]]:
         """Fetch kline/candlestick data."""
+        params = {"symbol": symbol, "interval": interval, "limit": limit}
+        if startTime:
+            params["startTime"] = startTime
+        if endTime:
+            params["endTime"] = endTime
         resp = await self._request(
             "GET",
             "/fapi/v1/klines",
-            params={"symbol": symbol, "interval": interval, "limit": limit},
+            params=params,
         )
         if not isinstance(resp, list):
             return []
@@ -566,6 +727,78 @@ class BinanceClient:
     # -----------------------------------------------------------------------
     # Helpers
     # -----------------------------------------------------------------------
+    async def _get_symbol_info_cached(self, symbol: str) -> dict[str, Any]:
+        now = time.time()
+        cached = self._symbol_info_cache.get(symbol)
+        if cached:
+            ts, info = cached
+            if now - ts < 3600 and isinstance(info, dict) and info:
+                return info
+        info = await self.get_exchange_info(symbol)
+        if isinstance(info, dict) and info:
+            self._symbol_info_cache[symbol] = (now, info)
+        return info if isinstance(info, dict) else {}
+
+    @staticmethod
+    def _dec_to_str(x: Decimal) -> str:
+        s = format(x, "f")
+        if "." in s:
+            s = s.rstrip("0").rstrip(".")
+        return s if s else "0"
+
+    @staticmethod
+    def _step_round_down(value: float, step: str) -> float:
+        try:
+            s = Decimal(str(step))
+            if s <= 0:
+                return float(value)
+            d = Decimal(str(value))
+            q = (d / s).to_integral_value(rounding=ROUND_DOWN) * s
+            return float(q)
+        except Exception:
+            return float(value)
+
+    async def _format_qty_price(
+        self,
+        symbol: str,
+        *,
+        quantity: float,
+        price: float | None = None,
+        trigger_price: float | None = None,
+    ) -> tuple[str, str | None, str | None]:
+        info = await self._get_symbol_info_cached(symbol)
+        filters = info.get("filters", []) if isinstance(info, dict) else []
+        tick_size = None
+        step_size = None
+        for f in filters:
+            if not isinstance(f, dict):
+                continue
+            if f.get("filterType") == "PRICE_FILTER":
+                tick_size = f.get("tickSize")
+            elif f.get("filterType") == "LOT_SIZE":
+                step_size = f.get("stepSize")
+
+        q = quantity
+        if step_size:
+            q = self._step_round_down(q, str(step_size))
+        qty_s = self._dec_to_str(Decimal(str(q)))
+
+        price_s = None
+        if price is not None:
+            p = float(price)
+            if tick_size:
+                p = self._step_round_down(p, str(tick_size))
+            price_s = self._dec_to_str(Decimal(str(p)))
+
+        trigger_s = None
+        if trigger_price is not None:
+            tp = float(trigger_price)
+            if tick_size:
+                tp = self._step_round_down(tp, str(tick_size))
+            trigger_s = self._dec_to_str(Decimal(str(tp)))
+
+        return qty_s, price_s, trigger_s
+
     def _parse_order_result(self, resp: Any) -> OrderResult:
         if not isinstance(resp, dict):
             return OrderResult(error="Unexpected response type")

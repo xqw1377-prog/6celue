@@ -38,6 +38,9 @@ SYMBOL_COLORS: dict[str, str] = {
     "LTCUSDT": "#3498db",   # Litecoin blue
     "TAOUSDT": "#7c3aed",   # TAO purple
     "AAVEUSDT": "#2ecc71",  # AAVE green
+    "ZECUSDT": "#ffbf00",   # Zcash amber
+    "ENJUSDT": "#624dbf",   # Enjin purple
+    "AVAXUSDT": "#e84142",  # Avalanche red
 }
 
 
@@ -57,7 +60,7 @@ GLOBAL_CSS = """
     
     /* --- Font Sizes --- */
     body {
-        font-size: 14px;
+        font-size: 13px;
     }
     
     /* --- Sidebar --- */
@@ -178,33 +181,33 @@ GLOBAL_CSS = """
     .agent-card {
         background: #0a0a0a;
         border: 1px solid #3d3528;
-        border-radius: 6px;
-        padding: 8px;
-        margin-bottom: 6px;
+        border-radius: 4px;
+        padding: 4px;
+        margin-bottom: 3px;
         transition: all 0.3s ease;
         box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
     }
     .agent-card:hover {
         border-color: #d4af37;
         box-shadow: 0 4px 12px rgba(212, 175, 55, 0.15);
-        transform: translateY(-2px);
+        transform: translateY(-1px);
     }
     .agent-card__header {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        margin-bottom: 6px;
+        margin-bottom: 3px;
     }
     .agent-card__symbol {
-        font-size: 1.1em;
+        font-size: 0.85em;
         font-weight: bold;
         color: #d4af37;
         font-family: 'Microsoft YaHei', 'Courier New', monospace;
     }
     .agent-card__status {
-        font-size: 0.75em;
-        padding: 3px 8px;
-        border-radius: 10px;
+        font-size: 0.65em;
+        padding: 2px 6px;
+        border-radius: 8px;
         font-weight: bold;
         transition: all 0.3s ease;
     }
@@ -216,13 +219,13 @@ GLOBAL_CSS = """
     .agent-card__metrics {
         display: grid;
         grid-template-columns: 1fr 1fr 1fr;
-        gap: 4px;
+        gap: 2px;
     }
     .metric-box {
         background: #080808;
         border: 1px solid #1e1e1e;
-        border-radius: 4px;
-        padding: 6px 8px;
+        border-radius: 3px;
+        padding: 3px 4px;
         text-align: center;
         transition: all 0.3s ease;
     }
@@ -231,13 +234,13 @@ GLOBAL_CSS = """
         background: #121212;
     }
     .metric-box__label {
-        font-size: 0.65em;
+        font-size: 0.5em;
         color: #8a8580;
         text-transform: uppercase;
         letter-spacing: 0.5px;
     }
     .metric-box__value {
-        font-size: 1.0em;
+        font-size: 0.9em;
         color: #e8e4dc;
         font-family: 'Courier New', monospace;
         font-weight: bold;
@@ -251,12 +254,12 @@ GLOBAL_CSS = """
         background: #080808;
         border: 1px solid #1e1e1e;
         border-radius: 4px;
-        padding: 8px 10px;
-        margin-top: 8px;
+        padding: 6px 8px;
+        margin-top: 6px;
         display: flex;
         justify-content: space-between;
         align-items: center;
-        font-size: 0.72em;
+        font-size: 0.68em;
         transition: all 0.3s ease;
         gap: 6px;
         flex-wrap: wrap;
@@ -273,8 +276,8 @@ GLOBAL_CSS = """
         background: linear-gradient(135deg, #0a0a0a, #121212);
         border: 1px solid #3d3528;
         border-radius: 8px;
-        padding: 10px;
-        margin-bottom: 8px;
+        padding: 8px;
+        margin-bottom: 6px;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
         transition: all 0.3s ease;
     }
@@ -282,17 +285,17 @@ GLOBAL_CSS = """
         box-shadow: 0 6px 16px rgba(212, 175, 55, 0.1);
     }
     .summary-banner__title {
-        font-size: 1.1em;
+        font-size: 1.0em;
         color: #d4af37;
         font-weight: bold;
-        margin-bottom: 8px;
+        margin-bottom: 6px;
         font-family: 'Microsoft YaHei', 'Courier New', monospace;
         text-shadow: 0 0 10px rgba(212, 175, 55, 0.3);
     }
     .summary-banner__grid {
         display: grid;
         grid-template-columns: repeat(7, 1fr);
-        gap: 8px;
+        gap: 6px;
     }
     .summary-stat {
         text-align: center;
@@ -302,14 +305,14 @@ GLOBAL_CSS = """
         transform: scale(1.02);
     }
     .summary-stat__value {
-        font-size: 1.5em;
+        font-size: 1.3em;
         font-weight: bold;
         color: #e8e4dc;
         font-family: 'Courier New', monospace;
         text-shadow: 0 0 5px rgba(232, 228, 220, 0.2);
     }
     .summary-stat__label {
-        font-size: 0.7em;
+        font-size: 0.65em;
         color: #8a8580;
         text-transform: uppercase;
         letter-spacing: 0.5px;
@@ -384,12 +387,12 @@ GLOBAL_CSS = """
         transition: width 0.5s ease, background 0.5s ease;
         box-shadow: 0 0 10px rgba(255, 255, 255, 0.1);
     }
-    .omega-low { background: linear-gradient(90deg, #3498db, #2ecc71); }
-    .omega-mid { background: linear-gradient(90deg, #2ecc71, #f39c12); }
-    .omega-high { background: linear-gradient(90deg, #f39c12, #e74c3c); }
-    .omega-vacuum { 
-        background: linear-gradient(90deg, #e74c3c, #d4af37);
-        box-shadow: 0 0 15px rgba(212, 175, 55, 0.5);
+    .omega-silent { background: linear-gradient(90deg, #8a8580, #6a6560); }
+    .omega-normal { background: linear-gradient(90deg, #f39c12, #e67e22); }
+    .omega-warmup { background: linear-gradient(90deg, #3498db, #2980b9); }
+    .omega-trigger { 
+        background: linear-gradient(90deg, #ff00ff, #cc00cc);
+        box-shadow: 0 0 15px rgba(255, 0, 255, 0.6);
     }
 
     /* --- Per-Coin Detail Panel --- */

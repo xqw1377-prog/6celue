@@ -1,0 +1,38 @@
+{
+  "strategy_id": "near02_golden",
+  "display_name": "NEAR02 Golden",
+  "version": 5,
+  "status": "fully_optimized",
+  "description": "NEAR v5 已优化。WR=65.2%, PF=7.36, DD=10.5%, avgR=0.225, n_trades=4980",
+  "lineage": {
+    "base": "near02_v4_seed",
+    "optimization_method": "V5 遗传算法优化 (出场层 + 信号层)",
+    "data_range": "up to 4 years historical data"
+  },
+  "cost_model": {
+    "fee_per_side": 0.0004,
+    "slippage_per_side": 0.0002,
+    "total_per_side": 0.0006,
+    "round_trip": 0.0012,
+    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)"
+  },
+  "signal": {
+    "omega_range": [
+      1.4,
+      5.0
+    ],
+    "edge_threshold": 0.008,
+    "kappa_direction_filter": false,
+    "volume_ratio_max": 0.6
+  },
+  "exit_rules": {
+    "atr_sl_multiplier": 8.0,
+    "atr_period": 60,
+    "trailing_step": 0.4,
+    "max_rr": 6.0,
+    "cooldown_bars": 5,
+    "confirm_bars": 1,
+    "max_hold_bars": 720,
+    "risk_pct": 0.05
+  }
+}

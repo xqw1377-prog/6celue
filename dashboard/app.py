@@ -16,15 +16,26 @@ Features:
 from __future__ import annotations
 
 import sys
+import os
 import time
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
 import streamlit as st
 
-_ROOT = Path(__file__).resolve().parents[1]
+_ROOT = Path(__file__).absolute().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
+for _p in list(sys.path):
+    try:
+        if not _p:
+            continue
+        ap = str(Path(_p).absolute()).lower()
+        if "\\6celue_v5" in ap and str(Path(_p).absolute()) != str(_ROOT):
+            sys.path.remove(_p)
+    except Exception:
+        pass
 
 from dashboard.state import (
     AccountBalance,
@@ -62,12 +73,85 @@ st.set_page_config(
     page_title="6celue · Trading Dashboard",
     page_icon="⚡",
     layout="wide",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",
 )
 
 # Add custom CSS for top navigation bar
 custom_css = """
 <style>
+    /* Reserve space for fixed top nav */
+    .stApp {
+        padding-top: 58px !important;
+    }
+    /* Sticky left panel used in 20/80 layout */
+    .left-panel {
+        position: sticky;
+        top: 70px;
+        background: #101010;
+        border: 1px solid #3d3528;
+        border-radius: 12px;
+        padding: 12px;
+    }
+    .left-card {
+        background: #101010;
+        border: 1px solid #3d3528;
+        border-radius: 12px;
+        padding: 12px;
+        margin-bottom: 12px;
+    }
+    .left-card__title {
+        font-weight: 700;
+        color: #d4af37;
+        margin-bottom: 10px;
+        font-family: 'Microsoft YaHei', 'Courier New', monospace;
+    }
+    [data-baseweb="input"] > div,
+    [data-baseweb="select"] > div,
+    [data-baseweb="textarea"] > div {
+        background: #101010 !important;
+        border: 1px solid #3d3528 !important;
+        box-shadow: none !important;
+    }
+    [data-baseweb="input"] input,
+    [data-baseweb="textarea"] textarea {
+        background: transparent !important;
+        color: #e8e4dc !important;
+        -webkit-text-fill-color: #e8e4dc !important;
+        caret-color: #e8e4dc !important;
+    }
+    [data-baseweb="select"] * {
+        color: #e8e4dc !important;
+    }
+    .stButton > button {
+        background: #101010 !important;
+        color: #e8e4dc !important;
+        border: 1px solid #3d3528 !important;
+        box-shadow: none !important;
+    }
+    .stButton > button:hover {
+        border-color: #d4af37 !important;
+        background: #141414 !important;
+    }
+    [data-testid="stExpander"] {
+        background: #101010 !important;
+        border: 1px solid #3d3528 !important;
+        border-radius: 12px !important;
+    }
+    [data-testid="stExpander"] summary {
+        background: #101010 !important;
+    }
+    [data-testid="stExpander"] * {
+        color: #e8e4dc !important;
+    }
+    [data-testid="stHorizontalBlock"] [data-testid="stMarkdownContainer"] {
+        color: #e8e4dc !important;
+    }
+    /* Use wider page content since we aren't using Streamlit sidebar */
+    .main .block-container {
+        max-width: 100% !important;
+        padding-left: 1.5rem !important;
+        padding-right: 1.5rem !important;
+    }
     /* Custom top navigation bar */
     .stApp {
         margin-top: 0 !important;
@@ -79,9 +163,19 @@ custom_css = """
         background: #080808;
         border-bottom: 1px solid #3d3528;
         padding: 10px 20px;
-        position: sticky;
+        position: fixed;
         top: 0;
-        z-index: 100;
+        left: 0;
+        right: 0;
+        width: 100vw;
+        z-index: 10000;
+    }
+    .main-header * {
+        color: #e8e4dc;
+    }
+    /* Hide Streamlit's default header so it doesn't cover the custom top nav */
+    [data-testid="stHeader"] {
+        display: none !important;
     }
     .header-title {
         font-size: 1.2em;
@@ -93,6 +187,7 @@ custom_css = """
         flex: 1;
         margin: 0 20px;
         overflow: hidden;
+        display: block;
     }
     .header-ticker-content {
         display: flex;
@@ -118,65 +213,15 @@ custom_css = """
     }
     @keyframes scroll {
         0% {
-            transform: translateX(100%);
+            transform: translateX(0);
         }
         100% {
-            transform: translateX(-100%);
+            transform: translateX(-50%);
         }
     }
-    /* Hide default Streamlit header */
-    [data-testid="stHeader"] {
-        display: none !important;
-    }
+    /* Sidebar stays enabled in Streamlit, but we do not rely on it for layout */
     section[data-testid="stSidebar"] {
-        background: #000000 !important;
-        border-right: 1px solid #8f7a3a !important;
-    }
-    section[data-testid="stSidebar"] * {
-        color: #f5f2ea;
-    }
-    section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p,
-    section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] li,
-    section[data-testid="stSidebar"] label,
-    section[data-testid="stSidebar"] .stCaption {
-        color: #f5f2ea !important;
-    }
-    section[data-testid="stSidebar"] [data-baseweb="input"] > div {
-        background: #000000 !important;
-        border: 1px solid #8f7a3a !important;
-        border-radius: 12px !important;
-        box-shadow: none !important;
-    }
-    section[data-testid="stSidebar"] input {
-        background: transparent !important;
-        color: #f5f2ea !important;
-        caret-color: #f5f2ea !important;
-    }
-    section[data-testid="stSidebar"] input::placeholder {
-        color: #cfc7b8 !important;
-        opacity: 1 !important;
-    }
-    section[data-testid="stSidebar"] .stButton > button {
-        width: 100%;
-        background: #000000 !important;
-        color: #f5f2ea !important;
-        border: 1px solid #8f7a3a !important;
-        border-radius: 12px !important;
-        box-shadow: none !important;
-    }
-    section[data-testid="stSidebar"] .stButton > button:hover {
-        border-color: #d4af37 !important;
-        color: #ffffff !important;
-        background: #0b0b0b !important;
-    }
-    section[data-testid="stSidebar"] .stButton > button:disabled {
-        background: #050505 !important;
-        color: #b8b0a0 !important;
-        border-color: #5d5130 !important;
-        opacity: 1 !important;
-    }
-    section[data-testid="stSidebar"] hr {
-        border-color: #8f7a3a !important;
+        display: none !important;
     }
 </style>
 """
@@ -186,9 +231,9 @@ st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
 # ---------------------------------------------------------------------------
 # Top Price Ticker
 # ---------------------------------------------------------------------------
-def render_price_ticker(state: DashboardState) -> None:
+def render_price_ticker(state: DashboardState, symbols: list[str] | None = None) -> None:
     """Render a dynamic 24h ticker bar in the header."""
-    top_symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "DOTUSDT", "LINKUSDT", "LTCUSDT", "TAOUSDT", "AAVEUSDT"]
+    top_symbols = symbols or DEFAULT_SYMBOLS
     ticker_items = []
     for symbol in top_symbols:
         snap = state.agents.get(symbol)
@@ -240,9 +285,9 @@ def render_price_ticker(state: DashboardState) -> None:
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
-DEFAULT_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "DOTUSDT", "LINKUSDT", "LTCUSDT", "TAOUSDT", "AAVEUSDT"]
+DEFAULT_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "DOTUSDT", "LINKUSDT", "LTCUSDT", "TAOUSDT", "AAVEUSDT", "ZECUSDT", "ENJUSDT", "AVAXUSDT", "WLDUSDT", "NEARUSDT", "SUIUSDT"]
 OMEGA_THRESHOLD = 2.8
-REFRESH_SECONDS = 5
+REFRESH_SECONDS = 8
 
 # ---------------------------------------------------------------------------
 # State reader
@@ -287,8 +332,12 @@ def _request_event_mode(mode: str, current: EventState | None, reason: str) -> E
         status="requested",
         message=(current.message if current else ""),
     )
-    write_event_state(next_state)
-    return next_state
+    try:
+        write_event_state(next_state)
+        return next_state
+    except Exception as e:
+        st.error(f"写入事件状态失败（无法下发紧急指令）：{e}")
+        return current or next_state
 
 
 def _set_event_execution_mode(current: EventState | None, execution_mode: str) -> EventState:
@@ -308,8 +357,12 @@ def _set_event_execution_mode(current: EventState | None, execution_mode: str) -
         status=(current.status if current else "idle"),
         message=(current.message if current else ""),
     )
-    write_event_state(next_state)
-    return next_state
+    try:
+        write_event_state(next_state)
+        return next_state
+    except Exception as e:
+        st.error(f"写入事件状态失败：{e}")
+        return current or next_state
 
 
 def _pnl_sign(pnl: float) -> str:
@@ -323,18 +376,28 @@ def _pnl_sign(pnl: float) -> str:
 def _omega_gauge_html(omega: float) -> str:
     pct = min(omega / 5.0 * 100, 100)
     if omega >= OMEGA_THRESHOLD:
-        cls = "omega-vacuum"
+        cls = "omega-trigger"
         color = "#ff00ff"  # Magenta
     elif omega >= 2.0:
-        cls = "omega-high"
+        cls = "omega-warmup"
         color = "#3498db"  # Blue
     elif omega >= 1.0:
-        cls = "omega-mid"
+        cls = "omega-normal"
         color = "#f39c12"  # Orange
     else:
-        cls = "omega-low"
+        cls = "omega-silent"
         color = "#8a8580"  # Gray
     return '<div class="omega-gauge"><div class="omega-gauge__fill ' + cls + '" style="width:' + str(int(pct)) + '%; background: linear-gradient(90deg, ' + color + ' 0%, ' + color + '80 100%); transition: width 0.5s ease;"></div></div>'
+
+def _omega_signal_label(omega: float) -> tuple[str, str]:
+    if omega >= OMEGA_THRESHOLD:
+        return "🔴 触发", "#ff00ff"
+    elif omega >= 2.0:
+        return "🟡 预热", "#3498db"
+    elif omega >= 1.0:
+        return "⚪ 正常", "#f39c12"
+    else:
+        return "— 静默", "#8a8580"
 
 def _agent_status_class(snap: AgentSnapshot) -> tuple[str, str]:
     if snap.cooldown_active:
@@ -369,16 +432,19 @@ def render_summary(state: DashboardState) -> None:
     # Calculate return rates
     initial_balance = state.balance.initial_balance
     current_balance = state.balance.total_balance
+    current_equity = current_balance + state.balance.unrealized_pnl
     
     # Calculate total return rate
     total_return_rate = 0.0
     if initial_balance > 0:
-        total_return_rate = ((current_balance - initial_balance) / initial_balance) * 100
+        total_return_rate = ((current_equity - initial_balance) / initial_balance) * 100
     
     # Calculate today's return rate (simplified: use today's PnL vs initial balance)
     today_return_rate = 0.0
     if initial_balance > 0:
         today_return_rate = (today_pnl / initial_balance) * 100
+
+    equity_pnl = (current_equity - initial_balance) if initial_balance > 0 else realized_pnl
 
     mode_label = "Demo" if state.dry_run else "Live"
     mode_color = StarGold.BLUE if state.dry_run else StarGold.RED
@@ -393,19 +459,19 @@ def render_summary(state: DashboardState) -> None:
         <div class="summary-banner__grid">
             <div class="summary-stat">
                 <div class="summary-stat__value" style="color:{StarGold.GREEN if total_return_rate >= 0 else StarGold.RED}">
-                    {total_return_rate:+.1f}%
+                    {total_return_rate:+.2f}%
                 </div>
                 <div class="summary-stat__label">累计收益率</div>
             </div>
             <div class="summary-stat">
                 <div class="summary-stat__value" style="color:{StarGold.GREEN if today_return_rate >= 0 else StarGold.RED}">
-                    {today_return_rate:+.1f}%
+                    {today_return_rate:+.2f}%
                 </div>
                 <div class="summary-stat__label">今日收益率</div>
             </div>
             <div class="summary-stat">
-                <div class="summary-stat__value" style="color:{StarGold.GREEN if realized_pnl >= 0 else StarGold.RED}">
-                    {_pnl_sign(realized_pnl)}
+                <div class="summary-stat__value" style="color:{StarGold.GREEN if equity_pnl >= 0 else StarGold.RED}">
+                    {_pnl_sign(equity_pnl)}
                 </div>
                 <div class="summary-stat__label">累计盈亏</div>
             </div>
@@ -439,18 +505,24 @@ def render_summary(state: DashboardState) -> None:
 # ---------------------------------------------------------------------------
 # Render: Agent Cards (6 cards in 3x2 grid)
 # ---------------------------------------------------------------------------
-def render_agent_cards(state: DashboardState) -> None:
+def render_agent_cards(
+    state: DashboardState,
+    symbols: list[str] | None = None,
+    cols_per_row: int = 3,
+    compact: bool = False,
+) -> None:
     st.markdown('<div class="section-header">📡 交易状态</div>', unsafe_allow_html=True)
 
     # Display agents with attention-first ordering:
     # open positions first, then ready symbols, while preserving default symbol order.
-    default_order = {symbol: idx for idx, symbol in enumerate(DEFAULT_SYMBOLS)}
-    agents = [state.agents[symbol] for symbol in DEFAULT_SYMBOLS if symbol in state.agents]
+    symbols = symbols or DEFAULT_SYMBOLS
+    default_order = {symbol: idx for idx, symbol in enumerate(symbols)}
+    agents = [state.agents[symbol] for symbol in symbols if symbol in state.agents]
     agents.sort(
         key=lambda snap: (
             0 if snap.position_open else 1,
             0 if snap.ready else 1,
-            default_order.get(snap.symbol, len(DEFAULT_SYMBOLS)),
+            default_order.get(snap.symbol, len(symbols)),
         )
     )
 
@@ -459,7 +531,6 @@ def render_agent_cards(state: DashboardState) -> None:
         return
     
     # Display agents in a grid
-    cols_per_row = 3
     for row_start in range(0, len(agents), cols_per_row):
         cols = st.columns(cols_per_row)
         for i, col in enumerate(cols):
@@ -468,94 +539,95 @@ def render_agent_cards(state: DashboardState) -> None:
                 break
             snap = agents[idx]
             with col:
-                _render_single_card(snap)
+                _render_single_card(snap, compact=compact)
 
 
-def _render_single_card(snap: AgentSnapshot) -> None:
-    status_cls, status_text = _agent_status_class(snap)
+def render_agent_table_simple(state: DashboardState, symbols: list[str] | None = None) -> None:
+    st.markdown('<div class="section-header">📡 交易状态</div>', unsafe_allow_html=True)
+
+    symbols = symbols or DEFAULT_SYMBOLS
+    rows = []
+    for sym in symbols:
+        snap = state.agents.get(sym)
+        if not snap:
+            continue
+        _, status_text = _agent_status_class(snap)
+        pos = "—"
+        pnl = 0.0
+        if snap.position_open:
+            side = "多" if str(snap.position_side or "").upper() in {"BUY", "LONG"} else "空"
+            pos = f"{side}@{snap.position_entry:,.2f}"
+            pnl = float(snap.position_pnl or 0.0)
+        rows.append({
+            "币种": sym.replace("USDT", ""),
+            "状态": status_text,
+            "价格": round(float(snap.price or 0.0), 2),
+            "Ω": round(float(snap.omega or 0.0), 3),
+            "持仓": pos,
+            "PnL": round(pnl, 2),
+            "连亏": int(snap.consecutive_sl or 0),
+        })
+
+    if not rows:
+        st.info("暂无交易状态数据，请检查后端是否运行。")
+        return
+
+    if HAS_PANDAS:
+        import pandas as pd
+        df = pd.DataFrame(rows)
+        st.dataframe(df, width="stretch", hide_index=True)
+    else:
+        st.json(rows)
+
+
+def _render_single_card(snap: AgentSnapshot, compact: bool = False) -> None:
     sym_color = SYMBOL_COLORS.get(snap.symbol, StarGold.GOLD)
+    signal_label, signal_color = _omega_signal_label(snap.omega)
+    
+    # Border style based on omega level
+    if snap.omega >= OMEGA_THRESHOLD:
+        border_style = "border: 2px solid #ff00ff; box-shadow: 0 0 12px rgba(255, 0, 255, 0.5);"
+    elif snap.omega >= 2.0:
+        border_style = "border: 1px solid #3498db;"
+    else:
+        border_style = ""
+    
+    # Row 3: Position status
     if snap.cooldown_active:
-        execution_label = "冷静期"
-        execution_color = StarGold.ORANGE
+        pos_label = "冷静期"
+        pos_color = "#f39c12"
     elif snap.position_open:
-        execution_label = "持仓中"
-        execution_color = StarGold.BLUE
-    elif snap.ready:
-        execution_label = "可交易"
-        execution_color = StarGold.GREEN
+        is_long = str(snap.position_side or "").upper() in {"BUY", "LONG"}
+        pos_label = ("多" if is_long else "空") + " @ " + str(round(snap.position_entry, 2))
+        pos_color = "#2ecc71" if is_long else "#e74c3c"
     else:
-        execution_label = "加载中"
-        execution_color = StarGold.MUTED
-
-    # Position bar
-    if snap.position_open:
-        pos_cls = "position-bar__long" if snap.position_side == "BUY" else "position-bar__short"
-        pos_label = "做多" if snap.position_side == "BUY" else "做空"
-        # Calculate margin used (notional value / leverage) directly in frontend
-        leverage = 30
-        margin_used = 0.0
-        if snap.position_entry > 0 and snap.position_qty > 0:
-            notional_value = abs(snap.position_entry * snap.position_qty)
-            margin_used = notional_value / leverage
-        pos_html = '<div class="position-bar ' + pos_cls + '">'  
-        pos_html += '<span style="flex:1">' + pos_label + ' @ ' + str(round(snap.position_entry, 2)) + '</span>'
-        pos_html += '<span style="flex:1">数量: ' + str(round(snap.position_qty, 4)) + '</span>'
-        pos_html += '<span style="flex:0.8">杠杆: ' + str(leverage) + 'x</span>'
-        pos_html += '<span style="flex:1">保证金: $' + str(round(margin_used, 2)) + '</span>'
-        pos_html += '<span style="flex:1" class="' + _pnl_class(snap.position_pnl) + '">' + _pnl_sign(snap.position_pnl) + '</span>'
-        pos_html += '</div>'
-    else:
-        pos_html = '<div class="position-bar position-bar__none"><span style="color:#8a8580">无持仓</span></div>'
-
-    # Win rate
-    wr = (snap.winning_trades / snap.total_trades * 100) if snap.total_trades > 0 else 0.0
-
-    # Create HTML content
-    html_content = '<div class="agent-card">'
+        pos_label = "无持仓"
+        pos_color = "#8a8580"
+    
+    # PnL display
+    pnl_display = ""
+    if snap.position_open and snap.position_pnl is not None:
+        pnl_display = " ← → " + _pnl_sign(snap.position_pnl)
+    
+    # Create HTML content - 3 rows layout
+    html_content = '<div class="agent-card" style="' + border_style + '">'
+    
+    # Row 1: Symbol + Signal
     html_content += '<div class="agent-card__header">'
     html_content += '<span class="agent-card__symbol" style="color:' + sym_color + '">' + snap.symbol.replace("USDT", "") + '/USDT</span>'
-    html_content += '<span class="agent-card__status ' + status_cls + '">' + status_text + '</span>'
-    html_content += '</div>'
-    html_content += '<div class="agent-card__metrics">'
-    
-    # Price metric
-    html_content += '<div class="metric-box">'
-    html_content += '<div class="metric-box__label">价格</div>'
-    html_content += '<div class="metric-box__value">' + str(round(snap.price, 2)) + '</div>'
+    html_content += '<span style="font-size:0.7em; color:' + signal_color + '; font-weight:bold;">' + signal_label + '</span>'
     html_content += '</div>'
     
-    # Signal execution status
-    html_content += '<div class="metric-box">'
-    html_content += '<div class="metric-box__label">信号执行</div>'
-    html_content += '<div class="metric-box__value" style="color:' + execution_color + '">' + execution_label + '</div>'
-    html_content += '</div>'
-    
-    # Omega metric
-    html_content += '<div class="metric-box">'
-    html_content += '<div class="metric-box__label">Omega Ω</div>'
-    html_content += '<div class="metric-box__value gold">' + str(round(snap.omega, 3)) + '</div>'
+    # Row 2: Omega gauge + value
+    html_content += '<div style="display:flex; align-items:center; gap:8px; padding:4px 0;">'
+    html_content += '<span style="font-size:0.7em; color:#8a8580; white-space:nowrap;">Ω</span>'
     html_content += _omega_gauge_html(snap.omega)
+    html_content += '<span style="font-size:0.8em; font-weight:bold; color:' + StarGold.GOLD + ';">' + str(round(snap.omega, 2)) + '</span>'
     html_content += '</div>'
     
-
+    # Row 3: Position status
+    html_content += '<div style="font-size:0.75em; color:' + pos_color + '; padding:2px 0;">' + pos_label + pnl_display + '</div>'
     
-    # Trades and win rate metric
-    html_content += '<div class="metric-box">'
-    html_content += '<div class="metric-box__label">交易 / 胜率</div>'
-    html_content += '<div class="metric-box__value">' + str(snap.total_trades) + ' / ' + str(round(wr, 0)) + '%</div>'
-    html_content += '</div>'
-    
-    # Consecutive SL metric
-    html_content += '<div class="metric-box">'
-    html_content += '<div class="metric-box__label">连亏</div>'
-    if snap.consecutive_sl >= 3:
-        html_content += '<div class="metric-box__value negative">' + str(snap.consecutive_sl) + '</div>'
-    else:
-        html_content += '<div class="metric-box__value">' + str(snap.consecutive_sl) + '</div>'
-    html_content += '</div>'
-    
-    html_content += '</div>'
-    html_content += pos_html
     html_content += '</div>'
     
     st.markdown(html_content, unsafe_allow_html=True)
@@ -564,7 +636,7 @@ def _render_single_card(snap: AgentSnapshot) -> None:
 # ---------------------------------------------------------------------------
 # Render: Omega Charts (Plotly)
 # ---------------------------------------------------------------------------
-def render_omega_charts(state: DashboardState) -> None:
+def render_omega_charts(state: DashboardState, symbols: list[str] | None = None) -> None:
     if not HAS_PLOTLY:
         st.warning("Plotly not installed, cannot display charts")
         return
@@ -572,8 +644,9 @@ def render_omega_charts(state: DashboardState) -> None:
     st.markdown('<div class="section-header">🔬 Omega (Ω) 监控</div>', unsafe_allow_html=True)
 
     # Display agents in the correct order
+    symbols = symbols or DEFAULT_SYMBOLS
     agents = []
-    for symbol in DEFAULT_SYMBOLS:
+    for symbol in symbols:
         if symbol in state.agents:
             agents.append(state.agents[symbol])
     
@@ -666,27 +739,27 @@ def render_omega_charts(state: DashboardState) -> None:
     fig.update_xaxes(gridcolor="#1e1e1e", showticklabels=False)
     fig.update_yaxes(gridcolor="#1e1e1e")
 
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 
 # ---------------------------------------------------------------------------
 # Render: Price Charts with signals
 # ---------------------------------------------------------------------------
-def render_price_charts(state: DashboardState) -> None:
+def render_price_charts(state: DashboardState, symbols: list[str] | None = None) -> None:
     if not HAS_PLOTLY:
         return
 
     st.markdown('<div class="section-header">📈 价格趋势 & 信号</div>', unsafe_allow_html=True)
 
-    agents = list(state.agents.values())
+    symbols = symbols or list(state.agents.keys())
+    agents = [state.agents[s] for s in symbols if s in state.agents]
     if not agents:
         st.info("暂无交易状态数据")
         return
 
-    symbols = [a.symbol for a in agents]
     selected = st.selectbox(
         "Select Symbol",
-        symbols,
+        [a.symbol for a in agents],
         format_func=lambda x: x.replace("USDT", "/USDT"),
         key="price_chart_symbol"
     )
@@ -741,7 +814,7 @@ def render_price_charts(state: DashboardState) -> None:
         legend=dict(bgcolor="rgba(0,0,0,0)")
     )
 
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 
 # ---------------------------------------------------------------------------
@@ -761,8 +834,17 @@ def render_signal_history(state: DashboardState) -> None:
             StarGold.RED if sig.action == "rejected" else StarGold.ORANGE
         )
         side_color = StarGold.GREEN if sig.side == "LONG" else StarGold.RED
+        
+        # Highlight Alpha_Override signals
+        is_alpha_override = "Alpha_Override" in (sig.reject_reason or "") or "ALPHA_OVERRIDE" in (sig.reject_reason or "")
+        if is_alpha_override:
+            row_style = "background: rgba(255, 215, 0, 0.15); border-left: 3px solid #ffd700;"
+            action_color = "#FFD700"  # Gold for Alpha Override
+        else:
+            row_style = ""
+        
         rows_html.append(
-            f"<tr>"
+            f"<tr style='{row_style}'>"
             f"<td>{_short_ts(sig.timestamp)}</td>"
             f"<td style='color:{SYMBOL_COLORS.get(sig.symbol, StarGold.TEXT)}'>{sig.symbol.replace('USDT','')}</td>"
             f"<td>{sig.signal_type}</td>"
@@ -770,7 +852,7 @@ def render_signal_history(state: DashboardState) -> None:
             f"<td style='color:{StarGold.GOLD}'>{sig.omega:.3f}</td>"
             f"<td>{sig.entry_price:,.2f}</td>"
             f"<td style='color:{action_color}'>{sig.action}</td>"
-            f"<td style='color:{StarGold.MUTED}'>{sig.reject_reason[:30] if sig.reject_reason else '—'}</td>"
+            f"<td style='color:{StarGold.MUTED}'>{sig.reject_reason[:40] if sig.reject_reason else '—'}</td>"
             f"</tr>"
         )
 
@@ -822,7 +904,7 @@ def render_trade_history(state: DashboardState) -> None:
                 xaxis=dict(title="Trade #", gridcolor="#1e1e1e"),
                 yaxis=dict(title="PnL (USD)", gridcolor="#1e1e1e")
             )
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
         with col2:
             # Cumulative PnL
@@ -849,7 +931,7 @@ def render_trade_history(state: DashboardState) -> None:
                 xaxis=dict(gridcolor="#1e1e1e"),
                 yaxis=dict(gridcolor="#1e1e1e", title="USD")
             )
-            st.plotly_chart(fig2, use_container_width=True)
+            st.plotly_chart(fig2, width="stretch")
 
     # Trade table
     rows_html = []
@@ -872,6 +954,12 @@ def render_trade_history(state: DashboardState) -> None:
         else:
             source_label = "本地策略"
             source_color = StarGold.MUTED
+        
+        # Dynamic-Gearbox tier 标签
+        sig = next((s for s in state.signals if s.symbol == t.symbol and abs(s.timestamp - t.closed_at) < 300), None)
+        tier = sig.signal_tier if sig and sig.signal_tier else "-"
+        tier_color = StarGold.GOLD if tier == "S" else (StarGold.GREEN if tier == "A" else (StarGold.BLUE if tier == "B" else StarGold.MUTED))
+        
         rows_html.append(
             f"<tr>"
             f"<td>{_ts_fmt(t.closed_at)}</td>"
@@ -882,6 +970,8 @@ def render_trade_history(state: DashboardState) -> None:
             f"<td>{t.quantity:.4f}</td>"
             f"<td class='{pnl_cls}'>{_pnl_sign(t.pnl_usd)}</td>"
             f"<td>Ω {t.omega_at_entry:.2f}</td>"
+            f"<td><span style='color:{tier_color}; font-weight:700'>[{tier}]</span></td>"
+            f"<td>{(getattr(t, 'exit_reason_cn', '') or '').strip() or '—'}</td>"
             f"<td><span style='color:{source_color}; font-weight:700'>{source_label}</span></td>"
             f"</tr>"
         )
@@ -891,7 +981,7 @@ def render_trade_history(state: DashboardState) -> None:
         <thead>
             <tr>
                 <th>平仓时间</th><th>币种</th><th>方向</th><th>入场</th>
-                <th>出场</th><th>数量</th><th>PnL</th><th>入场Ω</th><th>来源</th>
+                <th>出场</th><th>数量</th><th>PnL</th><th>入场Ω</th><th>Tier</th><th>平仓原因</th><th>来源</th>
             </tr>
         </thead>
         <tbody>
@@ -976,6 +1066,12 @@ def render_coin_detail(state: DashboardState) -> None:
         losses = [t for t in sym_trades if t.outcome == "sl"]
         win_count = len(wins)
         loss_count = len(losses)
+        
+        # Debug logging
+        logger = logging.getLogger("dashboard")
+        logger.info(f"[STATS_DEBUG] {sym}: total_trades={total}, wins={win_count}, losses={loss_count}")
+        logger.info(f"[STATS_DEBUG] {sym}: trade_list={[(t.signal_id, t.outcome, t.pnl_usd) for t in sym_trades[:5]]}")
+        
         win_rate = (win_count / total * 100) if total > 0 else 0.0
 
         realized_pnl = sum(t.pnl_usd for t in sym_trades)
@@ -991,6 +1087,14 @@ def render_coin_detail(state: DashboardState) -> None:
         gross_profit = sum(t.pnl_usd for t in wins)
         gross_loss = abs(sum(t.pnl_usd for t in losses))
         profit_factor = (gross_profit / gross_loss) if gross_loss > 0 else float("inf") if gross_profit > 0 else 0.0
+
+        allocation = state.allocations.get(sym) if hasattr(state, "allocations") else None
+        base_capital = 0.0
+        if allocation and getattr(allocation, "allocated_usd", 0.0) > 0:
+            base_capital = float(allocation.allocated_usd)
+        elif getattr(snap, "margin_used", 0.0) > 0:
+            base_capital = float(snap.margin_used)
+        return_rate = (total_pnl / base_capital * 100.0) if base_capital > 0 else 0.0
 
         # Avg holding time
         hold_times = [(t.closed_at - t.opened_at) for t in sym_trades if t.closed_at > 0 and t.opened_at > 0]
@@ -1031,6 +1135,7 @@ def render_coin_detail(state: DashboardState) -> None:
             "realized_pnl": realized_pnl,
             "unrealized_pnl": unrealized_pnl,
             "total_pnl": total_pnl,
+            "return_rate": return_rate,
             "avg_win": avg_win,
             "avg_loss": avg_loss,
             "max_win": max_win,
@@ -1067,24 +1172,58 @@ def _render_coin_summary_table(coin_stats: dict[str, dict]) -> None:
         pnl_color = StarGold.GREEN if s["total_pnl"] >= 0 else StarGold.RED
         rpnl_color = StarGold.GREEN if s["realized_pnl"] >= 0 else StarGold.RED
         wr_color = StarGold.GREEN if s["win_rate"] >= 55 else (StarGold.ORANGE if s["win_rate"] >= 40 else StarGold.RED)
-        pf_str = f'{s["profit_factor"]:.2f}' if s["profit_factor"] != float("inf") else "∞"
-        pf_color = StarGold.GREEN if s["profit_factor"] > 1.5 else (StarGold.ORANGE if s["profit_factor"] >= 1.0 else StarGold.RED)
+        rr = float(s.get("return_rate", 0.0))
+        rr_str = f"{rr:+.2f}%"
+        rr_color = StarGold.GREEN if rr >= 0 else StarGold.RED
 
         snap = s["snap"]
         status_text = "持仓中" if snap.position_open else ("冷静期" if snap.cooldown_active else "待机")
         status_color = StarGold.GREEN if snap.position_open else (StarGold.ORANGE if snap.cooldown_active else StarGold.BLUE)
 
+        direction_text = "—"
+        direction_color = StarGold.MUTED
+        if snap.position_open:
+            if str(snap.position_side).upper() == "BUY":
+                direction_text = "多"
+                direction_color = StarGold.GREEN
+            elif str(snap.position_side).upper() == "SELL":
+                direction_text = "空"
+                direction_color = StarGold.RED
+
+        lev_val = int(getattr(snap, "leverage", 0) or 0)
+        lev_text = f"{lev_val}x" if lev_val > 0 else "—"
+
+        display_price = snap.position_entry if (snap.position_open and getattr(snap, "position_entry", 0) > 0) else snap.price
+
+        # 开仓时间
+        entry_time_str = "—"
+        if snap.position_open and snap.v5_state:
+            v5 = snap.v5_state
+            pos_data = v5.get("position", {}) if isinstance(v5, dict) else {}
+            entry_time = pos_data.get("entry_time", 0) if isinstance(pos_data, dict) else 0
+            try:
+                entry_time = float(entry_time) if entry_time else 0
+            except (ValueError, TypeError):
+                entry_time = 0
+            if entry_time > 0:
+                from datetime import datetime
+                dt = datetime.fromtimestamp(entry_time / 1000) if entry_time > 1e12 else datetime.fromtimestamp(entry_time)
+                entry_time_str = dt.strftime("%m-%d %H:%M")
+
         rows_html.append(
             f"<tr>"
             f"<td style='color:{sym_color}; font-weight:bold'>{sym.replace('USDT','')}/USDT</td>"
             f"<td style='color:{status_color}'>{status_text}</td>"
-            f"<td style='font-family:Courier New'>{snap.price:,.2f}</td>"
+            f"<td style='color:{direction_color}; font-weight:700'>{direction_text}</td>"
+            f"<td style='font-family:Courier New'>{lev_text}</td>"
+            f"<td style='font-family:Courier New'>{display_price:,.2f}</td>"
             f"<td style='color:{rpnl_color}; font-family:Courier New'>{_pnl_sign(s['realized_pnl'])}</td>"
+            f"<td style='color:{StarGold.GREEN if s['unrealized_pnl'] >= 0 else StarGold.RED}; font-family:Courier New'>{_pnl_sign(s['unrealized_pnl'])}</td>"
             f"<td style='color:{pnl_color}; font-family:Courier New'>{_pnl_sign(s['total_pnl'])}</td>"
             f"<td>{s['total']}</td>"
             f"<td style='color:{wr_color}'>{s['win_rate']:.1f}%</td>"
-            f"<td style='color:{pf_color}'>{pf_str}</td>"
-            f"<td style='color:{StarGold.GOLD}'>{snap.omega:.3f}</td>"
+            f"<td style='color:{rr_color}; font-family:Courier New'>{rr_str}</td>"
+            f"<td style='color:{StarGold.MUTED}; font-size:0.85em'>{entry_time_str}</td>"
             f"<td style='color:{StarGold.RED if s['max_dd'] > 0 else StarGold.MUTED}'>"
             f"-${s['max_dd']:,.2f}</td>"
             f"</tr>"
@@ -1094,9 +1233,9 @@ def _render_coin_summary_table(coin_stats: dict[str, dict]) -> None:
     <table class="signal-table">
         <thead>
             <tr>
-                <th>币种</th><th>状态</th><th>价格</th><th>已实现盈亏</th>
-                <th>总盈亏</th><th>交易</th><th>胜率</th><th>盈亏比</th>
-                <th>Omega Ω</th><th>最大回撤</th>
+                <th>币种</th><th>状态</th><th>方向</th><th>杠杆</th><th>买入价</th><th>已实现盈亏</th>
+                <th>未实现盈亏</th><th>总盈亏</th><th>交易</th><th>胜率</th><th>收益率</th>
+                <th>开仓时间</th><th>最大回撤</th>
             </tr>
         </thead>
         <tbody>
@@ -1114,10 +1253,11 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
 
     # Header
     status_cls, status_text = _agent_status_class(snap)
+    header_price = snap.position_entry if (snap.position_open and getattr(snap, "position_entry", 0) > 0) else snap.price
     st.markdown(f"""
     <div class="coin-detail-header">
         <span class="coin-detail-header__symbol" style="color:{sym_color}">{sym_short}/USDT</span>
-        <span class="coin-detail-header__price">{snap.price:,.2f}</span>
+        <span class="coin-detail-header__price">{header_price:,.2f}</span>
         <span class="agent-card__status {status_cls}">{status_text}</span>
     </div>
     """, unsafe_allow_html=True)
@@ -1126,9 +1266,11 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
     rpnl = stats["realized_pnl"]
     upnl = stats["unrealized_pnl"]
     tpnl = stats["total_pnl"]
+    rr = float(stats.get("return_rate", 0.0))
     rpnl_color = StarGold.GREEN if rpnl >= 0 else StarGold.RED
     upnl_color = StarGold.GREEN if upnl >= 0 else StarGold.RED
     tpnl_color = StarGold.GREEN if tpnl >= 0 else StarGold.RED
+    rr_color = StarGold.GREEN if rr >= 0 else StarGold.RED
 
     st.markdown(f"""
     <div class="coin-pnl-row">
@@ -1149,10 +1291,8 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
             <div class="coin-pnl-card__value" style="color:{StarGold.RED}">-${stats['max_dd']:,.2f}</div>
         </div>
         <div class="coin-pnl-card">
-            <div class="coin-pnl-card__label">盈亏比</div>
-            <div class="coin-pnl-card__value" style="color:{StarGold.GOLD}">
-                {'∞' if stats['profit_factor'] == float('inf') else f"{stats['profit_factor']:.2f}"}
-            </div>
+            <div class="coin-pnl-card__label">收益率</div>
+            <div class="coin-pnl-card__value" style="color:{rr_color}">{rr:+.2f}%</div>
         </div>
     </div>
     """, unsafe_allow_html=True)
@@ -1216,20 +1356,21 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
 
     # Position info (if open)
     if snap.position_open:
-        pos_side = "做多" if snap.position_side == "BUY" else "做空"
-        pos_color = StarGold.GREEN if snap.position_side == "BUY" else StarGold.RED
+        is_long = str(snap.position_side or "").upper() in {"BUY", "LONG"}
+        pos_side = "做多" if is_long else "做空"
+        pos_color = StarGold.GREEN if is_long else StarGold.RED
         pnl_color = StarGold.GREEN if snap.position_pnl >= 0 else StarGold.RED
-        # Calculate leverage and margin directly in frontend
-        leverage = 30
-        margin_used = 0.0
-        if snap.position_entry > 0 and snap.position_qty > 0:
-            notional_value = abs(snap.position_entry * snap.position_qty)
+        leverage = int(getattr(snap, "leverage", 0) or 0) if int(getattr(snap, "leverage", 0) or 0) > 0 else 30
+        margin_used = float(getattr(snap, "margin_used", 0.0) or 0.0)
+        pos_qty = getattr(snap, "position_qty", 0.0)
+        if margin_used <= 0 and snap.position_entry > 0 and pos_qty > 0:
+            notional_value = abs(snap.position_entry * pos_qty)
             margin_used = notional_value / leverage
         # Calculate stop loss if not available
         position_sl = snap.position_sl
         if position_sl == 0:
             # Estimate stop loss (1% of entry price)
-            if snap.position_side == "BUY":
+            if is_long:
                 position_sl = snap.position_entry * 0.99
             else:
                 position_sl = snap.position_entry * 1.01
@@ -1246,7 +1387,7 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
                 </div>
                 <div class="metric-box">
                     <div class="metric-box__label">数量</div>
-                    <div class="metric-box__value">{snap.position_qty:.4f}</div>
+                    <div class="metric-box__value">{pos_qty:.4f}</div>
                 </div>
                 <div class="metric-box">
                     <div class="metric-box__label">杠杆</div>
@@ -1305,7 +1446,7 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
                 yaxis=dict(title="USD", gridcolor="#1e1e1e"),
                 showlegend=False
             )
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
         with col2:
             trade_pnls = [t.pnl_usd for t in stats["trades"]]
@@ -1326,7 +1467,7 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
                 xaxis=dict(title="Trade #", gridcolor="#1e1e1e"),
                 yaxis=dict(title="USD", gridcolor="#1e1e1e")
             )
-            st.plotly_chart(fig2, use_container_width=True)
+            st.plotly_chart(fig2, width="stretch")
 
     # Recent trades table for this coin
     sym_trades_recent = list(reversed(stats["trades"][-20:]))
@@ -1420,41 +1561,42 @@ def render_balance_panel(state: DashboardState) -> None:
         mode_labels = {"equal": "等额", "weighted": "加权", "dynamic": "动态"}
         mode_label = mode_labels.get(state.allocation_mode, state.allocation_mode)
 
-        rows_html = []
-        for sym in state.allocations:
-            alloc = state.allocations[sym]
-            sym_color = SYMBOL_COLORS.get(sym, StarGold.GOLD)
-            usage_pct = (alloc.used_usd / alloc.allocated_usd * 100) if alloc.allocated_usd > 0 else 0
-            usage_color = StarGold.GREEN if usage_pct < 50 else (StarGold.ORANGE if usage_pct < 80 else StarGold.RED)
+        with st.expander(f"📊 资金分配详情 ({mode_label})"):
+            rows_html = []
+            for sym in state.allocations:
+                alloc = state.allocations[sym]
+                sym_color = SYMBOL_COLORS.get(sym, StarGold.GOLD)
+                usage_pct = (alloc.used_usd / alloc.allocated_usd * 100) if alloc.allocated_usd > 0 else 0
+                usage_color = StarGold.GREEN if usage_pct < 50 else (StarGold.ORANGE if usage_pct < 80 else StarGold.RED)
 
-            rows_html.append(
-                f"<tr>"
-                f"<td style='color:{sym_color}; font-weight:bold'>{sym.replace('USDT','')}</td>"
-                f"<td>{alloc.weight * 100:.1f}%</td>"
-                f"<td style='font-family:Courier New'>${alloc.allocated_usd:,.2f}</td>"
-                f"<td style='color:{usage_color}; font-family:Courier New'>${alloc.used_usd:,.2f}</td>"
-                f"<td style='color:{StarGold.GREEN}; font-family:Courier New'>${alloc.available_usd:,.2f}</td>"
-                f"<td style='font-family:Courier New'>${alloc.max_position_usd:,.0f}</td>"
-                f"</tr>"
-            )
+                rows_html.append(
+                    f"<tr>"
+                    f"<td style='color:{sym_color}; font-weight:bold'>{sym.replace('USDT','')}</td>"
+                    f"<td>{alloc.weight * 100:.1f}%</td>"
+                    f"<td style='font-family:Courier New'>${alloc.allocated_usd:,.2f}</td>"
+                    f"<td style='color:{usage_color}; font-family:Courier New'>${alloc.used_usd:,.2f}</td>"
+                    f"<td style='color:{StarGold.GREEN}; font-family:Courier New'>${alloc.available_usd:,.2f}</td>"
+                    f"<td style='font-family:Courier New'>${alloc.max_position_usd:,.0f}</td>"
+                    f"</tr>"
+                )
 
-        st.markdown(f"""
-        <div style="margin-bottom:8px; color:{StarGold.MUTED}; font-size:0.85em">
-            分配模式: <span style="color:{StarGold.GOLD}">{mode_label}</span> |
-            储备: 5% | 杠杆: 30x
-        </div>
-        <table class="signal-table">
-            <thead>
-                <tr>
-                    <th>币种</th><th>权重</th><th>分配</th>
-                    <th>已用</th><th>可用</th><th>最大持仓</th>
-                </tr>
-            </thead>
-            <tbody>
-                {"".join(rows_html)}
-            </tbody>
-        </table>
-        """, unsafe_allow_html=True)
+            st.markdown(f"""
+            <div style="margin-bottom:8px; color:{StarGold.MUTED}; font-size:0.85em">
+                分配模式: <span style="color:{StarGold.GOLD}">{mode_label}</span> |
+                储备: 5% | 杠杆: 30x
+            </div>
+            <table class="signal-table">
+                <thead>
+                    <tr>
+                        <th>币种</th><th>权重</th><th>分配</th>
+                        <th>已用</th><th>可用</th><th>最大持仓</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {"".join(rows_html)}
+                </tbody>
+            </table>
+            """, unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1833,19 +1975,39 @@ def main() -> None:
     # Try to read live state
     state = reader.read()
 
-    # Sidebar
-    with st.sidebar:
-        st.markdown(f"### ⚡ 6celue Console")
-        demo_mode = st.checkbox("Demo Mode", value=state is None)
+    last_good: DashboardState | None = st.session_state.get("last_good_state")
+    now = time.time()
+    state_age_sec = (now - state.last_update) if (state is not None and getattr(state, "last_update", 0.0) > 0) else None
+    state_valid = bool(state is not None and getattr(state, "agents", None) and state.last_update > 0)
+    state_fresh = bool(state_age_sec is not None and state_age_sec <= 30)
+
+    if state is None or not state_valid:
+        if last_good is not None:
+            state = last_good
+            st.warning("⚠️ 数据同步中：本次状态不可用，已展示上一份快照。", icon="⚠️")
+        else:
+            st.warning("🔌 Trading engine not running. Please start the trading engine to see real data.", icon="⚠️")
+            from dashboard.state import DashboardState
+            state = DashboardState()
+            state.dry_run = True
+    else:
+        if state_fresh or last_good is None:
+            st.session_state["last_good_state"] = state
+
+    # Always render the top navigation ticker at the top-level (not inside columns)
+    render_price_ticker(state, symbols=DEFAULT_SYMBOLS)
+
+    left_col, right_col = st.columns([0.7, 4.3], gap="medium")
+
+    with left_col:
+        st.markdown('<div class="left-panel">', unsafe_allow_html=True)
+        st.markdown('<div class="left-card"><div class="left-card__title">⚡ 6celue Console</div>', unsafe_allow_html=True)
+        refresh_rate = REFRESH_SECONDS
         auto_refresh = st.checkbox("Auto Refresh", value=True)
         if auto_refresh:
             refresh_rate = st.slider("Refresh Interval (sec)", 1, 30, REFRESH_SECONDS)
+        st.markdown('</div>', unsafe_allow_html=True)
 
-        st.markdown("---")
-        st.markdown(f"**Omega Threshold**: {OMEGA_THRESHOLD}")
-        st.markdown(f"**Leverage**: 30x")
-        st.markdown(f"**Risk/Trade**: 1.5%")
-        st.markdown("---")
         state_age_sec = (time.time() - state.last_update) if state and state.last_update > 0 else None
         if state_age_sec is None:
             freshness_label = "未连接"
@@ -1859,6 +2021,8 @@ def main() -> None:
         else:
             freshness_label = f"陈旧 ({state_age_sec:.0f}s)"
             freshness_color = StarGold.RED
+
+        st.markdown('<div class="left-card"><div class="left-card__title">系统状态</div>', unsafe_allow_html=True)
         st.markdown(
             f'<div style="margin-bottom:8px; font-size:0.9em;">'
             f'数据状态: <span style="color:{freshness_color}; font-weight:700;">{freshness_label}</span>'
@@ -1872,11 +2036,11 @@ def main() -> None:
             f'<span style="color:{StarGold.MUTED}; font-size:0.8em">'
             f'Last Updated: {_ts_fmt(state.last_update) if state else "—"}'
             f'</span>',
-            unsafe_allow_html=True
+            unsafe_allow_html=True,
         )
+        st.markdown('</div>', unsafe_allow_html=True)
 
-        st.markdown("---")
-        st.markdown("### 🚨 Event Mode")
+        st.markdown('<div class="left-card"><div class="left-card__title">🚨 Event Mode</div>', unsafe_allow_html=True)
         current_event = state.event_state if state else EventState()
         mode_color = {
             "NORMAL": StarGold.GREEN,
@@ -1893,47 +2057,121 @@ def main() -> None:
             f"执行方式: <span style='color:{StarGold.GOLD}; font-weight:700'>{'自动' if current_event.execution_mode == 'auto' else '手动'}</span>",
             unsafe_allow_html=True,
         )
-        if current_event.execution_mode == "auto":
-            cooldown_remaining = max(0, int(float(current_event.auto_cooldown_until or 0.0) - time.time()))
-            cooldown_text = (
-                f"冷却中 {cooldown_remaining // 60}m {cooldown_remaining % 60}s"
-                if cooldown_remaining > 0 else "可自动执行"
-            )
-            st.caption(
-                f"自动保护: 置信度≥70% 且连续确认≥2 次 | 当前连续确认: {current_event.auto_ready_streak}"
-            )
-            st.caption(f"自动冷却: {cooldown_text}")
-        if current_event.reason:
-            st.caption(f"原因: {current_event.reason}")
+        display_bias = current_event.bias
+        display_confidence = float(current_event.confidence or 0.0)
+        if state and (display_confidence <= 1e-9) and (str(display_bias).upper() == "WAIT"):
+            core_weights = {"BTCUSDT": 1.0, "ETHUSDT": 0.9, "SOLUSDT": 0.8}
+            core_score = 0.0
+            for sym, w in core_weights.items():
+                snap = state.agents.get(sym)
+                if not snap:
+                    continue
+                pct = float(getattr(snap, "price_change_percent", 0.0) or getattr(snap, "price_change_pct", 0.0) or 0.0)
+                omega = float(getattr(snap, "omega", 0.0) or 0.0)
+                signal = 0.0
+                if pct >= 0.35:
+                    signal += 1.0
+                elif pct <= -0.35:
+                    signal -= 1.0
+                if omega >= 2.8:
+                    signal += 0.5
+                elif 0 < omega <= 1.2:
+                    signal -= 0.5
+                core_score += w * signal
+            if core_score > 1.0:
+                display_bias = "LONG"
+                display_confidence = min(0.9, 0.4 + min(core_score, 2.0) * 0.15)
+            elif core_score < -1.0:
+                display_bias = "SHORT"
+                display_confidence = min(0.9, 0.4 + min(abs(core_score), 2.0) * 0.15)
+            else:
+                display_bias = "WAIT"
+                display_confidence = 0.0
+
         bias_color = {
             "LONG": StarGold.GREEN,
             "SHORT": StarGold.RED,
             "WAIT": StarGold.ORANGE,
-        }.get(current_event.bias, StarGold.MUTED)
+        }.get(str(display_bias).upper(), StarGold.MUTED)
         st.markdown(
-            f"建议方向: <span style='color:{bias_color}; font-weight:700'>{current_event.bias}</span>"
-            f" <span style='color:{StarGold.MUTED}'>({current_event.confidence:.0%})</span>",
+            "趋势判断: "
+            f"<span style='color:{bias_color}; font-weight:800'>{str(display_bias).upper()}</span> "
+            f"<span style='color:{StarGold.MUTED}'>({display_confidence:.0%})</span>",
             unsafe_allow_html=True,
         )
         if current_event.bias_reason:
-            st.caption(f"判向依据: {current_event.bias_reason}")
-        execute_ready_color = StarGold.GREEN if current_event.ready_to_execute else StarGold.ORANGE
+            st.caption(f"依据: {current_event.bias_reason}")
+
+        ready_color = StarGold.GREEN if current_event.ready_to_execute else StarGold.ORANGE
         st.markdown(
-            f"执行条件: <span style='color:{execute_ready_color}; font-weight:700'>{'已满足' if current_event.ready_to_execute else '观察中'}</span>",
+            "事件监控: "
+            f"<span style='color:{ready_color}; font-weight:800'>{'可执行' if current_event.ready_to_execute else '观察中'}</span> "
+            f"<span style='color:{StarGold.MUTED}'>[{current_event.status} | {_short_ts(state.last_update) if state else '—'}]</span>",
             unsafe_allow_html=True,
         )
         if current_event.candidate_symbols:
-            st.caption(f"候选核心币: {', '.join(sym.replace('USDT', '') for sym in current_event.candidate_symbols)}")
+            st.caption("候选币: " + ", ".join(s.replace("USDT", "") for s in current_event.candidate_symbols))
         if current_event.execute_hint:
-            st.caption(f"执行建议: {current_event.execute_hint}")
+            st.caption(f"建议: {current_event.execute_hint}")
         if current_event.message:
-            message_items = [item.strip() for item in str(current_event.message).split(",") if item.strip()]
-            if len(message_items) <= 1:
-                st.caption(f"执行结果: {current_event.message}")
-            else:
-                st.markdown("执行结果:")
-                for item in message_items[:8]:
-                    st.caption(f"- {item}")
+            st.caption(f"消息: {current_event.message}")
+        if current_event.updated_at:
+            st.caption(f"更新: {_ts_fmt(current_event.updated_at)}")
+        if current_event.last_applied_at:
+            st.caption(f"应用: {_ts_fmt(current_event.last_applied_at)}")
+        if current_event.execution_mode == "auto":
+            cooldown_remaining = max(0, int(float(current_event.auto_cooldown_until or 0.0) - time.time()))
+            cd_text = (
+                f"冷却 {cooldown_remaining // 60}m {cooldown_remaining % 60}s"
+                if cooldown_remaining > 0 else "无冷却"
+            )
+            st.caption(f"自动确认: {current_event.auto_ready_streak} | {cd_text}")
+        if current_event.reason:
+            st.caption(f"原因: {current_event.reason}")
+
+        # Alpha Override Status Display
+        try:
+            from engine.alpha_override import BTCDirectionManager
+            btc_stats = BTCDirectionManager.get_stats()
+            if btc_stats["direction"] != "UNKNOWN":
+                btc_color = {
+                    "LONG": StarGold.GREEN,
+                    "SHORT": StarGold.RED,
+                    "FLAT": StarGold.ORANGE,
+                }.get(btc_stats["direction"], StarGold.MUTED)
+                
+                override_pct = 0
+                if btc_stats["conflict_count"] > 0:
+                    override_pct = (btc_stats["override_count"] / btc_stats["conflict_count"]) * 100
+                
+                st.markdown('<div class="left-card"><div class="left-card__title">🎯 Alpha Override</div>', unsafe_allow_html=True)
+                st.markdown(
+                    f"BTC方向: <span style='color:{btc_color}; font-weight:700'>{btc_stats['direction']}</span><br>"
+                    f"Omega: <span style='color:{StarGold.GOLD}'>{btc_stats['omega']:.2f}</span><br>"
+                    f"冲突次数: {btc_stats['conflict_count']} | 触发: {btc_stats['override_count']}<br>"
+                    f"触发率: <span style='color:{StarGold.GOLD}'>{override_pct:.1f}%</span>",
+                    unsafe_allow_html=True,
+                )
+                st.markdown('</div>', unsafe_allow_html=True)
+        except Exception:
+            pass
+
+        # Black-Box-Opener: 今日过滤信号统计
+        if state and state.signals:
+            today = int(time.time() // 86400)
+            today_signals = [s for s in state.signals if int(s.timestamp // 86400) == today]
+            rejected_signals = [s for s in today_signals if s.action == "rejected"]
+            alpha_rejected = [s for s in rejected_signals if "Alpha_Override" in (s.reject_reason or "")]
+
+            if rejected_signals:
+                st.markdown('<div class="left-card"><div class="left-card__title">🛡️ 今日过滤统计</div>', unsafe_allow_html=True)
+                st.markdown(
+                    f"总拒绝信号: <span style='color:{StarGold.RED}'>{len(rejected_signals)}</span><br>"
+                    f"Alpha冲突拦截: <span style='color:{StarGold.ORANGE}'>{len(alpha_rejected)}</span><br>"
+                    f"通过信号: <span style='color:{StarGold.GREEN}'>{len([s for s in today_signals if s.action == 'executed'])}</span>",
+                    unsafe_allow_html=True,
+                )
+                st.markdown('</div>', unsafe_allow_html=True)
 
         event_reason = st.text_input(
             "Event Reason",
@@ -1951,84 +2189,50 @@ def main() -> None:
         if execution_mode_ui != current_event.execution_mode:
             state.event_state = _set_event_execution_mode(current_event, execution_mode_ui)
             st.rerun()
-        suggested_mode = ""
-        if current_event.bias == "LONG":
-            suggested_mode = "FORCE_LONG"
-        elif current_event.bias == "SHORT":
-            suggested_mode = "FORCE_SHORT"
-        suggestion_ready = bool(suggested_mode) and current_event.ready_to_execute and current_event.confidence >= 0.55
-        if st.button(
-            "按建议执行",
-            use_container_width=True,
-            disabled=not suggestion_ready,
-            help="需要 bias 为 LONG/SHORT 且系统判定已满足执行条件",
-        ):
-            state.event_state = _request_event_mode(
-                suggested_mode,
-                current_event,
-                f"suggested:{current_event.bias} | {event_reason}",
-            )
-            st.rerun()
         col1, col2 = st.columns(2)
         with col1:
-            if st.button("恢复正常", use_container_width=True):
+            if st.button("恢复正常", width="stretch"):
                 state.event_state = _request_event_mode("NORMAL", current_event, event_reason)
                 st.rerun()
-            if st.button("监控模式", use_container_width=True):
+            if st.button("监控模式", width="stretch"):
                 state.event_state = _request_event_mode("EVENT_MONITORING", current_event, event_reason)
                 st.rerun()
-            if st.button("强制做多", use_container_width=True):
+            if st.button("强制做多", width="stretch"):
                 state.event_state = _request_event_mode("FORCE_LONG", current_event, event_reason)
                 st.rerun()
         with col2:
-            if st.button("强制做空", use_container_width=True):
+            if st.button("强制做空", width="stretch"):
                 state.event_state = _request_event_mode("FORCE_SHORT", current_event, event_reason)
                 st.rerun()
-            if st.button("紧急平仓", use_container_width=True):
+            if st.button("紧急平仓", width="stretch"):
                 state.event_state = _request_event_mode("PANIC_EXIT", current_event, event_reason)
                 st.rerun()
+        st.markdown('</div>', unsafe_allow_html=True)
+        st.markdown('</div>', unsafe_allow_html=True)
 
-    if state is None:
-        st.warning("🔌 Trading engine not running. Please start the trading engine to see real data.", icon="⚠️")
-        # Create an empty state instead of returning
-        from dashboard.state import DashboardState
-        state = DashboardState()
-        # Set some default values to avoid errors
-        state.dry_run = True
-    
-    if demo_mode:
-        st.warning("📡 Demo Mode is disabled. Only real data will be displayed.", icon="ℹ️")
-        demo_mode = False
+    with right_col:
+        render_summary(state)
 
-    # Render price ticker at the top
-    render_price_ticker(state)
-    
-    # Render all panels
-    render_summary(state)
+        render_balance_panel(state)
 
-    # Account balance & fund allocation
-    render_balance_panel(state)
+        render_agent_cards(state, symbols=DEFAULT_SYMBOLS, cols_per_row=4, compact=False)
 
-    render_agent_cards(state)
+        render_coin_detail(state)
 
-    # Per-coin detail panel (收益详情 & 数据指标)
-    render_coin_detail(state)
+        with st.expander("图表", expanded=False):
+            render_omega_charts(state, symbols=DEFAULT_SYMBOLS)
+            render_price_charts(state, symbols=DEFAULT_SYMBOLS)
 
-    # Combined layout for charts and risk data
-    render_omega_charts(state)
-
-    render_price_charts(state)
-
-    # Tabs for history, review
-    tab1, tab2, tab3, tab4 = st.tabs(["📋 信号历史", "💰 交易记录", "📊 每日复盘", "🔍 诊断终端"])
-    with tab1:
-        render_signal_history(state)
-    with tab2:
-        render_trade_history(state)
-    with tab3:
-        render_daily_review(state)
-    with tab4:
-        render_diagnostic_terminal()
+        with st.expander("历史与复盘", expanded=False):
+            tab1, tab2, tab3, tab4 = st.tabs(["📋 信号历史", "💰 交易记录", "📊 每日复盘", "🔍 诊断终端"])
+            with tab1:
+                render_signal_history(state)
+            with tab2:
+                render_trade_history(state)
+            with tab3:
+                render_daily_review(state)
+            with tab4:
+                render_diagnostic_terminal()
 
     # Auto-refresh
     if auto_refresh:
@@ -2043,9 +2247,16 @@ def render_diagnostic_terminal() -> None:
     st.markdown('<div class="section-header">🔍 诊断终端</div>', unsafe_allow_html=True)
     
     # 读取诊断日志文件
-    log_path = "/Users/xinquanwang/Star_Goal_Factory/claude star/7/6celue/shared/vault/stargold/diagnostics.log"
-    if Path(log_path).exists():
-        with open(log_path, "r") as f:
+    from dashboard.state import STATE_DIR
+    candidates = []
+    env_path = (os.environ.get("V5_DIAGNOSTICS_LOG") or os.environ.get("STARGOLD_DIAGNOSTICS_LOG") or "").strip()
+    if env_path:
+        candidates.append(Path(env_path))
+    candidates.append(_ROOT / "shared" / "vault" / "stargold" / "diagnostics.log")
+    candidates.append(STATE_DIR / "diagnostics.log")
+    log_path = next((p for p in candidates if p.exists()), None)
+    if log_path:
+        with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
             log_content = f.read()
         
         # 只显示最近1小时的日志

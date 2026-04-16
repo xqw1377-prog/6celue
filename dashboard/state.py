@@ -9,14 +9,46 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+try:
+    import filelock
+    HAS_FILELOCK = True
+except ImportError:
+    HAS_FILELOCK = False
 
-# Use absolute path to avoid issues with working directory
-STATE_DIR = Path(__file__).parent.parent / "data" / "dashboard_state"
+
+def _is_writable_dir(p: Path) -> bool:
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+        test_path = p / f".writetest.{os.getpid()}.{time.time_ns()}"
+        with open(test_path, "w", encoding="utf-8") as f:
+            f.write("ok")
+            f.flush()
+            os.fsync(f.fileno())
+        test_path.unlink(missing_ok=True)
+        return True
+    except Exception:
+        return False
+
+
+_state_dir_env = (os.environ.get("V5_STATE_DIR") or "").strip()
+if _state_dir_env:
+    STATE_DIR = Path(_state_dir_env)
+else:
+    _local_appdata = os.environ.get("LOCALAPPDATA")
+    if _local_appdata:
+        _candidate = Path(_local_appdata) / "6celue" / "dashboard_state"
+    else:
+        _candidate = Path.home() / "AppData" / "Local" / "6celue" / "dashboard_state"
+    if _is_writable_dir(_candidate):
+        STATE_DIR = _candidate
+    else:
+        STATE_DIR = Path(__file__).absolute().parents[1] / "data" / "dashboard_state"
 EVENT_STATE_PATH = STATE_DIR / "event_state.json"
 
 
@@ -35,6 +67,7 @@ class TradeRecord:
     closed_at: float = 0.0
     omega_at_entry: float = 0.0
     signal_type: str = ""
+    exit_reason_cn: str = ""
 
 
 @dataclass
@@ -48,6 +81,7 @@ class SignalRecord:
     entry_price: float = 0.0
     action: str = ""  # "executed", "rejected", "cooldown"
     reject_reason: str = ""
+    signal_tier: str = ""  # "S", "A", "B" for Dynamic-Gearbox
 
 
 @dataclass
@@ -78,6 +112,7 @@ class AgentSnapshot:
     total_trades: int = 0
     winning_trades: int = 0
     timestamp: float = 0.0
+    v5_state: dict = field(default_factory=dict)  # V5 trader internal state for Zero-Liquidation display
 
 
 @dataclass
@@ -197,6 +232,7 @@ class StateWriter:
     def __init__(self, state_dir: Path | str = STATE_DIR) -> None:
         self._dir = Path(state_dir)
         self._dir.mkdir(parents=True, exist_ok=True)
+        self._flush_lock = threading.Lock()
         # Try to load existing state
         path = self._dir / "state.json"
         if path.exists():
@@ -255,14 +291,26 @@ class StateWriter:
             self._state.signals = self._state.signals[-1000:]
 
     def flush(self) -> None:
-        """Atomic write of state to disk."""
-        self._state.last_update = time.time()
-        data = _serialize(self._state)
-        path = self._dir / "state.json"
-        tmp = self._dir / "state.json.tmp"
-        with open(tmp, "w") as f:
-            json.dump(data, f)
-        os.replace(tmp, path)
+        """Write state to disk."""
+        with self._flush_lock:
+            self._state.last_update = time.time()
+            data = _serialize(self._state)
+            self._dir.mkdir(parents=True, exist_ok=True)
+            path = self._dir / "state.json"
+            last_err: Exception | None = None
+            for i in range(20):
+                try:
+                    with open(path, "w", encoding="utf-8") as f:
+                        json.dump(data, f)
+                        f.flush()
+                        os.fsync(f.fileno())
+                    return
+                except Exception as e:
+                    last_err = e
+                    time.sleep(0.05 * (i + 1))
+            if last_err is not None:
+                raise last_err
+            return
 
 
 class StateReader:
@@ -273,14 +321,36 @@ class StateReader:
 
     def read(self) -> DashboardState | None:
         path = self._dir / "state.json"
+        lock_path = self._dir / "state.json.lock"
         if not path.exists():
             return None
-        try:
-            with open(path) as f:
-                data = json.load(f)
-            return _deserialize(data)
-        except (json.JSONDecodeError, KeyError):
-            return None
+        last_err: Exception | None = None
+        for i in range(10):
+            try:
+                if HAS_FILELOCK:
+                    try:
+                        self._dir.mkdir(parents=True, exist_ok=True)
+                        try:
+                            lock_path.touch(exist_ok=True)
+                            lock = filelock.FileLock(lock_path)
+                            with lock.acquire(timeout=1.0):
+                                with open(path) as f:
+                                    data = json.load(f)
+                        except FileNotFoundError:
+                            with open(path) as f:
+                                data = json.load(f)
+                    except Exception:
+                        with open(path) as f:
+                            data = json.load(f)
+                else:
+                    with open(path) as f:
+                        data = json.load(f)
+                return _deserialize(data)
+            except Exception as e:
+                last_err = e
+                time.sleep(0.03 * (i + 1))
+        _ = last_err
+        return None
 
 
 def _agent_kwargs(snap: dict[str, Any]) -> dict[str, Any]:
@@ -361,15 +431,37 @@ def _deserialize(data: dict[str, Any]) -> DashboardState:
 def read_event_state(state_dir: Path | str = STATE_DIR) -> EventState:
     base_dir = Path(state_dir)
     path = base_dir / EVENT_STATE_PATH.name
+    lock_path = base_dir / f"{EVENT_STATE_PATH.name}.lock"
+    base_dir.mkdir(parents=True, exist_ok=True)
     if not path.exists():
-        return EventState()
-    try:
-        with open(path) as f:
-            data = json.load(f)
-        if isinstance(data, dict):
-            return EventState(**data)
-    except (json.JSONDecodeError, OSError, TypeError):
-        pass
+        try:
+            write_event_state(EventState(), state_dir=base_dir)
+        except Exception:
+            return EventState()
+    last_err: Exception | None = None
+    for i in range(10):
+        try:
+            if HAS_FILELOCK:
+                try:
+                    base_dir.mkdir(parents=True, exist_ok=True)
+                    lock_path.touch(exist_ok=True)
+                    lock = filelock.FileLock(lock_path)
+                    with lock.acquire(timeout=1.0):
+                        with open(path) as f:
+                            data = json.load(f)
+                except Exception:
+                    with open(path) as f:
+                        data = json.load(f)
+            else:
+                with open(path) as f:
+                    data = json.load(f)
+            if isinstance(data, dict):
+                return EventState(**data)
+            return EventState()
+        except (json.JSONDecodeError, OSError, TypeError) as e:
+            last_err = e
+            time.sleep(0.03 * (i + 1))
+    _ = last_err
     return EventState()
 
 
@@ -377,7 +469,111 @@ def write_event_state(event_state: EventState, state_dir: Path | str = STATE_DIR
     base_dir = Path(state_dir)
     base_dir.mkdir(parents=True, exist_ok=True)
     path = base_dir / EVENT_STATE_PATH.name
-    tmp = base_dir / f"{EVENT_STATE_PATH.stem}.json.tmp"
-    with open(tmp, "w") as f:
-        json.dump(asdict(event_state), f)
-    os.replace(tmp, path)
+    last_err: Exception | None = None
+    for i in range(10):
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(asdict(event_state), f)
+                f.flush()
+                os.fsync(f.fileno())
+            return
+        except Exception as e:
+            last_err = e
+            time.sleep(0.05 * (i + 1))
+    if last_err is not None:
+        raise last_err
+
+
+def verify_state_stability(state_dir: Path | str = STATE_DIR, duration_sec: int = 60, check_interval_sec: int = 10) -> dict:
+    """
+    自检函数：验证 state.json 写入是否稳定。
+
+    监控 last_update 是否持续递增。考虑到读时刻可能刚好落在 heartbeat 写入前，
+    采用窗口内轮询方式减少误判。
+    """
+    import logging
+    logger = logging.getLogger("state_stability")
+
+    state_path = Path(state_dir) / "state.json"
+    logger.info(f"[StateStability] 监控路径: {state_path}")
+    logger.info(f"[StateStability] 开始自检: 持续{duration_sec}秒, 检查间隔{check_interval_sec}秒")
+
+    expected_checks = max(1, int(duration_sec // max(1, check_interval_sec)))
+    target_increments = max(0, expected_checks - 1)
+    required_increments = max(0, target_increments - 2)
+
+    poll_interval_s = 0.5
+    window_grace_s = 2.0
+
+    checks: list[dict] = []
+    last_update: float | None = None
+    success_count = 0
+
+    start_time = time.time()
+    for idx in range(expected_checks):
+        window_deadline = time.time() + check_interval_sec + window_grace_s
+        observed = False
+        last_err: str | None = None
+
+        while time.time() < window_deadline and (time.time() - start_time) <= duration_sec + window_grace_s:
+            try:
+                with open(state_path, "r") as f:
+                    data = json.load(f)
+                current_update = float(data.get("last_update", 0) or 0.0)
+
+                if last_update is None:
+                    last_update = current_update
+                    checks.append(
+                        {"index": idx, "timestamp": time.time(), "last_update": current_update, "baseline": True}
+                    )
+                    logger.info(f"[StateStability] 初始 last_update: {current_update}")
+                    observed = True
+                    break
+
+                if current_update > last_update + 1e-6:
+                    checks.append(
+                        {
+                            "index": idx,
+                            "timestamp": time.time(),
+                            "last_update": current_update,
+                            "increasing": True,
+                            "delta": current_update - last_update,
+                        }
+                    )
+                    logger.info(f"[StateStability] ✓ last_update: {last_update:.3f} -> {current_update:.3f}")
+                    last_update = current_update
+                    success_count += 1
+                    observed = True
+                    break
+
+            except Exception as e:
+                last_err = str(e)
+
+            time.sleep(poll_interval_s)
+
+        if not observed:
+            checks.append(
+                {"index": idx, "timestamp": time.time(), "last_update": last_update, "increasing": False, "error": last_err}
+            )
+            logger.warning("[StateStability] 写入停滞/读取失败 (窗口 %d/%d)", idx + 1, expected_checks)
+
+        if (time.time() - start_time) >= duration_sec:
+            break
+
+    is_stable = success_count >= required_increments
+    result = {
+        "stable": is_stable,
+        "total_checks": len(checks),
+        "success_count": success_count,
+        "expected_checks": expected_checks,
+        "required_increments": required_increments,
+        "duration_sec": duration_sec,
+        "checks": checks,
+    }
+
+    if is_stable:
+        logger.info(f"[StateStability] ✅ 自检通过! ({success_count}/{target_increments} 次递增)")
+    else:
+        logger.warning(f"[StateStability] ❌ 自检失败! ({success_count}/{target_increments} 次递增)")
+
+    return result

@@ -2,6 +2,7 @@
   "strategy_id": "doge02_golden",
   "display_name": "DOGE02 Golden",
   "version": 5,
+  "status": "fully_optimized",
   "description": "DOGE v5 多维精调优化。年化 853->1014%(+19%), WR 52.5->57.5%(+5.0%), R/DD 59.9->85.3(+42%)。DD从14.2->11.9%, PF从4.8->8.0。confirm_bars=1 + maxhold=720。",
   "lineage": {
     "base": "doge02_v4",

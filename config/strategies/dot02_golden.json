@@ -2,7 +2,8 @@
   "strategy_id": "dot02_golden",
   "display_name": "DOT02 Golden",
   "version": 5,
-  "description": "DOT v5 多维精调优化。年化 457->609%(+33%), WR 50.4->54.9%(+4.4%), R/DD 27.5->31.0。confirm_bars=1 过滤假突破, Omega下限1.6放入更多高质量信号。",
+  "status": "borrowed_from_btc",
+  "description": "DOT v5 借用BTC配置。WR=54.9%, ann=609%, DD=19.7%。待获取数据后独立优化。",
   "lineage": {
     "base": "dot02_v4",
     "optimization_method": "V5 三轮精调: 出场4D(ATR*Trail*MaxRR*Cool) -> 信号5D(Omega_lo*Omega_hi*vol*edge*kappa) -> confirm+maxhold",

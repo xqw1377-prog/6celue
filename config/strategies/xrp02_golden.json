@@ -2,6 +2,7 @@
   "strategy_id": "xrp02_golden",
   "display_name": "XRP02 Golden",
   "version": 5,
+  "status": "fully_optimized",
   "description": "XRP v5 多维精调优化。年化 989->970%(-2%), WR 54.4->59.0%(+4.6%), R/DD 63.4->83.1(+31%)。DD从15.6->11.7%, PF从4.9->8.2。牺牲微量年化换取大幅风控提升。",
   "lineage": {
     "base": "xrp02_v4",

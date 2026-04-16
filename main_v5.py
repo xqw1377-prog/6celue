@@ -39,13 +39,33 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from dotenv import load_dotenv
+_ROOT = Path(__file__).absolute().parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+for _p in list(sys.path):
+    try:
+        if not _p:
+            continue
+        try:
+            if Path(_p).absolute() == _ROOT:
+                continue
+        except Exception:
+            pass
+        rp = str(Path(_p).resolve()).lower()
+        if "\\6celue_v5\\" in rp and ".venv\\" not in rp and "_old" not in rp:
+            sys.path.remove(_p)
+    except Exception:
+        pass
 
-DEFAULT_LEVERAGE = 30
-HEARTBEAT_INTERVAL_S = 5
-from dashboard.state import AccountBalance, AgentSnapshot, EventState, FundAllocation, SignalRecord, StateWriter, TradeRecord, read_event_state
+from dotenv import find_dotenv, load_dotenv
+
+DEFAULT_LEVERAGE = 60
+HEARTBEAT_INTERVAL_S = 10
+from dashboard.state import AccountBalance, AgentSnapshot, DashboardState, EventState, FundAllocation, SignalRecord, StateWriter, TradeRecord, read_event_state, verify_state_stability
+from dashboard.state import STATE_DIR as DASHBOARD_STATE_DIR
 from engine.trader import V4LiveTrader, Bar, EventType, TradeEvent
 from engine.risk_manager import RiskManager, PositionRisk
+from engine.alpha_override import BTCDirectionManager
 from exchange.binance_client import BinanceClient
 from exchange.binance_ws import MultiStreamManager
 from utils.logger import setup_logging
@@ -66,6 +86,12 @@ DEFAULT_SYMBOLS = [
     "LTCUSDT",
     "TAOUSDT",
     "AAVEUSDT",
+    "ZECUSDT",
+    "ENJUSDT",
+    "AVAXUSDT",
+    "WLDUSDT",
+    "NEARUSDT",
+    "SUIUSDT",
 ]
 
 ROOT = Path(__file__).resolve().parent
@@ -77,6 +103,32 @@ EVENT_STOP_BUFFER_PCT = 0.012
 AUTO_EVENT_MIN_CONFIDENCE = 0.70
 AUTO_EVENT_READY_STREAK = 2
 AUTO_EVENT_COOLDOWN_SECONDS = 1800
+
+# [P1] 杠杆熔断配置
+DEFAULT_MAX_LEVERAGE = 50          # 默认最高50x
+HIGH_CONFIDENCE_MAX_LEVERAGE = 60  # 高信心最高60x
+SIGNAL_STRENGTH_THRESHOLD = 3.0    # 高信心信号强度阈值
+RELATIVE_STRENGTH_THRESHOLD = 1.5  # 相对强弱阈值
+
+
+def _ensure_entry_time(v5_state: dict, exchange_update_time: float) -> dict:
+    """If v5_state.position has no entry_time, inject exchange updateTime as fallback."""
+    if not isinstance(v5_state, dict):
+        return v5_state
+    pos = v5_state.get("position")
+    if isinstance(pos, dict) and pos.get("entry_time"):
+        return v5_state  # already has entry_time
+    if exchange_update_time > 0:
+        # Binance updateTime is in milliseconds
+        if pos is None:
+            v5_state = dict(v5_state)
+            v5_state["position"] = {"entry_time": exchange_update_time / 1000.0}
+        else:
+            pos = dict(pos)
+            pos["entry_time"] = exchange_update_time / 1000.0
+            v5_state = dict(v5_state)
+            v5_state["position"] = pos
+    return v5_state
 
 
 def _load_streak_state() -> dict[str, Any]:
@@ -137,6 +189,7 @@ async def _backfill_trade_history_from_exchange(
     state_writer: StateWriter,
     client: BinanceClient,
     symbols: list[str],
+    start_ts: float,
 ) -> int:
     """Backfill missing completed trades from recent Binance user trade history."""
     existing_ids = {t.signal_id for t in state_writer._state.trades}
@@ -144,7 +197,8 @@ async def _backfill_trade_history_from_exchange(
 
     for symbol in symbols:
         try:
-            user_trades = await client.get_user_trades(symbol, limit=50)
+            user_trades = await client.get_user_trades(symbol, limit=100)
+            logger.info("[%s] Trade backfill: fetched %d trades", symbol, len(user_trades))
         except Exception as e:
             logger.warning("[%s] Trade history backfill failed: %s", symbol, e)
             continue
@@ -165,7 +219,10 @@ async def _backfill_trade_history_from_exchange(
             buyer = bool(trade.get("buyer", False))
             side = str(trade.get("side", "") or ("BUY" if buyer else "SELL"))
             closed_at = trade_time_ms / 1000 if trade_time_ms > 0 else time.time()
+            if closed_at < float(start_ts or 0.0):
+                continue
             outcome = "tp" if realized_pnl > 0 else "sl"
+            logger.info("[%s] Trade backfill: found trade id=%s pnl=%.4f outcome=%s", symbol, signal_id, realized_pnl, outcome)
 
             hist_trade = TradeRecord(
                 signal_id=signal_id,
@@ -180,6 +237,7 @@ async def _backfill_trade_history_from_exchange(
                 closed_at=closed_at,
                 omega_at_entry=0.0,
                 signal_type="V5_HIST_SYNC",
+                exit_reason_cn="历史补账",
             )
             state_writer.record_trade(hist_trade)
             existing_ids.add(signal_id)
@@ -215,8 +273,9 @@ class V5TradingAgent:
         trader: V4LiveTrader,
         binance_client: BinanceClient,
         dry_run: bool = True,
-        leverage: int = 30,
-        max_notional_usd: float = 10.0,
+        leverage: int = DEFAULT_LEVERAGE,
+        max_notional_usd: float = 1200.0,
+        risk_usd: float = 20.0,
         state_writer: Optional[StateWriter] = None,
         risk_manager: Optional[RiskManager] = None,
     ) -> None:
@@ -226,6 +285,7 @@ class V5TradingAgent:
         self.dry_run = dry_run
         self.leverage = leverage
         self.max_notional_usd = max_notional_usd
+        self.risk_usd = risk_usd
         self.state_writer = state_writer
         self.risk_manager = risk_manager
         self.state = V5AgentState(
@@ -368,6 +428,7 @@ class V5TradingAgent:
             closed_at=closed_at,
             omega_at_entry=0.0,
             signal_type=signal_type,
+            exit_reason_cn="断线同步",
         )
         self.state_writer.record_trade(trade)
         self.state_writer.flush()
@@ -435,7 +496,7 @@ class V5TradingAgent:
             ]
             protective_orders.extend(
                 o for o in open_algo_orders
-                if str(o.get("orderType", "")).upper() in {"STOP_MARKET", "TAKE_PROFIT_MARKET"}
+                if str(o.get("type", o.get("orderType", ""))).upper() in {"STOP_MARKET", "TAKE_PROFIT_MARKET"}
             )
 
             if local_open and not exchange_pos:
@@ -645,13 +706,17 @@ class V5TradingAgent:
 
         if evt.event in (EventType.OPEN_LONG, EventType.OPEN_SHORT):
             await self._handle_open(evt)
+        elif evt.event == EventType.CLOSE_MAX_RR:
+            await self._handle_harvest_reduce(evt)
         elif evt.event in (
             EventType.CLOSE_STOP,
             EventType.CLOSE_TRAIL,
-            EventType.CLOSE_MAX_RR,
             EventType.CLOSE_TIMEOUT,
+            EventType.CLOSE_BTC_REVERSAL,
         ):
             await self._handle_close(evt)
+        elif evt.event == EventType.REDUCE_BTC_REVERSAL:
+            await self._handle_reduce(evt)
         elif evt.event == EventType.TRAIL_UPDATE:
             self._logger.info(
                 "[%s] Trailing stop updated: new_stop=%.8f best_r=%.2f",
@@ -712,6 +777,67 @@ class V5TradingAgent:
         self.state.entry_price = evt.entry_price
         self.state.position_open = True
 
+        # [GUARD] 反向持仓自动平仓：开新仓前如有反向仓位，先平掉
+        if not self.dry_run:
+            try:
+                existing_pos = await self.client.get_position(self.symbol)
+                if existing_pos:
+                    existing_amt = float(existing_pos.get("positionAmt", 0) or 0)
+                    if abs(existing_amt) > 1e-12:
+                        existing_side = "LONG" if existing_amt > 0 else "SHORT"
+                        new_side = evt.side.value
+                        if existing_side != new_side:
+                            # 先平掉反向仓位
+                            close_side = "SELL" if existing_side == "LONG" else "BUY"
+                            close_position_side = existing_side
+                            close_qty = abs(existing_amt)
+                            self._logger.warning(
+                                "[%s] REVERSE_CLOSE: Closing %s (qty=%.6f) before opening %s",
+                                self.symbol, existing_side, close_qty, new_side,
+                            )
+                            try:
+                                await self.client.cancel_all_orders(self.symbol)
+                            except Exception as e:
+                                self._logger.warning("[%s] cancel_all before reverse close: %s", self.symbol, e)
+                            close_order = await self.client.place_market_order(
+                                self.symbol, close_side, close_qty,
+                                position_side=existing_side,
+                            )
+                            if close_order.error:
+                                self._logger.error(
+                                    "[%s] REVERSE_CLOSE failed: %s, aborting new open",
+                                    self.symbol, close_order.error,
+                                )
+                                self.state.position_open = False
+                                return
+                            self._logger.info(
+                                "[%s] REVERSE_CLOSE done: closed %s qty=%.6f, now opening %s",
+                                self.symbol, existing_side, close_qty, new_side,
+                            )
+                            # 记录这笔平仓交易
+                            if self.state_writer:
+                                entry_price = float(existing_pos.get("entryPrice", 0) or 0)
+                                upnl = float(existing_pos.get("unRealizedProfit", 0) or 0)
+                                from dashboard.state import TradeRecord
+                                trade = TradeRecord(
+                                    signal_id=f"reverse_{self.symbol}_{int(time.time())}",
+                                    symbol=self.symbol,
+                                    side="BUY" if existing_side == "LONG" else "SELL",
+                                    entry_price=entry_price,
+                                    exit_price=float(self.state.last_price or evt.entry_price),
+                                    quantity=close_qty,
+                                    pnl_usd=upnl,
+                                    outcome="tp" if upnl >= 0 else "sl",
+                                    opened_at=time.time() - 3600,
+                                    closed_at=time.time(),
+                                    omega_at_entry=0.0,
+                                    signal_type="V5_REVERSE",
+                                )
+                                self.state_writer.record_trade(trade)
+                                self.state_writer.flush()
+            except Exception as e:
+                self._logger.warning("[%s] Failed to check/close existing position: %s", self.symbol, e)
+
         if self.dry_run:
             self._logger.info(
                 "[%s] DRY RUN: Would open %s @ %.8f (SL=%.8f)",
@@ -721,13 +847,43 @@ class V5TradingAgent:
                 evt.stop_loss,
             )
             return
+        
+        # [Dynamic-Gearbox] 计算动态杠杆
+        signal_strength = self.trader._cur_omega
+        from engine.alpha_override import BTCDirectionManager
+        btc_dir = BTCDirectionManager.get_position()
+        direction_to_btc = evt.side.value  # LONG or SHORT
+        
+        self.leverage = self.calculate_leverage(signal_strength, direction_to_btc)
+        
+        # Set leverage on exchange
+        try:
+            await self.client.set_leverage(self.symbol, self.leverage)
+            self._logger.info(f"[{self.symbol}] Leverage set to {self.leverage}x (tier={self.trader.signal_tier})")
+        except Exception as e:
+            self._logger.warning(f"[{self.symbol}] set_leverage failed: {e}, using default")
 
         # Calculate position size based on risk
         try:
             balance = await self.client.get_usdt_balance()
-            # Set fixed risk to 10 USD per trade
-            risk_usd = 10.0
-            self._logger.info("[%s] Using fixed risk: $%.2f USD", self.symbol, risk_usd)
+            risk_usd = float(self.risk_usd or 0.0)
+            if risk_usd <= 0:
+                self._logger.error("[%s] Invalid risk_usd=%.2f, not opening", self.symbol, risk_usd)
+                return
+
+            # Alpha Override 风险惩罚：按比例缩减 risk_usd
+            base_risk_pct = getattr(self.trader, "risk_pct", 0.0) or 0.0
+            evt_risk_pct = float(getattr(evt, "position_risk_pct", 0.0) or 0.0)
+            if base_risk_pct > 0 and evt_risk_pct > 0 and evt_risk_pct < base_risk_pct:
+                scale = evt_risk_pct / base_risk_pct
+                original_risk = risk_usd
+                risk_usd = risk_usd * scale
+                self._logger.warning(
+                    "[%s] Alpha Override risk penalty: $%.2f -> $%.2f (scale=%.2f, risk_pct %.4f->%.4f)",
+                    self.symbol, original_risk, risk_usd, scale, base_risk_pct, evt_risk_pct,
+                )
+
+            self._logger.info("[%s] Using risk: $%.2f USD", self.symbol, risk_usd)
 
             # Check total risk limit
             if self.risk_manager:
@@ -758,6 +914,22 @@ class V5TradingAgent:
                         notional_cap_qty,
                     )
                     quantity = notional_cap_qty
+
+            # Margin cap: 确保实际保证金不超过 $30
+            MARGIN_CAP = 30.0  # 最大保证金 $30
+            if evt.entry_price > 0 and self.leverage > 0:
+                margin_cap_qty = MARGIN_CAP * self.leverage / float(evt.entry_price)
+                if quantity > margin_cap_qty:
+                    self._logger.info(
+                        "[%s] Position size capped by margin_cap=$%.2f: qty %.6f -> %.6f (leverage=%dx, margin would be $%.2f)",
+                        self.symbol,
+                        MARGIN_CAP,
+                        quantity,
+                        margin_cap_qty,
+                        self.leverage,
+                        quantity * evt.entry_price / self.leverage,
+                    )
+                    quantity = margin_cap_qty
 
             # Adjust quantity to meet Binance precision requirements
             try:
@@ -838,6 +1010,32 @@ class V5TradingAgent:
                     sl_qty,
                 )
 
+            # Zero-Liquidation 预挂止损单 (80%保证金亏损线)
+            if hasattr(evt, 'zero_liquidation_sl') and evt.zero_liquidation_sl > 0:
+                zl_sl_price = float(evt.zero_liquidation_sl)
+                zl_sl_side = "SELL" if evt.side.value == "LONG" else "BUY"
+                try:
+                    zl_order = await self.client.place_stop_market_order(
+                        symbol=self.symbol,
+                        side=zl_sl_side,
+                        quantity=sl_qty,
+                        stop_price=zl_sl_price,
+                        position_side=position_side,
+                    )
+                    if zl_order.error:
+                        self._logger.warning(
+                            "[%s] Zero-Liquidation STOP failed: %s", self.symbol, zl_order.error
+                        )
+                    else:
+                        self._logger.warning(
+                            "[%s] ZERO_LIQUIDATION STOP placed: id=%s stop=%.8f (80%% margin loss)",
+                            self.symbol,
+                            zl_order.order_id,
+                            zl_sl_price,
+                        )
+                except Exception as e:
+                    self._logger.warning("[%s] Zero-Liquidation STOP exception: %s", self.symbol, e)
+
             # Add position to risk manager
             if self.risk_manager:
                 position_risk = PositionRisk(
@@ -867,7 +1065,8 @@ class V5TradingAgent:
                     omega=evt.omega if hasattr(evt, "omega") else 0.0,
                     entry_price=evt.entry_price,
                     action="executed",
-                    reject_reason=""
+                    reject_reason="",
+                    signal_tier=self.trader.signal_tier  # Dynamic-Gearbox tier
                 )
                 self.state_writer.record_signal(signal)
                 self.state_writer.flush()
@@ -888,6 +1087,7 @@ class V5TradingAgent:
         if self.state_writer and self.dry_run:
             from dashboard.state import TradeRecord
             position_qty = 0.0
+            exit_reason_cn = "止盈平仓" if evt.event.value == "CLOSE_MAX_RR" else "追踪止损" if evt.event.value == "CLOSE_TRAIL" else "止损平仓" if evt.event.value in {"CLOSE_STOP", "CLOSE_TIMEOUT"} else "BTC反转全平" if evt.event.value == "CLOSE_BTC_REVERSAL" else "平仓"
             trade = TradeRecord(
                 signal_id=f"{self.symbol}_{int(time.time())}",
                 symbol=self.symbol,
@@ -900,7 +1100,8 @@ class V5TradingAgent:
                 opened_at=evt.opened_at if hasattr(evt, "opened_at") else time.time() - 3600,
                 closed_at=time.time(),
                 omega_at_entry=evt.omega if hasattr(evt, "omega") else 0.0,
-                signal_type="V5"
+                signal_type="V5",
+                exit_reason_cn=exit_reason_cn,
             )
             self.state_writer.record_trade(trade)
             self.state_writer.flush()
@@ -938,6 +1139,31 @@ class V5TradingAgent:
                 self._logger.error("[%s] Close failed: %s", self.symbol, result.error)
             else:
                 self._logger.info("[%s] Position closed successfully", self.symbol)
+                if self.state_writer:
+                    try:
+                        await asyncio.sleep(1.5)
+                        lookback_s = float(os.environ.get("TRADE_SYNC_LOOKBACK_SEC", "3600") or 3600)
+                        now_ts = time.time()
+                        start_ts = max(float(self.state_writer._state.system_start_time or 0.0), now_ts - lookback_s)
+                        added = await _backfill_trade_history_from_exchange(
+                            self.state_writer,
+                            self.client,
+                            [self.symbol],
+                            start_ts,
+                        )
+                        if added > 0:
+                            reason_cn = "止盈平仓" if evt.event.value == "CLOSE_MAX_RR" else "追踪止损" if evt.event.value == "CLOSE_TRAIL" else "止损平仓" if evt.event.value in {"CLOSE_STOP", "CLOSE_TIMEOUT"} else "BTC反转全平" if evt.event.value == "CLOSE_BTC_REVERSAL" else "平仓"
+                            for t in reversed(self.state_writer._state.trades):
+                                if t.symbol != self.symbol:
+                                    continue
+                                if float(t.closed_at or 0.0) < now_ts - 120:
+                                    break
+                                if not str(getattr(t, "exit_reason_cn", "") or "").strip() or str(getattr(t, "exit_reason_cn", "") or "") == "历史补账":
+                                    t.exit_reason_cn = reason_cn
+                            self.state_writer.flush()
+                            self._logger.info("[%s] Trade sync after close: %d trades added", self.symbol, added)
+                    except Exception as e:
+                        self._logger.warning("[%s] Trade sync after close failed: %s", self.symbol, e)
 
             # Remove position from risk manager
             if self.risk_manager:
@@ -952,6 +1178,183 @@ class V5TradingAgent:
                 )
         except Exception as e:
             self._logger.error("[%s] Failed to close position: %s", self.symbol, e)
+
+    async def _handle_harvest_reduce(self, evt: TradeEvent) -> None:
+        """Handle CLOSE_MAX_RR: reduce 80% of position, keep 20% with locked stop."""
+        HARVEST_RATIO = 0.80
+        self._logger.warning(
+            "[%s] HARVEST: MAX_RR reached (best_r=%.2f), reducing %.0f%% of position",
+            self.symbol, float(getattr(evt, "best_r", 0.0) or 0.0), HARVEST_RATIO * 100,
+        )
+
+        if self.dry_run:
+            self._logger.info(
+                "[%s] DRY RUN: Would harvest reduce %.0f%% (reason=%s, R=%.2f)",
+                self.symbol, HARVEST_RATIO * 100, evt.event.value, evt.pnl_r,
+            )
+            return
+
+        try:
+            # Cancel existing orders
+            try:
+                await self.client.cancel_all_orders(self.symbol)
+            except Exception:
+                pass
+
+            order = await self.client.reduce_position(self.symbol, reduce_ratio=HARVEST_RATIO)
+            if order and order.error:
+                self._logger.error("[%s] Harvest reduce failed: %s", self.symbol, order.error)
+                return
+
+            # Record trade via exchange backfill
+            if self.state_writer:
+                try:
+                    await asyncio.sleep(1.5)
+                    lookback_s = float(os.environ.get("TRADE_SYNC_LOOKBACK_SEC", "3600") or 3600)
+                    now_ts = time.time()
+                    start_ts = max(float(self.state_writer._state.system_start_time or 0.0), now_ts - lookback_s)
+                    added = await _backfill_trade_history_from_exchange(
+                        self.state_writer, self.client, [self.symbol], start_ts,
+                    )
+                    if added > 0:
+                        for t in reversed(self.state_writer._state.trades):
+                            if t.symbol != self.symbol:
+                                continue
+                            if float(t.closed_at or 0.0) < now_ts - 120:
+                                break
+                            if not str(getattr(t, "exit_reason_cn", "") or "").strip() or str(getattr(t, "exit_reason_cn", "") or "") == "历史补账":
+                                t.exit_reason_cn = "MAX_RR减仓80%"
+                        self.state_writer.flush()
+                except Exception as e:
+                    self._logger.warning("[%s] Harvest trade sync failed: %s", self.symbol, e)
+
+            # Update stop-loss for remaining 20% position
+            pos = await self.client.get_position(self.symbol)
+            amt = float(pos.get("positionAmt", 0) or 0.0) if pos else 0.0
+            if abs(amt) > 1e-12:
+                position_side = str(pos.get("positionSide", "BOTH") or "BOTH").upper()
+                sl_side = "SELL" if amt > 0 else "BUY"
+                # Use the stop_loss from the event (already set by trader engine to max_rr - 1.0R)
+                stop_price = float(getattr(evt, "stop_loss", 0.0) or 0.0)
+                if stop_price > 0:
+                    try:
+                        sl_order = await self.client.place_stop_market_order(
+                            symbol=self.symbol,
+                            side=sl_side,
+                            quantity=abs(amt),
+                            stop_price=stop_price,
+                            position_side=position_side,
+                        )
+                        if sl_order.error:
+                            self._logger.warning("[%s] Harvest SL placement failed: %s", self.symbol, sl_order.error)
+                        else:
+                            self._logger.info("[%s] Harvest: 20%% position SL set at %.4f", self.symbol, stop_price)
+                    except Exception as e:
+                        self._logger.warning("[%s] Harvest SL placement failed: %s", self.symbol, e)
+                self.state.position_open = True  # 20% still open
+            else:
+                self.state.position_open = False
+
+            self._logger.info("[%s] Harvest complete: reduced 80%%, remaining qty=%.6f", self.symbol, abs(amt))
+        except Exception as e:
+            self._logger.error("[%s] Failed to handle harvest reduce: %s", self.symbol, e)
+
+    async def _handle_reduce(self, evt: TradeEvent) -> None:
+        ratio = float(getattr(evt, "close_ratio", 0.0) or 0.0)
+        ratio = max(0.0, min(1.0, ratio))
+        if ratio <= 0:
+            return
+        if self.dry_run:
+            self._logger.info(
+                "[%s] DRY RUN: Would reduce %.0f%% (reason=%s)",
+                self.symbol,
+                ratio * 100.0,
+                evt.event.value,
+            )
+            return
+
+        try:
+            self._logger.info(
+                "[%s] LIVE: Reducing %.0f%% (reason=%s close=%.8f stop=%.8f)",
+                self.symbol,
+                ratio * 100.0,
+                evt.event.value,
+                float(getattr(evt, "close_price", 0.0) or 0.0),
+                float(getattr(evt, "stop_loss", 0.0) or 0.0),
+            )
+            try:
+                await self.client.cancel_all_orders(self.symbol)
+            except Exception:
+                pass
+
+            order = await self.client.reduce_position(self.symbol, reduce_ratio=ratio)
+            if order and order.error:
+                self._logger.error("[%s] Reduce failed: %s", self.symbol, order.error)
+                return
+
+            if self.state_writer:
+                try:
+                    await asyncio.sleep(1.0)
+                    now_ts = time.time()
+                    start_ts = max(float(self.state_writer._state.system_start_time or 0.0), now_ts - 600.0)
+                    added = await _backfill_trade_history_from_exchange(
+                        self.state_writer,
+                        self.client,
+                        [self.symbol],
+                        start_ts,
+                    )
+                    if added > 0:
+                        for t in reversed(self.state_writer._state.trades):
+                            if t.symbol != self.symbol:
+                                continue
+                            if float(t.closed_at or 0.0) < now_ts - 120:
+                                break
+                            if not str(getattr(t, "exit_reason_cn", "") or "").strip() or str(getattr(t, "exit_reason_cn", "") or "") == "历史补账":
+                                t.exit_reason_cn = "BTC反转减仓"
+                        self.state_writer.flush()
+                except Exception as e:
+                    self._logger.warning("[%s] Reduce trade sync failed: %s", self.symbol, e)
+
+            pos = await self.client.get_position(self.symbol)
+            amt = float(pos.get("positionAmt", 0) or 0.0) if pos else 0.0
+            self.state.position_open = abs(amt) > 1e-12
+            if pos and self.state.position_open:
+                self.state.entry_price = float(pos.get("entryPrice", self.state.entry_price) or self.state.entry_price)
+                self.state.unrealized_pnl = float(pos.get("unRealizedProfit", 0) or 0.0)
+                try:
+                    sl_side = "SELL" if evt.side and evt.side.value == "LONG" else "BUY"
+                    position_side = evt.side.value if evt.side else str(pos.get("positionSide", "BOTH") or "BOTH")
+                    sl_qty = abs(amt)
+                    if sl_qty > 0 and float(getattr(evt, "stop_loss", 0.0) or 0.0) > 0:
+                        sl_order = await self.client.place_stop_market_order(
+                            symbol=self.symbol,
+                            side=sl_side,
+                            quantity=sl_qty,
+                            stop_price=float(getattr(evt, "stop_loss", 0.0) or 0.0),
+                            position_side=position_side,
+                        )
+                        if sl_order.error:
+                            self._logger.warning("[%s] Reduce SL placement failed: %s", self.symbol, sl_order.error)
+                except Exception as e:
+                    self._logger.warning("[%s] Reduce SL placement failed: %s", self.symbol, e)
+
+            if self.risk_manager:
+                pr = self.risk_manager.get_position_risk(self.symbol)
+                if pr:
+                    self.risk_manager.remove_position(self.symbol)
+                    remaining = max(0.0, 1.0 - ratio)
+                    self.risk_manager.add_position(
+                        PositionRisk(
+                            symbol=pr.symbol,
+                            risk_usd=float(pr.risk_usd) * remaining,
+                            position_size=float(pr.position_size) * remaining,
+                            entry_price=float(pr.entry_price),
+                            stop_loss=float(pr.stop_loss),
+                            leverage=int(pr.leverage),
+                        )
+                    )
+        except Exception as e:
+            self._logger.error("[%s] Failed to reduce position: %s", self.symbol, e)
 
     def get_status(self) -> dict[str, Any]:
         """Get agent status for monitoring."""
@@ -968,7 +1371,72 @@ class V5TradingAgent:
             "last_price": self.state.last_price,
             "price_change_percent": self.state.price_change_percent,
             "v5_state": trader_state,
+            # Zero-Liquidation 状态
+            "max_margin_loss_ratio": trader_state.get("max_margin_loss_ratio", 0.8),
+            "position_margin_loss_pct": pos.get("margin_loss_pct", 0) if pos else 0,
+            # 回撤熔断状态
+            "position_drawdown_distance_r": pos.get("drawdown_distance_r", 0) if pos else 0,
+            # Dynamic-Gearbox
+            "signal_tier": self.trader.signal_tier,
+            "leverage": self.leverage,
         }
+
+    def calculate_leverage(self, signal_strength: float, direction_to_btc: str) -> int:
+        """[Dynamic-Gearbox V6] 动态变速箱 - 强制 ATR 降权"""
+        from engine.alpha_override import BTCDirectionManager
+
+        btc_direction = BTCDirectionManager.get_position()
+
+        # Tier 基础倍数
+        if signal_strength >= 2.0 and direction_to_btc == btc_direction:
+            self.trader.signal_tier = "S"
+            base_leverage = 60
+        elif signal_strength >= 1.0:
+            self.trader.signal_tier = "A"
+            base_leverage = 50 if btc_direction == "NONE" else 45
+        else:
+            self.trader.signal_tier = "B"
+            base_leverage = 30
+
+        # [ATR 降权因子] 确保12倍ATR波动不爆仓
+        # leverage = base * (0.015 / current_atr_percent)
+        ATR降权阈值 = 0.00125  # 0.0125 / 10 = 1.25% ATR波动阈值
+        current_atr = self.trader._cur_atr
+        price = self.state.last_price
+        atr_factor = 1.0
+
+        if current_atr > 0 and price > 0:
+            current_atr_percent = current_atr / price
+            # 12倍ATR的波动 = 12 * atr_percent，如果 > 1.25% 则降权
+            if current_atr_percent > ATR降权阈值:
+                atr_factor = ATR降权阈值 / current_atr_percent
+                atr_factor = max(0.5, min(atr_factor, 1.0))
+                final_leverage = int(base_leverage * atr_factor)
+            else:
+                final_leverage = base_leverage
+        else:
+            final_leverage = base_leverage
+
+        # 物理熔断硬限制
+        final_leverage = max(10, min(final_leverage, 60))
+
+        # [P1] 杠杆熔断：添加上限约束
+        is_high_confidence = (
+            signal_strength >= SIGNAL_STRENGTH_THRESHOLD
+            and self.trader._cur_omega / max(getattr(self.trader, '_omega_mean', 0.1) or 0.1, 0.1) >= RELATIVE_STRENGTH_THRESHOLD
+        )
+        max_allowed = HIGH_CONFIDENCE_MAX_LEVERAGE if is_high_confidence else DEFAULT_MAX_LEVERAGE
+        final_leverage = min(final_leverage, max_allowed)
+        if is_high_confidence:
+            self.trader.signal_tier = "S+"
+            logger.info("[%s] HIGH CONFIDENCE SIGNAL! Leverage capped at %dx", self.symbol, max_allowed)
+
+        self.leverage = final_leverage
+
+        logger.info(
+            f"[{self.symbol}] LEVERAGE_LOG: Base={base_leverage}x, ATR_Factor={atr_factor:.3f}, Final={final_leverage}x, Tier={self.trader.signal_tier}"
+        )
+        return final_leverage
 
 
 def build_v5_trader(coin: str) -> V4LiveTrader:
@@ -1310,7 +1778,9 @@ async def run_v5_trading_system(
     dry_run: bool = True,
     testnet: bool = False,
     leverage: int = DEFAULT_LEVERAGE,
-    max_notional_usd: float = 10.0,
+    max_notional_usd: float = 600.0,
+    risk_usd: float = 20.0,
+    no_backfill: bool = False,
 ) -> None:
     """Main V5 trading loop."""
     logger.info("=" * 60)
@@ -1321,6 +1791,7 @@ async def run_v5_trading_system(
     logger.info("Testnet: %s", testnet)
     logger.info("Leverage: %dx", leverage)
     logger.info("Max notional per trade: $%.2f", max_notional_usd)
+    logger.info("Risk per trade: $%.2f", risk_usd)
     logger.info("=" * 60)
 
     # Initialize Binance client
@@ -1373,6 +1844,7 @@ async def run_v5_trading_system(
                 dry_run=dry_run,
                 leverage=leverage,
                 max_notional_usd=max_notional_usd,
+                risk_usd=risk_usd,
                 state_writer=state_writer,
                 risk_manager=risk_manager,
             )
@@ -1435,10 +1907,14 @@ async def run_v5_trading_system(
                     backfill_symbols = _prioritized_backfill_symbols(6)
                 else:
                     backfill_symbols = list(agents.keys())
+                lookback_sec = float(os.environ.get("TRADE_HISTORY_LOOKBACK_SEC", str(86400 * 7)) or (86400 * 7))
+                start_ts = float(state_writer._state.system_start_time or now_ts)
+                start_ts = min(start_ts, now_ts - lookback_sec)
                 backfilled = await _backfill_trade_history_from_exchange(
                     state_writer,
                     client,
                     backfill_symbols,
+                    start_ts,
                 )
                 last_exchange_backfill_ts = now_ts
                 logger.info(
@@ -1446,12 +1922,21 @@ async def run_v5_trading_system(
                     reason,
                     backfilled,
                 )
+                logger.info(
+                    "Exchange trade backfill state: trades=%d signals=%d",
+                    len(state_writer._state.trades),
+                    len(state_writer._state.signals),
+                )
                 if backfilled > 0:
                     state_writer.flush()
+                    logger.info("Flush called after backfill, verifying trades: %d", len(state_writer._state.trades))
             except Exception as e:
                 logger.warning("Exchange trade backfill failed (%s): %s", reason, e)
 
-        await _run_exchange_trade_backfill("startup")
+        if not no_backfill:
+            await _run_exchange_trade_backfill("startup")
+        else:
+            logger.info("Skipping startup backfill (--no-backfill)")
 
         # Set up WebSocket stream
         ws_manager = MultiStreamManager(
@@ -1475,16 +1960,60 @@ async def run_v5_trading_system(
 
         ws_manager.register_reconnect_callback(_on_ws_reconnect)
 
-        # Start heartbeat task
+        # Start heartbeat task FIRST (runs in background while we do stability check)
+        heartbeat_interval_s = float(os.environ.get("HEARTBEAT_INTERVAL_S", str(HEARTBEAT_INTERVAL_S)) or HEARTBEAT_INTERVAL_S)
         heartbeat_task = asyncio.create_task(
             _v5_heartbeat_loop(
                 agents,
-                HEARTBEAT_INTERVAL_S,
+                heartbeat_interval_s,
                 state_writer,
                 dry_run,
                 client,
+                bool(api_key and api_secret),
             )
         )
+         
+        # Initial state flush before starting stability check
+        logger.info("[StateStability] Pre-flush check...")
+        state_writer.flush()
+        logger.info("[StateStability] Pre-flush complete")
+         
+        stability_enabled = str(os.environ.get("STATE_STABILITY_ENABLED", "1") or "1").strip().lower() not in {"0", "false", "no", "off"}
+        state_json_exists = (DASHBOARD_STATE_DIR / "state.json").exists()
+        logger.info("[StateStability] state.json exists: %s", state_json_exists)
+        if not state_json_exists:
+            stability_enabled = False
+            logger.info("[StateStability] Skipping - no existing state.json")
+        stability_sec = int(float(os.environ.get("STATE_STABILITY_SEC", "60") or 60))
+        stability_interval_sec = int(float(os.environ.get("STATE_STABILITY_INTERVAL_SEC", "10") or 10))
+        stability_warmup_sec = float(os.environ.get("STATE_STABILITY_WARMUP_SEC", "5") or 5)
+
+        if stability_enabled and stability_sec > 0:
+            await asyncio.sleep(stability_warmup_sec)
+            logger.info("=" * 60)
+            logger.info(
+                "[StateStability] 开始状态落盘自检 (%ds, interval=%ds)...",
+                stability_sec,
+                stability_interval_sec,
+            )
+            stability_result = await asyncio.to_thread(
+                verify_state_stability,
+                duration_sec=stability_sec,
+                check_interval_sec=stability_interval_sec,
+            )
+            if not stability_result["stable"]:
+                logger.error("[StateStability] ❌ 自检失败! 状态落盘不稳定，实盘不安全")
+                logger.error("请检查 state.json 写入是否有问题，然后重试")
+                if heartbeat_task:
+                    heartbeat_task.cancel()
+                    try:
+                        await heartbeat_task
+                    except asyncio.CancelledError:
+                        pass
+                return
+            logger.info("[StateStability] ✅ 自检通过! 状态落盘稳定，可以继续")
+        else:
+            logger.info("[StateStability] 已跳过状态落盘自检 (STATE_STABILITY_ENABLED=%s, STATE_STABILITY_SEC=%s)", os.environ.get("STATE_STABILITY_ENABLED", "1"), os.environ.get("STATE_STABILITY_SEC", "60"))
 
         # Start WebSocket
         try:
@@ -1503,7 +2032,10 @@ async def run_v5_trading_system(
                     pass
             # Stop WebSocket
             if ws_manager:
-                await ws_manager.stop()
+                try:
+                    await ws_manager.stop()
+                except asyncio.CancelledError:
+                    pass
             logger.info("V5 Trading system stopped.")
 
 
@@ -1513,31 +2045,55 @@ async def _v5_heartbeat_loop(
     state_writer: StateWriter,
     dry_run: bool = True,
     client: BinanceClient | None = None,
+    private_api_enabled: bool = False,
 ) -> None:
     """Heartbeat for V5 system."""
     last_review_date = None
-    initial_balance_saved = False
+    initial_balance_saved = bool(getattr(state_writer._state.balance, "initial_balance", 0) or 0)
     last_ticker_sync_ts = 0.0
-    ticker_sync_interval_s = 30.0
+    ticker_sync_interval_s = float(os.environ.get("TICKER_SYNC_INTERVAL_S", "30") or 30)
     cached_ticker_24h: dict[str, dict[str, float]] = {}
     last_account_sync_ts = 0.0
-    account_sync_interval_s = 30.0
+    account_sync_interval_s = float(os.environ.get("ACCOUNT_SYNC_INTERVAL_S", "30") or 30)
     cached_account_info: dict[str, Any] | None = None
     last_position_sync_ts = 0.0
-    position_sync_interval_s = 30.0
+    position_sync_interval_s = float(os.environ.get("POSITION_SYNC_INTERVAL_S", "30") or 30)
     cached_positions: dict[str, dict[str, Any] | None] = {}
     last_recovery_init_ts = 0.0
     recovery_init_interval_s = 120.0
     recovery_init_batch_size = 2
     recovery_init_pace_s = 0.5
     last_event_signature = ""
+    last_periodic_backfill_ts = 0.0
+    periodic_backfill_interval_s = float(os.environ.get("EXCHANGE_BACKFILL_INTERVAL_S", "120") or 120)
     while True:
-        await asyncio.sleep(interval)
+        try:
+            await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            logger.warning("Heartbeat cancelled, exiting...")
+            break
         try:
             logger.info("-" * 40)
             logger.info("V5 HEARTBEAT @ %s UTC", time.strftime("%H:%M:%S", time.gmtime()))
 
+            if not hasattr(_v5_heartbeat_loop, "_heartbeat_count"):
+                _v5_heartbeat_loop._heartbeat_count = 0
+            _v5_heartbeat_loop._heartbeat_count += 1
+            if _v5_heartbeat_loop._heartbeat_count % 6 == 0:
+                for agent in agents.values():
+                    if hasattr(agent.trader, "_desync_fix_count"):
+                        agent.trader._desync_fix_count.clear()
+
             now_ts = time.time()
+            trade_totals: dict[str, int] = {}
+            trade_wins: dict[str, int] = {}
+            for t in list(getattr(state_writer._state, "trades", []) or []):
+                sym = str(getattr(t, "symbol", "") or "")
+                if not sym:
+                    continue
+                trade_totals[sym] = trade_totals.get(sym, 0) + 1
+                if str(getattr(t, "outcome", "") or "").lower() == "tp":
+                    trade_wins[sym] = trade_wins.get(sym, 0) + 1
             event_state = read_event_state()
             event_signature = f"{event_state.mode}|{event_state.updated_at:.3f}|{event_state.reason}"
             if event_signature != last_event_signature:
@@ -1551,6 +2107,47 @@ async def _v5_heartbeat_loop(
                 last_event_signature = event_signature
             event_state = await _apply_event_state(event_state, agents, state_writer, client, dry_run)
             state_writer._state.event_state = event_state
+
+            if (
+                client
+                and not dry_run
+                and (now_ts - last_periodic_backfill_ts) >= periodic_backfill_interval_s
+            ):
+                try:
+                    lookback_sec = float(os.environ.get("TRADE_HISTORY_LOOKBACK_SEC", str(86400 * 7)) or (86400 * 7))
+                    start_ts = float(state_writer._state.system_start_time or now_ts)
+                    start_ts = min(start_ts, now_ts - lookback_sec)
+                    prioritized: list[str] = []
+                    persisted_agents = state_writer._state.agents
+                    active_symbols = list(agents.keys())
+                    for sym in active_symbols:
+                        snap = persisted_agents.get(sym)
+                        if snap and snap.position_open and sym not in prioritized:
+                            prioritized.append(sym)
+                    for trade in reversed(state_writer._state.trades):
+                        sym = trade.symbol
+                        if sym in agents and sym not in prioritized:
+                            prioritized.append(sym)
+                        if len(prioritized) >= 6:
+                            break
+                    for sym in active_symbols:
+                        if sym not in prioritized:
+                            prioritized.append(sym)
+                        if len(prioritized) >= 6:
+                            break
+                    backfill_symbols = prioritized[:6]
+                    backfilled = await _backfill_trade_history_from_exchange(
+                        state_writer,
+                        client,
+                        backfill_symbols,
+                        start_ts,
+                    )
+                    if backfilled > 0:
+                        state_writer.flush()
+                    last_periodic_backfill_ts = now_ts
+                except Exception as e:
+                    logger.warning("Exchange trade backfill failed (periodic): %s", e)
+                    last_periodic_backfill_ts = now_ts
 
             ticker_24h: dict[str, dict[str, float]] = cached_ticker_24h
             if client:
@@ -1598,13 +2195,15 @@ async def _v5_heartbeat_loop(
                 )
             state_writer._state.event_state = event_state
 
-            if client and not dry_run:
+            if client and private_api_enabled:
                 try:
                     if cached_account_info is None or now_ts - last_account_sync_ts >= account_sync_interval_s:
                         cached_account_info = await client.get_account_info()
                         last_account_sync_ts = now_ts
                     account_info = cached_account_info or {}
-                    total_balance = float(account_info.get("totalWalletBalance", 0))
+                    wallet_balance = float(account_info.get("totalWalletBalance", 0))
+                    margin_balance = float(account_info.get("totalMarginBalance", 0))
+                    total_balance = wallet_balance  # Use wallet balance for display
                     if not initial_balance_saved:
                         state_writer._state.balance.initial_balance = total_balance
                         initial_balance_saved = True
@@ -1676,10 +2275,61 @@ async def _v5_heartbeat_loop(
                     last_recovery_init_ts = now_ts
 
             active_symbols = set(agents.keys())
+            
+            # Update BTC direction and position for Alpha Override system
+            btc_agent = agents.get("BTCUSDT")
+            if btc_agent:
+                try:
+                    btc_status = btc_agent.get_status()
+                    btc_v5_state = btc_status.get("v5_state", {})
+                    btc_indicators = btc_v5_state.get("indicators", {})
+                    btc_omega = float(btc_indicators.get("omega", 0.0) or 0.0)
+                    btc_price = float(btc_status.get("last_price", 0.0) or 0.0)
+                    
+                    # Get BTC position for Master Trend (从交易员状态 + Dashboard状态双重确认)
+                    trader_position_side = btc_status.get("position_side", "NONE")
+                    # 如果交易员状态丢失，从Dashboard状态(state_writer)读取实际持仓
+                    if trader_position_side == "NONE":
+                        btc_state_writer = state_writer._state.agents.get("BTCUSDT") if state_writer and hasattr(state_writer, '_state') else None
+                        if btc_state_writer:
+                            state_position_open = getattr(btc_state_writer, 'position_open', False)
+                            state_position_side = getattr(btc_state_writer, 'position_side', "NONE")
+                            logger.info(f"[BTC Position Debug] trader=NONE, state_writer: open={state_position_open}, side={state_position_side}")
+                            if state_position_open:
+                                trader_position_side = state_position_side
+                    btc_position_side = trader_position_side
+                    
+                    # Update BTC position for Alpha Override
+                    BTCDirectionManager.update_position(btc_position_side)
+                    
+                    # Get BTC 4H high/low from trader state
+                    btc_trader = btc_agent.trader
+                    btc_h_max = btc_trader._cur_h_max_4h if hasattr(btc_trader, "_cur_h_max_4h") else 0.0
+                    btc_l_min = btc_trader._cur_l_min_4h if hasattr(btc_trader, "_cur_l_min_4h") else 0.0
+                    btc_ema_200 = btc_trader._ema_200 if hasattr(btc_trader, "_ema_200") and btc_trader._ema_200 > 0 else 0.0
+                    btc_ema_50 = btc_trader._ema_50 if hasattr(btc_trader, "_ema_50") and btc_trader._ema_50 > 0 else 0.0
+                    
+                    BTCDirectionManager.update(
+                        omega=btc_omega,
+                        price=btc_price,
+                        h_max_4h=btc_h_max,
+                        l_min_4h=btc_l_min,
+                        ema_200=btc_ema_200,
+                        ema_50=btc_ema_50,
+                        timestamp=time.time()
+                    )
+                    
+                    # Get BTC Master Trend for logging
+                    btc_master = BTCDirectionManager.get_master_direction()
+                    trend_bias = BTCDirectionManager.get_trend_bias()
+                    logger.info(f"[BTC Master Trend] {btc_master} | Trend: {trend_bias} (EMA50={btc_ema_50:.2f}, EMA200={btc_ema_200:.2f}, omega={btc_omega:.2f})")
+                except Exception as e:
+                    logger.warning("[BTC Direction] Update failed: %s", e)
+            
             for sym, agent in agents.items():
                 try:
                     status = agent.get_status()
-                    agent_leverage = getattr(agent, "leverage", DEFAULT_LEVERAGE)
+                    default_leverage = getattr(agent, "leverage", DEFAULT_LEVERAGE)
                     v5_state = status.get("v5_state", {})
                     indicators = v5_state.get("indicators", {})
                     omega = indicators.get("omega", 0.0) if indicators else 0.0
@@ -1694,7 +2344,9 @@ async def _v5_heartbeat_loop(
                     exchange_position_qty = None
                     exchange_entry_price = None
                     exchange_upnl = None
-                    if client and not dry_run:
+                    exchange_leverage = None
+                    exchange_update_time = 0.0
+                    if client and private_api_enabled:
                         pos = exchange_positions.get(sym)
                         if pos:
                             amt = float(pos.get("positionAmt", 0) or 0)
@@ -1703,26 +2355,36 @@ async def _v5_heartbeat_loop(
                             exchange_position_qty = abs(amt)
                             exchange_entry_price = float(pos.get("entryPrice", 0) or 0)
                             exchange_upnl = float(pos.get("unRealizedProfit", 0) or 0)
+                            exchange_leverage = int(pos.get("leverage", 0) or 0)
+                            exchange_update_time = float(pos.get("updateTime", 0) or 0)
                         else:
                             exchange_position_open = False
 
                     if exchange_position_open is False and status.get("position_open"):
-                        logger.warning(
-                            "[%s] Position desync detected: internal=OPEN exchange=NONE. Forcing flatten.",
-                            sym,
-                        )
-                        try:
-                            agent.trader.force_flatten()
-                        except Exception as e:
-                            logger.warning("[%s] force_flatten failed: %s", sym, e)
-                        status["position_open"] = False
-                        status["position_side"] = "NONE"
-                        status["position_pnl"] = 0.0
+                        if sym not in agent.trader._desync_fix_count:
+                            agent.trader._desync_fix_count = {}
+                        if agent.trader._desync_fix_count.get(sym, 0) < 3:
+                            logger.warning(
+                                "[%s] Position desync detected: internal=OPEN exchange=NONE. Forcing flatten.",
+                                sym,
+                            )
+                            try:
+                                agent.trader.force_flatten()
+                                agent.trader._desync_fix_count[sym] = agent.trader._desync_fix_count.get(sym, 0) + 1
+                            except Exception as e:
+                                logger.warning("[%s] force_flatten failed: %s", sym, e)
+                            status["position_open"] = False
+                            status["position_side"] = "NONE"
+                            status["position_pnl"] = 0.0
+                        else:
+                            logger.warning("[%s] Desync already fixed %d times, skipping", sym, agent.trader._desync_fix_count.get(sym, 0))
 
                     if exchange_position_open:
                         status["position_open"] = True
                         status["position_side"] = exchange_position_side or status.get("position_side")
                         status["position_pnl"] = exchange_upnl if exchange_upnl is not None else status.get("position_pnl")
+                    if not status.get("position_open"):
+                        status["position_side"] = "NONE"
 
                     logger.info(
                         "  [%s] ready=%s price=%.2f omega=%.4f pos=%s events=%d",
@@ -1736,6 +2398,8 @@ async def _v5_heartbeat_loop(
 
                     margin_used = 0.0
                     position_sl = 0.0
+                    # 优先使用交易所实际杠杆，其次使用agent动态计算的杠杆，最后使用默认值
+                    agent_leverage = exchange_leverage if exchange_leverage and exchange_leverage > 0 else (agent.leverage if agent.leverage and agent.leverage > 0 else default_leverage)
                     if status["position_open"] and position:
                         position_sl = float(position.get("stop_loss", 0.0) or 0.0)
                         entry_price = exchange_entry_price if exchange_entry_price and exchange_entry_price > 0 else float(position.get("entry_price", 0.0) or 0.0)
@@ -1743,6 +2407,16 @@ async def _v5_heartbeat_loop(
                         if entry_price > 0 and qty > 0:
                             notional_value = abs(entry_price * qty)
                             margin_used = notional_value / agent_leverage
+
+                    position_side = str(status.get("position_side", "NONE") or "NONE").upper()
+                    if position_side == "LONG":
+                        position_side = "BUY"
+                    elif position_side == "SHORT":
+                        position_side = "SELL"
+
+                    streak = _get_symbol_streak(sym)
+                    consecutive_sl = int(streak.get("consecutive_sl", 0) or 0)
+                    cooldown_active = time.time() < float(streak.get("cooldown_until_ts", 0.0) or 0.0)
 
                     snap = AgentSnapshot(
                         symbol=sym,
@@ -1754,7 +2428,7 @@ async def _v5_heartbeat_loop(
                         omega=omega_display,
                         kappa=0.0,
                         position_open=status["position_open"],
-                        position_side=status["position_side"],
+                        position_side=position_side,
                         position_entry=exchange_entry_price or float(position.get("entry_price", 0.0) or 0.0),
                         position_qty=exchange_position_qty or float(position.get("entry_qty", 0.0) or 0.0),
                         position_pnl=status["position_pnl"],
@@ -1762,8 +2436,11 @@ async def _v5_heartbeat_loop(
                         leverage=agent_leverage,
                         margin_used=margin_used,
                         last_signal="V5",
-                        cooldown_active=False,
-                        consecutive_sl=0,
+                        v5_state=_ensure_entry_time(status.get("v5_state", {}), exchange_update_time),
+                        cooldown_active=cooldown_active,
+                        consecutive_sl=consecutive_sl,
+                        total_trades=int(trade_totals.get(sym, 0) or 0),
+                        winning_trades=int(trade_wins.get(sym, 0) or 0),
                         timestamp=time.time(),
                     )
                     state_writer.update_agent(snap)
@@ -1773,18 +2450,44 @@ async def _v5_heartbeat_loop(
             state_writer._state.agents = {
                 sym: snap for sym, snap in state_writer._state.agents.items() if sym in active_symbols
             }
+            if state_writer._state.balance.total_balance > 0 and state_writer._state.agents:
+                total_balance = float(state_writer._state.balance.total_balance or 0.0)
+                alloc_symbols = list(state_writer._state.agents.keys())
+                per_symbol = total_balance / max(1, len(alloc_symbols))
+                state_writer._state.allocations = {}
+                for sym in alloc_symbols:
+                    snap = state_writer._state.agents.get(sym)
+                    used_usd = float(getattr(snap, "margin_used", 0.0) or 0.0) if snap else 0.0
+                    leverage = float(getattr(snap, "leverage", 0) or 0) if snap else 0.0
+                    state_writer._state.allocations[sym] = FundAllocation(
+                        symbol=sym,
+                        weight=1.0 / max(1, len(alloc_symbols)),
+                        allocated_usd=per_symbol,
+                        used_usd=used_usd,
+                        available_usd=max(0.0, per_symbol - used_usd),
+                        max_position_usd=per_symbol * (leverage if leverage > 0 else DEFAULT_LEVERAGE),
+                    )
+                state_writer._state.allocation_mode = "equal"
 
             current_date = time.strftime("%Y-%m-%d", time.gmtime())
             if current_date != last_review_date:
-                logger.info("Generating daily review for %s...", current_date)
-                _generate_daily_review(state_writer._state, current_date)
-                last_review_date = current_date
+                try:
+                    logger.info("Generating daily review for %s...", current_date)
+                    _generate_daily_review(state_writer._state, current_date)
+                except Exception as e:
+                    logger.warning("Daily review failed: %s", e)
+                finally:
+                    last_review_date = current_date
 
-            state_writer._state.dry_run = dry_run
-            state_writer.flush()
-            logger.info("-" * 40)
         except Exception as e:
             logger.exception("Heartbeat loop failed: %s", e)
+        finally:
+            try:
+                state_writer._state.dry_run = dry_run
+                state_writer.flush()
+            except Exception as e:
+                logger.error("State flush failed: %s", e)
+            logger.info("-" * 40)
 
 
 def _generate_daily_review(state: StateWriter._state.__class__, review_date: str) -> None:
@@ -1900,20 +2603,44 @@ def _generate_daily_review(state: StateWriter._state.__class__, review_date: str
     
     # Add to state
     state.reviews.append(daily_review)
+    state.pending_suggestions = list(suggestions)
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="V5 Trading System")
+    parser.add_argument(
+        "--reset",
+        action="store_true",
+        help="Clear local dashboard/trade history state and restart tracking from now",
+    )
+    parser.add_argument(
+        "--flatten-all",
+        action="store_true",
+        help="Cancel all open orders and close all open positions on the exchange before starting (DANGEROUS)",
+    )
+    parser.add_argument(
+        "--flatten-only",
+        action="store_true",
+        help="With --flatten-all, exit after flattening the exchange account",
+    )
     parser.add_argument(
         "--symbols",
         nargs="+",
         default=DEFAULT_SYMBOLS,
         help="Trading symbols (default: BTC ETH SOL BNB XRP DOGE)",
     )
+    env_live = str(os.environ.get("LIVE_TRADING", "") or "").strip().lower() in {"1", "true", "yes", "y", "on"}
     parser.add_argument(
         "--live",
         action="store_true",
-        help="Enable live trading (default: dry run)",
+        default=env_live,
+        help="Enable live trading (default: dry run; or set LIVE_TRADING=true in env)",
+    )
+    parser.add_argument(
+        "--no-backfill",
+        action="store_true",
+        default=False,
+        help="Skip exchange trade history backfill on startup",
     )
     parser.add_argument(
         "--testnet",
@@ -1945,19 +2672,134 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--max-notional-usd",
         type=float,
-        default=float(os.environ.get("MAX_NOTIONAL_USD_PER_TRADE", "10") or 10),
-        help="Max notional per trade in USDT (default: 10; or set MAX_NOTIONAL_USD_PER_TRADE)",
+        default=float(os.environ.get("MAX_NOTIONAL_USD_PER_TRADE", "1200") or 1200),
+        help="Max notional per trade in USDT (default: 1200; or set MAX_NOTIONAL_USD_PER_TRADE)",
+    )
+    parser.add_argument(
+        "--risk-usd",
+        type=float,
+        default=float(os.environ.get("RISK_USD_PER_TRADE", "20") or 20),
+        help="Fixed risk per trade in USDT (default: 20; or set RISK_USD_PER_TRADE)",
     )
     return parser.parse_args()
 
 
+async def _flatten_exchange_account(
+    api_key: str,
+    api_secret: str,
+    testnet: bool,
+    *,
+    flatten_all: bool,
+    symbols: list[str],
+) -> None:
+    if not api_key or not api_secret:
+        raise RuntimeError("Flatten requires BINANCE_API_KEY and BINANCE_API_SECRET.")
+
+    async with BinanceClient(api_key=api_key, api_secret=api_secret, testnet=testnet) as client:
+        target_symbols = list(symbols)
+        if flatten_all:
+            all_positions = await client.get_positions()
+            target_symbols = sorted({
+                str(p.get("symbol", "") or "")
+                for p in all_positions
+                if abs(float(p.get("positionAmt", 0) or 0)) > 1e-12
+            })
+
+        if not target_symbols:
+            logger.warning("[Flatten] No open positions detected; skipping.")
+            return
+
+        logger.warning("[Flatten] Cancelling orders for %d symbols...", len(target_symbols))
+        for sym in target_symbols:
+            try:
+                await client.cancel_all_orders(sym)
+            except Exception as e:
+                logger.warning("[Flatten] cancel_all_orders failed for %s: %s", sym, e)
+
+        logger.warning("[Flatten] Closing positions via reduce-only market orders...")
+        try:
+            await client.close_all_positions(symbols=None if flatten_all else target_symbols)
+        except Exception as e:
+            logger.error("[Flatten] close_all_positions failed: %s", e)
+
+        remaining = []
+        try:
+            after = await client.get_positions()
+            for p in after:
+                sym = str(p.get("symbol", "") or "")
+                if not flatten_all and sym not in set(target_symbols):
+                    continue
+                amt = float(p.get("positionAmt", 0) or 0)
+                if abs(amt) > 1e-12:
+                    remaining.append((sym, str(p.get("positionSide", "BOTH") or "BOTH"), amt))
+        except Exception as e:
+            logger.warning("[Flatten] verification get_positions failed: %s", e)
+
+        if remaining:
+            logger.error("[Flatten] Remaining open positions detected: %s", remaining[:20])
+        else:
+            logger.warning("[Flatten] Account is flat for requested scope.")
+
+
 def main() -> None:
-    env_path = Path(__file__).resolve().parent / ".env"
-    if env_path.exists():
-        load_dotenv(env_path)
+    # Load environment variables.
+    # Prefer the nearest .env from the current working directory (common in Windows IDE runs),
+    # then fall back to the repository-local .env beside this script.
+    env_found = find_dotenv(usecwd=True)
+    loaded_env_path: str | None = None
+    if env_found:
+        load_dotenv(env_found)
+        loaded_env_path = env_found
+    else:
+        script_dir = Path(__file__).resolve().parent
+        env_candidates = [
+            script_dir / ".env",
+            script_dir.parent / ".env",
+            script_dir.parent / "6celue" / ".env",
+        ]
+        for env_path in env_candidates:
+            if env_path.exists():
+                load_dotenv(env_path)
+                loaded_env_path = str(env_path)
+                break
 
     args = parse_args()
-    setup_logging(level=args.log_level)
+    setup_logging(level=args.log_level, console=True)
+    logging.raiseExceptions = False
+
+    import dashboard.state as dashboard_state
+    logger.info("Env LIVE_TRADING: %s", os.environ.get("LIVE_TRADING", "<none>"))
+    logger.info("Args live: %s", args.live)
+    logger.info("Runtime main: %s", Path(__file__).resolve())
+    logger.info("Runtime root: %s", ROOT)
+    logger.info("dashboard.state: %s", Path(dashboard_state.__file__).resolve())
+    logger.info("dashboard.STATE_DIR: %s", dashboard_state.STATE_DIR)
+
+    if args.reset:
+        # Use same STATE_DIR as dashboard/state.py
+        from dashboard.state import STATE_DIR as DASHBOARD_STATE_DIR
+        reset_paths = [
+            DASHBOARD_STATE_DIR / "state.json",
+            DASHBOARD_STATE_DIR / "event_state.json",
+            ROOT / "data" / "streak_state.json",
+            ROOT / "logs" / "trading_system.log",
+            ROOT / "logs" / "main_v5_stdout.log",
+            ROOT / "logs" / "main_v5_stderr.log",
+            ROOT / "shared" / "vault" / "stargold" / "diagnostics.log",
+        ]
+        for p in reset_paths:
+            try:
+                if p.exists():
+                    p.unlink()
+            except Exception as e:
+                logger.warning("Reset cleanup failed for %s: %s", p, e)
+
+    logger.info("Dotenv loaded: %s", loaded_env_path or "<none>")
+    logger.info(
+        "Proxy env: HTTP_PROXY=%s HTTPS_PROXY=%s",
+        "set" if os.environ.get("HTTP_PROXY") else "<none>",
+        "set" if os.environ.get("HTTPS_PROXY") else "<none>",
+    )
 
     if not args.api_key:
         if args.testnet:
@@ -1973,6 +2815,37 @@ def main() -> None:
             ) or os.environ.get("BINANCE_API_SECRET", "")
         else:
             args.api_secret = os.environ.get("BINANCE_API_SECRET", "")
+
+    if not os.environ.get("HTTPS_PROXY") and os.environ.get("HTTP_PROXY"):
+        logger.warning("HTTPS_PROXY is not set (HTTP_PROXY is set). HTTPS requests may not use the proxy.")
+
+    logger.info("API key loaded: %s", "yes" if args.api_key else "no")
+    logger.info("API secret loaded: %s", "yes" if args.api_secret else "no")
+
+    leverage_cap = 60
+    if int(args.leverage or 0) <= 0:
+        args.leverage = leverage_cap
+    elif int(args.leverage) > leverage_cap:
+        logger.warning("Capping leverage from %dx to %dx", int(args.leverage), leverage_cap)
+        args.leverage = leverage_cap
+
+    notional_cap = 1200.0
+    if float(args.max_notional_usd or 0.0) <= 0:
+        args.max_notional_usd = notional_cap
+    elif float(args.max_notional_usd) > notional_cap:
+        logger.warning(
+            "Capping max_notional_usd from $%.2f to $%.2f",
+            float(args.max_notional_usd),
+            notional_cap,
+        )
+        args.max_notional_usd = notional_cap
+
+    risk_cap = 20.0
+    if float(args.risk_usd or 0.0) <= 0:
+        args.risk_usd = risk_cap
+    elif float(args.risk_usd) > risk_cap:
+        logger.warning("Capping risk_usd from $%.2f to $%.2f", float(args.risk_usd), risk_cap)
+        args.risk_usd = risk_cap
 
     dry_run = not args.live
     if not dry_run and (not args.api_key or not args.api_secret):
@@ -1994,6 +2867,18 @@ def main() -> None:
     signal.signal(signal.SIGTERM, shutdown_handler)
 
     try:
+        if args.flatten_all:
+            loop.run_until_complete(
+                _flatten_exchange_account(
+                    api_key=args.api_key,
+                    api_secret=args.api_secret,
+                    testnet=args.testnet,
+                    flatten_all=True,
+                    symbols=args.symbols,
+                )
+            )
+            if args.flatten_only:
+                return
         loop.run_until_complete(
             run_v5_trading_system(
                 symbols=args.symbols,
@@ -2003,6 +2888,8 @@ def main() -> None:
                 testnet=args.testnet,
                 leverage=args.leverage,
                 max_notional_usd=args.max_notional_usd,
+                risk_usd=args.risk_usd,
+                no_backfill=args.no_backfill,
             )
         )
     except KeyboardInterrupt:
