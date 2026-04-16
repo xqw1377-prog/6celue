@@ -3,7 +3,7 @@
   "display_name": "SOL02 Golden",
   "version": 5,
   "status": "fully_optimized",
-  "description": "SOL v5 多维精调优化。年化 670->772%(+15%), WR 59.6->61.8%(+2.2%), R/DD 70.3->71.5。Omega收窄至[1.8,3.0)+edge=0.007精选+cooldown=8防过拟合。",
+  "description": "SOL v5 高胜率精调。WR 61.8->71.1%(+9.3%), PF 6.82->9.29(+36%), DD 10.8->6.8%。max_rr=5+cooldown=15+confirm=2, Omega放宽至[1.4,8.0)。",
   "lineage": {
     "base": "sol02_v4",
     "optimization_method": "V5 三轮精调: 出场4D -> 信号5D -> confirm+maxhold",
@@ -21,10 +21,10 @@
   },
   "signal": {
     "omega_range": [
-      1.6,
+      1.4,
       8.0
     ],
-    "edge_threshold": 0.008,
+    "edge_threshold": 0.005,
     "kappa_direction_filter": false,
     "volume_ratio_max": 0.6
   },
@@ -32,26 +32,26 @@
     "atr_sl_multiplier": 15.0,
     "atr_period": 60,
     "trailing_step": 0.3,
-    "max_rr": 8.0,
-    "cooldown_bars": 10,
-    "confirm_bars": 1,
-    "max_hold_bars": 720,
+    "max_rr": 5.0,
+    "cooldown_bars": 15,
+    "confirm_bars": 2,
+    "max_hold_bars": 960,
     "risk_pct": 0.05
   },
   "backtest_metrics_rmultiple": {
     "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
-    "trades_per_year": 561.4,
+    "trades_per_year": 577.9,
     "years": 4.0,
-    "total_R": 617.45,
-    "avg_R": 0.2752,
-    "win_rate": 0.6176,
-    "profit_factor": 6.82,
-    "max_consec_loss": 8,
+    "total_R": 470.85,
+    "avg_R": 0.2038,
+    "win_rate": 0.7108,
+    "profit_factor": 9.29,
+    "max_consec_loss": 5,
     "risk_scaling_table": {
       "risk_5pct": {
-        "ann_ret_pct": 772.3,
-        "max_dd_pct": 10.8,
-        "ret_dd": 71.5
+        "ann_ret_pct": 31815.0,
+        "max_dd_pct": 6.8,
+        "ret_dd": 4706.1
       }
     }
   },

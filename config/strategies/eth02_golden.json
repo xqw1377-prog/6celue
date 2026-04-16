@@ -3,7 +3,7 @@
   "display_name": "ETH02 Golden",
   "version": 5,
   "status": "fully_optimized",
-  "description": "ETH v5 多维精调优化。年化 637->676%(+6%), WR 57.2->60.8%(+3.6%), R/DD 39.5->51.9(+31%)。DD 16.2->13.0%, MaxCL 8->7。confirm_bars=1 + Omega收窄至[3.1,5.5)精选高质量信号。",
+  "description": "ETH v5 高胜率精调。WR 60.8->63.5%, PF 5.59->4.61, DD 13.0->11.9%(-8%), CL 7->5。trail=0.4+cooldown=10+confirm=2, Omega放宽至[1.4,8.0)。",
   "lineage": {
     "base": "eth02_v4",
     "optimization_method": "V5 三轮精调: 出场4D -> 信号5D -> confirm+maxhold",
@@ -21,37 +21,37 @@
   },
   "signal": {
     "omega_range": [
-      1.8,
-      5.0
+      1.4,
+      8.0
     ],
     "edge_threshold": 0.005,
     "kappa_direction_filter": false,
-    "volume_ratio_max": 0.3
+    "volume_ratio_max": 0.6
   },
   "exit_rules": {
     "atr_sl_multiplier": 15.0,
     "atr_period": 60,
-    "trailing_step": 0.3,
+    "trailing_step": 0.4,
     "max_rr": 4.0,
-    "cooldown_bars": 3,
-    "confirm_bars": 1,
+    "cooldown_bars": 10,
+    "confirm_bars": 2,
     "max_hold_bars": 720,
     "risk_pct": 0.05
   },
   "backtest_metrics_rmultiple": {
     "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
-    "trades_per_year": 532.9,
+    "trades_per_year": 543.9,
     "years": 4.0,
-    "total_R": 540.56,
-    "avg_R": 0.2537,
-    "win_rate": 0.6077,
-    "profit_factor": 5.59,
-    "max_consec_loss": 7,
+    "total_R": 442.34,
+    "avg_R": 0.2034,
+    "win_rate": 0.6349,
+    "profit_factor": 4.61,
+    "max_consec_loss": 5,
     "risk_scaling_table": {
       "risk_5pct": {
-        "ann_ret_pct": 675.9,
-        "max_dd_pct": 13.0,
-        "ret_dd": 51.9
+        "ann_ret_pct": 21277.2,
+        "max_dd_pct": 11.9,
+        "ret_dd": 1792.3
       }
     }
   },
