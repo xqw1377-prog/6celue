@@ -1,0 +1,23 @@
+{
+  "cutoff_baseline": "C:/Users/xqw13/6celue_v5/docs/baselines/run24_baseline_20260424_014733.json",
+  "summary": {
+    "ok": 2,
+    "total": 2
+  },
+  "rows": [
+    {
+      "coin": "LTC",
+      "tier": "B2",
+      "tier_rank": 3,
+      "ok": true,
+      "fails": []
+    },
+    {
+      "coin": "XRP",
+      "tier": "B2",
+      "tier_rank": 3,
+      "ok": true,
+      "fails": []
+    }
+  ]
+}

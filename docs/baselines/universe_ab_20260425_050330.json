@@ -1,0 +1,590 @@
+{
+  "generated_at_utc": "2026-04-25T05:03:30.107663+00:00",
+  "window": {
+    "start_utc": "2026-01-25T00:00:00+00:00",
+    "end_utc_excl": "2026-04-25T00:00:00+00:00",
+    "days": 90
+  },
+  "coins_requested": [
+    "BTC",
+    "BCH",
+    "HYPE",
+    "ENA",
+    "NEAR",
+    "TAO",
+    "LINK",
+    "AAVE",
+    "DOGE",
+    "ADA",
+    "XMR",
+    "SUI",
+    "FET",
+    "ORDI",
+    "SOL",
+    "ETH",
+    "XRP",
+    "LTC",
+    "AVAX",
+    "WLD",
+    "BNB",
+    "OP",
+    "TIA",
+    "RENDER"
+  ],
+  "coins_eligible": [
+    "AAVE",
+    "ADA",
+    "AVAX",
+    "BCH",
+    "BNB",
+    "BTC",
+    "DOGE",
+    "ENA",
+    "ETH",
+    "FET",
+    "HYPE",
+    "LINK",
+    "LTC",
+    "NEAR",
+    "OP",
+    "ORDI",
+    "RENDER",
+    "SOL",
+    "SUI",
+    "TAO",
+    "TIA",
+    "WLD",
+    "XMR",
+    "XRP"
+  ],
+  "top_n": 12,
+  "summary": {
+    "baseline": {
+      "coins": 24,
+      "n_trades": 2999,
+      "wr_pct_weighted": 76.16,
+      "avg_pf": 13.283,
+      "avg_dd_pct": 4.462,
+      "avg_ann_pct": 347.79,
+      "avg_rdd": 190.367,
+      "avg_max_cl": 2.958
+    },
+    "top_n": {
+      "coins": 24,
+      "n_trades": 1963,
+      "wr_pct_weighted": 75.19,
+      "avg_pf": 16.763,
+      "avg_dd_pct": 3.717,
+      "avg_ann_pct": 230.0,
+      "avg_rdd": 166.15,
+      "avg_max_cl": 2.583
+    }
+  },
+  "elapsed_sec": 216.25,
+  "rows": [
+    {
+      "coin": "AAVE",
+      "baseline": {
+        "n_trades": 115,
+        "wr_pct": 74.78,
+        "pf": 10.35,
+        "dd_pct": 5.1,
+        "ann_pct": 415.5,
+        "r_dd": 81.7,
+        "max_cl": 4
+      },
+      "top_n": {
+        "n_trades": 76,
+        "wr_pct": 72.37,
+        "pf": 8.74,
+        "dd_pct": 5.1,
+        "ann_pct": 290.1,
+        "r_dd": 57.0,
+        "max_cl": 2
+      }
+    },
+    {
+      "coin": "ADA",
+      "baseline": {
+        "n_trades": 64,
+        "wr_pct": 78.12,
+        "pf": 13.08,
+        "dd_pct": 4.0,
+        "ann_pct": 265.3,
+        "r_dd": 66.2,
+        "max_cl": 3
+      },
+      "top_n": {
+        "n_trades": 43,
+        "wr_pct": 69.77,
+        "pf": 26.72,
+        "dd_pct": 0.7,
+        "ann_pct": 147.3,
+        "r_dd": 208.8,
+        "max_cl": 4
+      }
+    },
+    {
+      "coin": "AVAX",
+      "baseline": {
+        "n_trades": 121,
+        "wr_pct": 76.86,
+        "pf": 8.22,
+        "dd_pct": 5.1,
+        "ann_pct": 400.5,
+        "r_dd": 78.8,
+        "max_cl": 3
+      },
+      "top_n": {
+        "n_trades": 80,
+        "wr_pct": 71.25,
+        "pf": 18.99,
+        "dd_pct": 1.8,
+        "ann_pct": 246.6,
+        "r_dd": 137.6,
+        "max_cl": 2
+      }
+    },
+    {
+      "coin": "BCH",
+      "baseline": {
+        "n_trades": 135,
+        "wr_pct": 73.33,
+        "pf": 7.06,
+        "dd_pct": 5.2,
+        "ann_pct": 333.9,
+        "r_dd": 64.7,
+        "max_cl": 3
+      },
+      "top_n": {
+        "n_trades": 70,
+        "wr_pct": 70.0,
+        "pf": 4.25,
+        "dd_pct": 5.1,
+        "ann_pct": 162.6,
+        "r_dd": 31.9,
+        "max_cl": 2
+      }
+    },
+    {
+      "coin": "BNB",
+      "baseline": {
+        "n_trades": 113,
+        "wr_pct": 74.34,
+        "pf": 4.9,
+        "dd_pct": 5.2,
+        "ann_pct": 321.6,
+        "r_dd": 61.6,
+        "max_cl": 3
+      },
+      "top_n": {
+        "n_trades": 57,
+        "wr_pct": 70.18,
+        "pf": 17.46,
+        "dd_pct": 1.6,
+        "ann_pct": 182.3,
+        "r_dd": 113.1,
+        "max_cl": 3
+      }
+    },
+    {
+      "coin": "BTC",
+      "baseline": {
+        "n_trades": 49,
+        "wr_pct": 79.59,
+        "pf": 19.8,
+        "dd_pct": 2.5,
+        "ann_pct": 281.4,
+        "r_dd": 114.7,
+        "max_cl": 2
+      },
+      "top_n": {
+        "n_trades": 40,
+        "wr_pct": 72.5,
+        "pf": 5.32,
+        "dd_pct": 6.2,
+        "ann_pct": 131.2,
+        "r_dd": 21.3,
+        "max_cl": 2
+      }
+    },
+    {
+      "coin": "DOGE",
+      "baseline": {
+        "n_trades": 88,
+        "wr_pct": 77.27,
+        "pf": 5.32,
+        "dd_pct": 5.2,
+        "ann_pct": 232.0,
+        "r_dd": 44.9,
+        "max_cl": 3
+      },
+      "top_n": {
+        "n_trades": 49,
+        "wr_pct": 75.51,
+        "pf": 3.86,
+        "dd_pct": 5.1,
+        "ann_pct": 89.7,
+        "r_dd": 17.5,
+        "max_cl": 3
+      }
+    },
+    {
+      "coin": "ENA",
+      "baseline": {
+        "n_trades": 146,
+        "wr_pct": 71.23,
+        "pf": 14.47,
+        "dd_pct": 5.2,
+        "ann_pct": 460.4,
+        "r_dd": 89.1,
+        "max_cl": 4
+      },
+      "top_n": {
+        "n_trades": 117,
+        "wr_pct": 73.5,
+        "pf": 39.22,
+        "dd_pct": 1.1,
+        "ann_pct": 438.9,
+        "r_dd": 393.5,
+        "max_cl": 2
+      }
+    },
+    {
+      "coin": "ETH",
+      "baseline": {
+        "n_trades": 46,
+        "wr_pct": 78.26,
+        "pf": 5.94,
+        "dd_pct": 5.1,
+        "ann_pct": 113.6,
+        "r_dd": 22.4,
+        "max_cl": 1
+      },
+      "top_n": {
+        "n_trades": 18,
+        "wr_pct": 72.22,
+        "pf": 35.44,
+        "dd_pct": 0.1,
+        "ann_pct": 38.8,
+        "r_dd": 280.0,
+        "max_cl": 2
+      }
+    },
+    {
+      "coin": "FET",
+      "baseline": {
+        "n_trades": 152,
+        "wr_pct": 74.34,
+        "pf": 6.0,
+        "dd_pct": 5.1,
+        "ann_pct": 328.1,
+        "r_dd": 64.4,
+        "max_cl": 3
+      },
+      "top_n": {
+        "n_trades": 116,
+        "wr_pct": 72.41,
+        "pf": 4.86,
+        "dd_pct": 7.0,
+        "ann_pct": 288.8,
+        "r_dd": 41.1,
+        "max_cl": 3
+      }
+    },
+    {
+      "coin": "HYPE",
+      "baseline": {
+        "n_trades": 224,
+        "wr_pct": 79.02,
+        "pf": 13.16,
+        "dd_pct": 7.0,
+        "ann_pct": 619.3,
+        "r_dd": 88.4,
+        "max_cl": 3
+      },
+      "top_n": {
+        "n_trades": 134,
+        "wr_pct": 83.58,
+        "pf": 40.35,
+        "dd_pct": 0.8,
+        "ann_pct": 399.2,
+        "r_dd": 507.7,
+        "max_cl": 2
+      }
+    },
+    {
+      "coin": "LINK",
+      "baseline": {
+        "n_trades": 74,
+        "wr_pct": 81.08,
+        "pf": 41.93,
+        "dd_pct": 0.8,
+        "ann_pct": 397.7,
+        "r_dd": 503.3,
+        "max_cl": 2
+      },
+      "top_n": {
+        "n_trades": 41,
+        "wr_pct": 78.05,
+        "pf": 40.11,
+        "dd_pct": 0.9,
+        "ann_pct": 221.3,
+        "r_dd": 252.8,
+        "max_cl": 2
+      }
+    },
+    {
+      "coin": "LTC",
+      "baseline": {
+        "n_trades": 70,
+        "wr_pct": 75.71,
+        "pf": 3.82,
+        "dd_pct": 3.8,
+        "ann_pct": 133.3,
+        "r_dd": 35.5,
+        "max_cl": 2
+      },
+      "top_n": {
+        "n_trades": 45,
+        "wr_pct": 73.33,
+        "pf": 4.2,
+        "dd_pct": 2.6,
+        "ann_pct": 95.7,
+        "r_dd": 37.0,
+        "max_cl": 2
+      }
+    },
+    {
+      "coin": "NEAR",
+      "baseline": {
+        "n_trades": 178,
+        "wr_pct": 78.65,
+        "pf": 14.37,
+        "dd_pct": 5.1,
+        "ann_pct": 465.8,
+        "r_dd": 92.0,
+        "max_cl": 4
+      },
+      "top_n": {
+        "n_trades": 135,
+        "wr_pct": 80.74,
+        "pf": 11.37,
+        "dd_pct": 5.2,
+        "ann_pct": 324.1,
+        "r_dd": 62.9,
+        "max_cl": 4
+      }
+    },
+    {
+      "coin": "OP",
+      "baseline": {
+        "n_trades": 248,
+        "wr_pct": 75.4,
+        "pf": 6.54,
+        "dd_pct": 5.2,
+        "ann_pct": 590.6,
+        "r_dd": 113.0,
+        "max_cl": 3
+      },
+      "top_n": {
+        "n_trades": 140,
+        "wr_pct": 75.71,
+        "pf": 27.55,
+        "dd_pct": 1.8,
+        "ann_pct": 454.5,
+        "r_dd": 255.6,
+        "max_cl": 3
+      }
+    },
+    {
+      "coin": "ORDI",
+      "baseline": {
+        "n_trades": 80,
+        "wr_pct": 67.5,
+        "pf": 77.39,
+        "dd_pct": 0.2,
+        "ann_pct": 392.8,
+        "r_dd": 2462.4,
+        "max_cl": 3
+      },
+      "top_n": {
+        "n_trades": 66,
+        "wr_pct": 69.7,
+        "pf": 13.05,
+        "dd_pct": 5.1,
+        "ann_pct": 295.6,
+        "r_dd": 58.4,
+        "max_cl": 2
+      }
+    },
+    {
+      "coin": "RENDER",
+      "baseline": {
+        "n_trades": 136,
+        "wr_pct": 81.62,
+        "pf": 6.24,
+        "dd_pct": 5.1,
+        "ann_pct": 234.3,
+        "r_dd": 46.1,
+        "max_cl": 2
+      },
+      "top_n": {
+        "n_trades": 105,
+        "wr_pct": 80.0,
+        "pf": 5.05,
+        "dd_pct": 5.1,
+        "ann_pct": 176.2,
+        "r_dd": 34.7,
+        "max_cl": 2
+      }
+    },
+    {
+      "coin": "SOL",
+      "baseline": {
+        "n_trades": 46,
+        "wr_pct": 73.91,
+        "pf": 3.79,
+        "dd_pct": 5.1,
+        "ann_pct": 86.7,
+        "r_dd": 17.1,
+        "max_cl": 3
+      },
+      "top_n": {
+        "n_trades": 29,
+        "wr_pct": 72.41,
+        "pf": 53.41,
+        "dd_pct": 0.1,
+        "ann_pct": 102.5,
+        "r_dd": 1145.4,
+        "max_cl": 2
+      }
+    },
+    {
+      "coin": "SUI",
+      "baseline": {
+        "n_trades": 73,
+        "wr_pct": 68.49,
+        "pf": 6.93,
+        "dd_pct": 6.0,
+        "ann_pct": 241.3,
+        "r_dd": 40.4,
+        "max_cl": 3
+      },
+      "top_n": {
+        "n_trades": 57,
+        "wr_pct": 68.42,
+        "pf": 13.46,
+        "dd_pct": 2.4,
+        "ann_pct": 198.6,
+        "r_dd": 81.3,
+        "max_cl": 4
+      }
+    },
+    {
+      "coin": "TAO",
+      "baseline": {
+        "n_trades": 95,
+        "wr_pct": 76.84,
+        "pf": 18.95,
+        "dd_pct": 3.4,
+        "ann_pct": 329.7,
+        "r_dd": 95.7,
+        "max_cl": 3
+      },
+      "top_n": {
+        "n_trades": 65,
+        "wr_pct": 75.38,
+        "pf": 7.29,
+        "dd_pct": 3.4,
+        "ann_pct": 259.9,
+        "r_dd": 75.4,
+        "max_cl": 3
+      }
+    },
+    {
+      "coin": "TIA",
+      "baseline": {
+        "n_trades": 289,
+        "wr_pct": 78.55,
+        "pf": 6.1,
+        "dd_pct": 5.1,
+        "ann_pct": 611.8,
+        "r_dd": 119.3,
+        "max_cl": 3
+      },
+      "top_n": {
+        "n_trades": 164,
+        "wr_pct": 81.1,
+        "pf": 5.91,
+        "dd_pct": 5.1,
+        "ann_pct": 348.4,
+        "r_dd": 68.0,
+        "max_cl": 2
+      }
+    },
+    {
+      "coin": "WLD",
+      "baseline": {
+        "n_trades": 278,
+        "wr_pct": 74.1,
+        "pf": 4.38,
+        "dd_pct": 5.2,
+        "ann_pct": 538.8,
+        "r_dd": 103.1,
+        "max_cl": 4
+      },
+      "top_n": {
+        "n_trades": 180,
+        "wr_pct": 71.11,
+        "pf": 3.16,
+        "dd_pct": 11.2,
+        "ann_pct": 291.1,
+        "r_dd": 26.0,
+        "max_cl": 4
+      }
+    },
+    {
+      "coin": "XMR",
+      "baseline": {
+        "n_trades": 107,
+        "wr_pct": 78.5,
+        "pf": 7.7,
+        "dd_pct": 5.0,
+        "ann_pct": 309.5,
+        "r_dd": 61.3,
+        "max_cl": 4
+      },
+      "top_n": {
+        "n_trades": 95,
+        "wr_pct": 76.84,
+        "pf": 2.9,
+        "dd_pct": 9.4,
+        "ann_pct": 197.1,
+        "r_dd": 21.0,
+        "max_cl": 3
+      }
+    },
+    {
+      "coin": "XRP",
+      "baseline": {
+        "n_trades": 72,
+        "wr_pct": 77.78,
+        "pf": 12.35,
+        "dd_pct": 2.4,
+        "ann_pct": 243.1,
+        "r_dd": 102.7,
+        "max_cl": 3
+      },
+      "top_n": {
+        "n_trades": 41,
+        "wr_pct": 75.61,
+        "pf": 9.65,
+        "dd_pct": 2.3,
+        "ann_pct": 139.6,
+        "r_dd": 59.6,
+        "max_cl": 2
+      }
+    }
+  ]
+}

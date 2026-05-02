@@ -1,0 +1,409 @@
+{
+  "generated_at_utc": "2026-04-25T02:27:05.876509+00:00",
+  "window_start_utc": "2026-04-24T14:00:00+00:00",
+  "window_end_utc": "2026-04-25T02:00:00+00:00",
+  "max_delta_sec": 900.0,
+  "warmup_days": 7,
+  "coins": [
+    "XMR",
+    "WLD",
+    "AAVE",
+    "TIA",
+    "HYPE",
+    "BTC",
+    "TAO",
+    "ENA",
+    "NEAR",
+    "DOGE",
+    "FET"
+  ],
+  "per_coin": [
+    {
+      "coin": "XMR",
+      "symbol": "XMRUSDT",
+      "offline_trades": 1,
+      "live_trades": 4,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "pairs": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-24T11:00:00+00:00",
+          "exit_utc": "2026-04-25T01:57:00+00:00",
+          "side": "LONG",
+          "pnl_r": -0.4969
+        }
+      ],
+      "unmatched_live_sample": [
+        {
+          "closed_utc": "2026-04-24T14:52:29.953000+00:00",
+          "side": "SELL",
+          "pnl_usd": -0.0923,
+          "outcome": "sl"
+        },
+        {
+          "closed_utc": "2026-04-24T18:13:55.055000+00:00",
+          "side": "SELL",
+          "pnl_usd": -0.02025,
+          "outcome": "sl"
+        },
+        {
+          "closed_utc": "2026-04-24T22:06:25.183000+00:00",
+          "side": "SELL",
+          "pnl_usd": -0.03402,
+          "outcome": "sl"
+        },
+        {
+          "closed_utc": "2026-04-24T23:42:44.392000+00:00",
+          "side": "BUY",
+          "pnl_usd": -0.00027,
+          "outcome": "sl"
+        }
+      ]
+    },
+    {
+      "coin": "WLD",
+      "symbol": "WLDUSDT",
+      "offline_trades": 4,
+      "live_trades": 4,
+      "matched": 2,
+      "mismatch_outcome": 1,
+      "pairs": [
+        {
+          "dt_sec": 595.8,
+          "offline": {
+            "entry_utc": "2026-04-24T15:21:00+00:00",
+            "exit_utc": "2026-04-24T16:06:00+00:00",
+            "side": "LONG",
+            "pnl_r": 0.1439,
+            "outcome": "tp"
+          },
+          "live": {
+            "closed_utc": "2026-04-24T16:15:55.777000+00:00",
+            "side": "SELL",
+            "pnl_usd": 0.0228,
+            "outcome": "tp",
+            "exit_price": 0.2623
+          }
+        },
+        {
+          "dt_sec": 114.0,
+          "offline": {
+            "entry_utc": "2026-04-24T16:51:00+00:00",
+            "exit_utc": "2026-04-24T21:15:00+00:00",
+            "side": "LONG",
+            "pnl_r": 0.0332,
+            "outcome": "tp"
+          },
+          "live": {
+            "closed_utc": "2026-04-24T21:16:54.046000+00:00",
+            "side": "SELL",
+            "pnl_usd": -0.0456,
+            "outcome": "sl",
+            "exit_price": 0.2616
+          }
+        }
+      ],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-24T13:03:00+00:00",
+          "exit_utc": "2026-04-24T14:09:00+00:00",
+          "side": "SHORT",
+          "pnl_r": 0.068
+        },
+        {
+          "entry_utc": "2026-04-24T22:09:00+00:00",
+          "exit_utc": "2026-04-25T01:57:00+00:00",
+          "side": "LONG",
+          "pnl_r": -0.0283
+        }
+      ],
+      "unmatched_live_sample": [
+        {
+          "closed_utc": "2026-04-24T22:39:38.010000+00:00",
+          "side": "SELL",
+          "pnl_usd": -0.0912,
+          "outcome": "sl"
+        },
+        {
+          "closed_utc": "2026-04-25T00:30:02.511000+00:00",
+          "side": "SELL",
+          "pnl_usd": 0.019,
+          "outcome": "tp"
+        }
+      ]
+    },
+    {
+      "coin": "AAVE",
+      "symbol": "AAVEUSDT",
+      "offline_trades": 2,
+      "live_trades": 2,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "pairs": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-24T14:33:00+00:00",
+          "exit_utc": "2026-04-24T22:24:00+00:00",
+          "side": "LONG",
+          "pnl_r": 0.1442
+        },
+        {
+          "entry_utc": "2026-04-24T23:36:00+00:00",
+          "exit_utc": "2026-04-25T01:57:00+00:00",
+          "side": "LONG",
+          "pnl_r": 0.0464
+        }
+      ],
+      "unmatched_live_sample": [
+        {
+          "closed_utc": "2026-04-24T19:20:44.969000+00:00",
+          "side": "BUY",
+          "pnl_usd": -0.045,
+          "outcome": "sl"
+        },
+        {
+          "closed_utc": "2026-04-24T21:08:44.646000+00:00",
+          "side": "BUY",
+          "pnl_usd": 0.003,
+          "outcome": "tp"
+        }
+      ]
+    },
+    {
+      "coin": "TIA",
+      "symbol": "TIAUSDT",
+      "offline_trades": 4,
+      "live_trades": 1,
+      "matched": 1,
+      "mismatch_outcome": 1,
+      "pairs": [
+        {
+          "dt_sec": 458.7,
+          "offline": {
+            "entry_utc": "2026-04-24T14:21:00+00:00",
+            "exit_utc": "2026-04-24T14:54:00+00:00",
+            "side": "LONG",
+            "pnl_r": -0.004,
+            "outcome": "sl"
+          },
+          "live": {
+            "closed_utc": "2026-04-24T14:46:21.275000+00:00",
+            "side": "SELL",
+            "pnl_usd": 0.054,
+            "outcome": "tp",
+            "exit_price": 0.36119999999999997
+          }
+        }
+      ],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-24T16:39:00+00:00",
+          "exit_utc": "2026-04-24T17:09:00+00:00",
+          "side": "SHORT",
+          "pnl_r": 0.0231
+        },
+        {
+          "entry_utc": "2026-04-24T18:57:00+00:00",
+          "exit_utc": "2026-04-24T23:12:00+00:00",
+          "side": "SHORT",
+          "pnl_r": 0.1727
+        },
+        {
+          "entry_utc": "2026-04-25T00:45:00+00:00",
+          "exit_utc": "2026-04-25T01:06:00+00:00",
+          "side": "LONG",
+          "pnl_r": 0.068
+        }
+      ],
+      "unmatched_live_sample": []
+    },
+    {
+      "coin": "HYPE",
+      "symbol": "HYPEUSDT",
+      "offline_trades": 2,
+      "live_trades": 1,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "pairs": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-24T13:45:00+00:00",
+          "exit_utc": "2026-04-24T14:18:00+00:00",
+          "side": "SHORT",
+          "pnl_r": -0.0041
+        },
+        {
+          "entry_utc": "2026-04-24T16:18:00+00:00",
+          "exit_utc": "2026-04-25T01:57:00+00:00",
+          "side": "SHORT",
+          "pnl_r": -0.0681
+        }
+      ],
+      "unmatched_live_sample": [
+        {
+          "closed_utc": "2026-04-24T14:58:13.561000+00:00",
+          "side": "BUY",
+          "pnl_usd": -0.0108,
+          "outcome": "sl"
+        }
+      ]
+    },
+    {
+      "coin": "BTC",
+      "symbol": "BTCUSDT",
+      "offline_trades": 1,
+      "live_trades": 1,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "pairs": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-23T03:06:00+00:00",
+          "exit_utc": "2026-04-25T01:57:00+00:00",
+          "side": "LONG",
+          "pnl_r": -0.1106
+        }
+      ],
+      "unmatched_live_sample": [
+        {
+          "closed_utc": "2026-04-24T15:13:41.437000+00:00",
+          "side": "BUY",
+          "pnl_usd": 0.4373,
+          "outcome": "tp"
+        }
+      ]
+    },
+    {
+      "coin": "TAO",
+      "symbol": "TAOUSDT",
+      "offline_trades": 1,
+      "live_trades": 1,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "pairs": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-24T15:15:00+00:00",
+          "exit_utc": "2026-04-25T01:57:00+00:00",
+          "side": "SHORT",
+          "pnl_r": -0.243
+        }
+      ],
+      "unmatched_live_sample": [
+        {
+          "closed_utc": "2026-04-24T19:19:44.086000+00:00",
+          "side": "BUY",
+          "pnl_usd": -0.0828,
+          "outcome": "sl"
+        }
+      ]
+    },
+    {
+      "coin": "ENA",
+      "symbol": "ENAUSDT",
+      "offline_trades": 1,
+      "live_trades": 1,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "pairs": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-24T03:03:00+00:00",
+          "exit_utc": "2026-04-25T01:57:00+00:00",
+          "side": "LONG",
+          "pnl_r": -0.1758
+        }
+      ],
+      "unmatched_live_sample": [
+        {
+          "closed_utc": "2026-04-24T21:27:06.342000+00:00",
+          "side": "SELL",
+          "pnl_usd": -0.04232,
+          "outcome": "sl"
+        }
+      ]
+    },
+    {
+      "coin": "NEAR",
+      "symbol": "NEARUSDT",
+      "offline_trades": 1,
+      "live_trades": 1,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "pairs": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-23T21:03:00+00:00",
+          "exit_utc": "2026-04-25T01:57:00+00:00",
+          "side": "SHORT",
+          "pnl_r": -0.2032
+        }
+      ],
+      "unmatched_live_sample": [
+        {
+          "closed_utc": "2026-04-24T22:00:36.516000+00:00",
+          "side": "SELL",
+          "pnl_usd": -0.105,
+          "outcome": "sl"
+        }
+      ]
+    },
+    {
+      "coin": "DOGE",
+      "symbol": "DOGEUSDT",
+      "offline_trades": 1,
+      "live_trades": 1,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "pairs": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-23T22:15:00+00:00",
+          "exit_utc": "2026-04-25T01:57:00+00:00",
+          "side": "SHORT",
+          "pnl_r": -0.3735
+        }
+      ],
+      "unmatched_live_sample": [
+        {
+          "closed_utc": "2026-04-24T22:12:53.289000+00:00",
+          "side": "SELL",
+          "pnl_usd": -0.0051,
+          "outcome": "sl"
+        }
+      ]
+    },
+    {
+      "coin": "FET",
+      "symbol": "FETUSDT",
+      "offline_trades": 2,
+      "live_trades": 1,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "pairs": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-24T06:39:00+00:00",
+          "exit_utc": "2026-04-24T23:33:00+00:00",
+          "side": "SHORT",
+          "pnl_r": 0.0886
+        },
+        {
+          "entry_utc": "2026-04-25T00:21:00+00:00",
+          "exit_utc": "2026-04-25T01:57:00+00:00",
+          "side": "LONG",
+          "pnl_r": 0.0498
+        }
+      ],
+      "unmatched_live_sample": [
+        {
+          "closed_utc": "2026-04-25T00:27:21.601000+00:00",
+          "side": "BUY",
+          "pnl_usd": 0.141,
+          "outcome": "tp"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,133 @@
+{
+  "generated_at_utc": "2026-04-25T08:01:24.301302+00:00",
+  "summary": {
+    "total_trades": 211,
+    "linked": 0,
+    "unlinked": 211,
+    "invalid": 0,
+    "linked_rate_pct": 0.0,
+    "invalid_rate_pct": 0.0
+  },
+  "by_coin": {
+    "BTC": {
+      "total": 7,
+      "linked": 0,
+      "invalid": 0
+    },
+    "HYPE": {
+      "total": 14,
+      "linked": 0,
+      "invalid": 0
+    },
+    "ENA": {
+      "total": 11,
+      "linked": 0,
+      "invalid": 0
+    },
+    "LINK": {
+      "total": 14,
+      "linked": 0,
+      "invalid": 0
+    },
+    "XMR": {
+      "total": 16,
+      "linked": 0,
+      "invalid": 0
+    },
+    "SUI": {
+      "total": 15,
+      "linked": 0,
+      "invalid": 0
+    },
+    "FET": {
+      "total": 13,
+      "linked": 0,
+      "invalid": 0
+    },
+    "LTC": {
+      "total": 7,
+      "linked": 0,
+      "invalid": 0
+    },
+    "AAVE": {
+      "total": 24,
+      "linked": 0,
+      "invalid": 0
+    },
+    "ORDI": {
+      "total": 5,
+      "linked": 0,
+      "invalid": 0
+    },
+    "SOL": {
+      "total": 9,
+      "linked": 0,
+      "invalid": 0
+    },
+    "DOGE": {
+      "total": 8,
+      "linked": 0,
+      "invalid": 0
+    },
+    "XRP": {
+      "total": 6,
+      "linked": 0,
+      "invalid": 0
+    },
+    "ADA": {
+      "total": 6,
+      "linked": 0,
+      "invalid": 0
+    },
+    "ETH": {
+      "total": 2,
+      "linked": 0,
+      "invalid": 0
+    },
+    "BCH": {
+      "total": 2,
+      "linked": 0,
+      "invalid": 0
+    },
+    "NEAR": {
+      "total": 5,
+      "linked": 0,
+      "invalid": 0
+    },
+    "WLD": {
+      "total": 14,
+      "linked": 0,
+      "invalid": 0
+    },
+    "OP": {
+      "total": 4,
+      "linked": 0,
+      "invalid": 0
+    },
+    "TIA": {
+      "total": 9,
+      "linked": 0,
+      "invalid": 0
+    },
+    "RENDER": {
+      "total": 4,
+      "linked": 0,
+      "invalid": 0
+    },
+    "TAO": {
+      "total": 4,
+      "linked": 0,
+      "invalid": 0
+    },
+    "AVAX": {
+      "total": 9,
+      "linked": 0,
+      "invalid": 0
+    },
+    "BNB": {
+      "total": 3,
+      "linked": 0,
+      "invalid": 0
+    }
+  }
+}

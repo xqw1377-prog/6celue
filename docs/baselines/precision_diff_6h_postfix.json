@@ -1,0 +1,350 @@
+{
+  "generated_at_utc": "2026-04-25T05:12:10.102268+00:00",
+  "window_mode": "local_or_rolling",
+  "window_start_utc": "2026-04-24T23:12:10.101017+00:00",
+  "window_end_utc": "2026-04-25T05:12:10.101017+00:00",
+  "max_delta_sec": 900.0,
+  "warmup_days": 14,
+  "live_match_signal_types": [
+    "V5_HIST_SYNC",
+    "V5_SYNC_ORDER_MATCH",
+    "V5_SYNC_TRADE_MATCH"
+  ],
+  "coins": [
+    "AAVE",
+    "ENA",
+    "FET",
+    "HYPE",
+    "SOL",
+    "SUI",
+    "XMR",
+    "XRP"
+  ],
+  "per_coin": [
+    {
+      "coin": "AAVE",
+      "symbol": "AAVEUSDT",
+      "offline_trades": 0,
+      "live_exchange_truth_trades": 1,
+      "live_non_exchange_trades_in_window": 0,
+      "live_clusters": 1,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "live_other_trades_sample": [],
+      "pairs": [],
+      "unmatched_offline_sample": [],
+      "unmatched_live_clusters_sample": [
+        {
+          "key": "OPEN:V5O_AAVE_1777071057165",
+          "opened_utc": "2026-04-24T22:50:59.456526+00:00",
+          "closed_utc": "2026-04-25T03:48:09.068000+00:00",
+          "side": "SELL",
+          "pnl_usd": 0.094,
+          "outcome": "tp",
+          "n_trades": 1,
+          "order_ids": [
+            25561587522
+          ],
+          "client_order_ids": [
+            "oluQczkuT48XXYnqStVs9S"
+          ],
+          "open_client_order_ids": [
+            "V5O_AAVE_1777071057165"
+          ],
+          "signal_types": [
+            "V5_HIST_SYNC"
+          ]
+        }
+      ]
+    },
+    {
+      "coin": "ENA",
+      "symbol": "ENAUSDT",
+      "offline_trades": 1,
+      "live_exchange_truth_trades": 1,
+      "live_non_exchange_trades_in_window": 0,
+      "live_clusters": 1,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "live_other_trades_sample": [],
+      "pairs": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-24T03:03:00+00:00",
+          "exit_utc": "2026-04-25T02:15:00+00:00",
+          "side": "LONG",
+          "pnl_r": -0.2101
+        }
+      ],
+      "unmatched_live_clusters_sample": [
+        {
+          "key": "OPEN:V5O_ENA_1777072890888",
+          "opened_utc": "2026-04-24T23:21:33.111447+00:00",
+          "closed_utc": "2026-04-25T03:48:07.313000+00:00",
+          "side": "SELL",
+          "pnl_usd": 0.1518,
+          "outcome": "tp",
+          "n_trades": 1,
+          "order_ids": [
+            14408253262
+          ],
+          "client_order_ids": [
+            "Cid0PRUzWueeo2pE0tBHGi"
+          ],
+          "open_client_order_ids": [
+            "V5O_ENA_1777072890888"
+          ],
+          "signal_types": [
+            "V5_HIST_SYNC"
+          ]
+        }
+      ]
+    },
+    {
+      "coin": "FET",
+      "symbol": "FETUSDT",
+      "offline_trades": 1,
+      "live_exchange_truth_trades": 1,
+      "live_non_exchange_trades_in_window": 0,
+      "live_clusters": 1,
+      "matched": 1,
+      "mismatch_outcome": 0,
+      "live_other_trades_sample": [],
+      "pairs": [
+        {
+          "dt_open_sec": 321.6,
+          "dt_close_sec": 6458.4,
+          "offline": {
+            "entry_utc": "2026-04-25T00:21:00+00:00",
+            "exit_utc": "2026-04-25T02:15:00+00:00",
+            "side": "LONG",
+            "pnl_r": 0.0356,
+            "outcome": "tp"
+          },
+          "live_cluster": {
+            "key": "OT:1777076782",
+            "opened_utc": "2026-04-25T00:26:21.601000+00:00",
+            "closed_utc": "2026-04-25T00:27:21.601000+00:00",
+            "side": "BUY",
+            "pnl_usd": 0.141,
+            "outcome": "tp",
+            "n_trades": 1,
+            "order_ids": [
+              11851707530
+            ],
+            "client_order_ids": [
+              "EoUpdA6dFYsdgyIeBanRSd"
+            ],
+            "open_client_order_ids": [],
+            "signal_types": [
+              "V5_HIST_SYNC"
+            ]
+          }
+        }
+      ],
+      "unmatched_offline_sample": [],
+      "unmatched_live_clusters_sample": []
+    },
+    {
+      "coin": "HYPE",
+      "symbol": "HYPEUSDT",
+      "offline_trades": 1,
+      "live_exchange_truth_trades": 1,
+      "live_non_exchange_trades_in_window": 0,
+      "live_clusters": 1,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "live_other_trades_sample": [],
+      "pairs": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-25T00:09:00+00:00",
+          "exit_utc": "2026-04-25T02:15:00+00:00",
+          "side": "LONG",
+          "pnl_r": -0.0707
+        }
+      ],
+      "unmatched_live_clusters_sample": [
+        {
+          "key": "OT:1777088827",
+          "opened_utc": "2026-04-25T03:47:06.640000+00:00",
+          "closed_utc": "2026-04-25T03:48:06.640000+00:00",
+          "side": "SELL",
+          "pnl_usd": 0.00709,
+          "outcome": "tp",
+          "n_trades": 1,
+          "order_ids": [
+            7113229090
+          ],
+          "client_order_ids": [
+            "jHmCiNg1JnfDuTtxqsOKfy"
+          ],
+          "open_client_order_ids": [],
+          "signal_types": [
+            "V5_HIST_SYNC"
+          ]
+        }
+      ]
+    },
+    {
+      "coin": "SOL",
+      "symbol": "SOLUSDT",
+      "offline_trades": 0,
+      "live_exchange_truth_trades": 1,
+      "live_non_exchange_trades_in_window": 0,
+      "live_clusters": 1,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "live_other_trades_sample": [],
+      "pairs": [],
+      "unmatched_offline_sample": [],
+      "unmatched_live_clusters_sample": [
+        {
+          "key": "OPEN:V5O_SOL_1777072933664",
+          "opened_utc": "2026-04-24T23:22:16.046501+00:00",
+          "closed_utc": "2026-04-25T03:48:10.925000+00:00",
+          "side": "SELL",
+          "pnl_usd": 0.033,
+          "outcome": "tp",
+          "n_trades": 1,
+          "order_ids": [
+            210758848562
+          ],
+          "client_order_ids": [
+            "dzUSR3yZaVjg0pivXdew4i"
+          ],
+          "open_client_order_ids": [
+            "V5O_SOL_1777072933664"
+          ],
+          "signal_types": [
+            "V5_HIST_SYNC"
+          ]
+        }
+      ]
+    },
+    {
+      "coin": "SUI",
+      "symbol": "SUIUSDT",
+      "offline_trades": 0,
+      "live_exchange_truth_trades": 1,
+      "live_non_exchange_trades_in_window": 0,
+      "live_clusters": 1,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "live_other_trades_sample": [],
+      "pairs": [],
+      "unmatched_offline_sample": [],
+      "unmatched_live_clusters_sample": [
+        {
+          "key": "OPEN:V5O_SUI_1777075389368",
+          "opened_utc": "2026-04-25T00:03:11.751340+00:00",
+          "closed_utc": "2026-04-25T03:48:09.964000+00:00",
+          "side": "SELL",
+          "pnl_usd": 0.05355,
+          "outcome": "tp",
+          "n_trades": 1,
+          "order_ids": [
+            38559721688
+          ],
+          "client_order_ids": [
+            "987NKo1urbCR5CE2cXPv4x"
+          ],
+          "open_client_order_ids": [
+            "V5O_SUI_1777075389368"
+          ],
+          "signal_types": [
+            "V5_HIST_SYNC"
+          ]
+        }
+      ]
+    },
+    {
+      "coin": "XMR",
+      "symbol": "XMRUSDT",
+      "offline_trades": 1,
+      "live_exchange_truth_trades": 1,
+      "live_non_exchange_trades_in_window": 1,
+      "live_clusters": 1,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "live_other_trades_sample": [
+        {
+          "closed_utc": "2026-04-24T23:42:41.586704+00:00",
+          "opened_utc": "2026-04-24T23:32:12.877574+00:00",
+          "signal_type": "V5",
+          "side": "SHORT",
+          "outcome": "sl",
+          "pnl_usd": -0.0030047220000001857
+        }
+      ],
+      "pairs": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-24T11:00:00+00:00",
+          "exit_utc": "2026-04-25T02:15:00+00:00",
+          "side": "LONG",
+          "pnl_r": -0.5587
+        }
+      ],
+      "unmatched_live_clusters_sample": [
+        {
+          "key": "OPEN:V5O_XMR_1777073532187",
+          "opened_utc": "2026-04-24T23:41:44.392000+00:00",
+          "closed_utc": "2026-04-24T23:42:44.392000+00:00",
+          "side": "BUY",
+          "pnl_usd": -0.00027,
+          "outcome": "sl",
+          "n_trades": 1,
+          "order_ids": [
+            14717361697
+          ],
+          "client_order_ids": [
+            "V5C_XMR_1777074163113"
+          ],
+          "open_client_order_ids": [
+            "V5O_XMR_1777073532187"
+          ],
+          "signal_types": [
+            "V5_HIST_SYNC"
+          ]
+        }
+      ]
+    },
+    {
+      "coin": "XRP",
+      "symbol": "XRPUSDT",
+      "offline_trades": 0,
+      "live_exchange_truth_trades": 1,
+      "live_non_exchange_trades_in_window": 0,
+      "live_clusters": 1,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "live_other_trades_sample": [],
+      "pairs": [],
+      "unmatched_offline_sample": [],
+      "unmatched_live_clusters_sample": [
+        {
+          "key": "OPEN:V5O_XRP_1777075435654",
+          "opened_utc": "2026-04-25T00:03:58.518328+00:00",
+          "closed_utc": "2026-04-25T03:48:11.666000+00:00",
+          "side": "SELL",
+          "pnl_usd": 0.01242,
+          "outcome": "tp",
+          "n_trades": 1,
+          "order_ids": [
+            147426156246
+          ],
+          "client_order_ids": [
+            "OjQgX6qw9VvN1L5ykcDt5O"
+          ],
+          "open_client_order_ids": [
+            "V5O_XRP_1777075435654"
+          ],
+          "signal_types": [
+            "V5_HIST_SYNC"
+          ]
+        }
+      ]
+    }
+  ]
+}

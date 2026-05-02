@@ -1,0 +1,22 @@
+{
+  "generated_at_utc": "2026-04-25T08:18:42.853882+00:00",
+  "state_path": "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\state_snapshot_20260425_081817.json",
+  "window_start_utc": "2026-04-25T03:00:00+00:00",
+  "window_end_utc": "2026-04-25T07:00:00+00:00",
+  "scope": "exchange_truth_only",
+  "summary": {
+    "trades": 21,
+    "linked_trades": 16,
+    "linked_rate_pct": 76.1905,
+    "strict_trades": 16,
+    "strict_rate_pct": 76.1905,
+    "invalid_trades": 5,
+    "invalid_rate_pct": 23.8095
+  },
+  "top_invalid_reasons": [
+    [
+      "missing:position_lifecycle_id,open_client_order_id",
+      5
+    ]
+  ]
+}

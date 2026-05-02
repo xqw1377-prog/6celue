@@ -1,0 +1,77 @@
+{
+  "strategy_id": "link_02_golden",
+  "display_name": "LINK02 Golden",
+  "version": 5,
+  "status": "fully_optimized",
+  "description": "LINK02 Golden (offline refresh). WR=76.7%, PF=13.06, CL=4, DD=6.8%, Ann=347.9%. atr=22.0+trail=0.24+max_rr=8.0+cd=5+cf=1, omega=[1.1, 8.5], vol_max=0.45, edge=0.0066.",
+  "lineage": {
+    "base": "link_02_v4",
+    "optimization_method": "4年回测复跑：在不降低WR且不劣化CL/DD前提下继续优化PF/DD",
+    "data_range": "2022-04-07 -> 2026-04-06 (4年)"
+  },
+  "cost_model": {
+    "fee_per_side": 0.0004,
+    "slippage_per_side": 0.0002,
+    "total_per_side": 0.0006,
+    "round_trip": 0.0012,
+    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)"
+  },
+  "signal": {
+    "omega_range": [
+      1.248,
+      4.62
+    ],
+    "edge_threshold": 0.00575,
+    "kappa_direction_filter": true,
+    "adx_filter": false,
+    "adx_threshold": 20.0,
+    "volume_ratio_max": 0.432
+  },
+  "exit_rules": {
+    "atr_sl_multiplier": 22.0,
+    "atr_period": 60,
+    "trailing_step": 0.28,
+    "max_rr": 4.5,
+    "cooldown_bars": 12,
+    "confirm_bars": 3,
+    "max_hold_bars": 1920,
+    "risk_pct": 0.05
+  },
+  "backtest_metrics_rmultiple": {
+    "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
+    "trades_per_year": 401.9,
+    "years": 4.001003878621948,
+    "total_R": 278.41,
+    "avg_R": 0.1731,
+    "win_rate": 0.7674,
+    "profit_factor": 13.06,
+    "max_consec_loss": 4,
+    "risk_scaling_table": {
+      "risk_5pct": {
+        "ann_ret_pct": 347.9,
+        "max_dd_pct": 6.8,
+        "ret_dd": 51.3
+      }
+    }
+  },
+  "vs_previous": {
+    "v5_new": {
+      "atr": 22.0,
+      "trail": 0.24,
+      "n_yr": 401.9,
+      "ann_pct": 347.9,
+      "dd_pct": 6.8,
+      "r_dd": 51.3,
+      "wr": 0.7674,
+      "max_cl": 4,
+      "note": "4年回测复跑：WR继续提升，PF显著提升，DD进一步下降"
+    }
+  },
+  "vpe_profile": {
+    "VPE_V_REV_MIN": 1.1,
+    "VPE_K_REV_MAX": 0.6,
+    "VPE_E_REV_MAX": 0.7,
+    "VPE_K_TREND_MIN": 1.6,
+    "VPE_E_TREND_MIN": 1.6
+  }
+}

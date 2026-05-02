@@ -1,0 +1,102 @@
+{
+  "meta": {
+    "name": "trend_bonus_v1_coin_profiles_btc_stable",
+    "scope": "offline_only",
+    "status": "draft",
+    "do_not_use_for_live": true,
+    "source_doc": "docs/trend_bonus_v1_coin_profiles_draft.md",
+    "notes": [
+      "BTC stable profile for Trend Bonus V1 (offline-only).",
+      "This file is meant for A/B comparison with btc_aggressive profile for later gray-release design.",
+      "It must not overwrite current production strategy JSON."
+    ]
+  },
+  "global_rules": {
+    "range_route": "reversal_primary",
+    "trend_strong_route": "trend_primary",
+    "reverse_direction_reversal_in_trend": "blocked",
+    "production_frozen": true,
+    "candidate_promotion_gate": {
+      "evaluation_scope": "4y_full",
+      "comparison_basis": "vs_MASTR",
+      "min_delta_m_to_b_ann_pct": 0.0,
+      "max_delta_m_to_b_dd_pct": 0.5,
+      "min_trend_exec": 20,
+      "note": "offline-only gate for advancing a coin profile to the next offline stage"
+    }
+  },
+  "profiles": {
+    "BTC": {
+      "status": "candidate_stable",
+      "trend_bonus_enabled": true,
+      "entry_mode": "pullback",
+      "strict_rev_block": true,
+      "rev_fail_mode": "safe",
+      "metrics_snapshot": {
+        "scope": "4y_full",
+        "comparison_basis": "vs_MASTR",
+        "base": {
+          "ann_pct": 145.6,
+          "dd_pct": 7.4,
+          "r_dd": 19.7,
+          "wr_pct": 75.7,
+          "trades_per_year": 236.8
+        },
+        "mastr": {
+          "ann_pct": 134.3,
+          "dd_pct": 7.4,
+          "r_dd": 18.2,
+          "wr_pct": 76.0,
+          "trades_per_year": 229.2
+        },
+        "bonus": {
+          "ann_pct": 141.4,
+          "dd_pct": 7.4,
+          "r_dd": 19.2,
+          "wr_pct": 76.3,
+          "trades_per_year": 234.5
+        },
+        "delta_m_to_b": {
+          "ann_pct": 7.1,
+          "dd_pct": 0.0,
+          "r_dd": 1.0,
+          "wr_pct": 0.3
+        },
+        "trend_only": {
+          "ann_pct": 6.9,
+          "dd_pct": 5.8,
+          "r_dd": 1.2,
+          "wr_pct": 75.0,
+          "trades": 60
+        },
+        "counts": {
+          "rev_signals": 31222,
+          "trend_signals": 175,
+          "merged_signals": 14724,
+          "regime_trend_long": 3501,
+          "regime_trend_short": 3291,
+          "bonus_slice_trades": 60,
+          "bonus_trend_executed": 60
+        },
+        "validation_source": "run_trend_bonus_v1_backtest.py out-json",
+        "repro_cmd": "$env:PYTHONDONTWRITEBYTECODE=1; python run_trend_bonus_v1_backtest.py --draft-profile-file config/drafts/trend_bonus_v1_coin_profiles_btc_stable.json --coin BTC --out-json data/tbv1_full_btc_stable.json"
+      },
+      "params": {
+        "break_bps": 0.0,
+        "confirm_bps": 0.0003,
+        "retest_bps": 0.0002,
+        "reclaim_bps": 0.0004,
+        "vol_trend_min": 0.8,
+        "vol_trend_max": 8.0,
+        "min_gap_bars": 80,
+        "trend_di": 1,
+        "bar_pos_min": 0.55,
+        "trend_max_hold": 2160,
+        "rev_fail_bars": 3,
+        "rev_fail_atr": 0.2,
+        "rev_fail_on_flip": 1,
+        "rev_fail_needs_trend": 1
+      }
+    }
+  }
+}

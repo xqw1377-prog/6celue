@@ -1,0 +1,326 @@
+{
+  "meta": {
+    "name": "trend_bonus_v1_coin_profiles",
+    "scope": "offline_only",
+    "status": "draft",
+    "do_not_use_for_live": true,
+    "source_doc": "docs/trend_bonus_v1_coin_profiles_draft.md",
+    "notes": [
+      "This file is a draft mapping artifact for offline Trend Bonus V1 only.",
+      "It must not overwrite current production strategy JSON.",
+      "Each coin profile remains independently optimized and must not be collapsed into a shared final template without separate validation."
+    ]
+  },
+  "global_rules": {
+    "range_route": "reversal_primary",
+    "trend_strong_route": "trend_primary",
+    "reverse_direction_reversal_in_trend": "blocked",
+    "production_frozen": true,
+    "candidate_promotion_gate": {
+      "evaluation_scope": "4y_full",
+      "comparison_basis": "vs_MASTR",
+      "min_delta_m_to_b_ann_pct": 0.0,
+      "max_delta_m_to_b_dd_pct": 0.5,
+      "min_trend_exec": 20,
+      "note": "offline-only gate for advancing a coin profile to the next offline stage"
+    }
+  },
+  "profiles": {
+    "BTC": {
+      "status": "candidate",
+      "trend_bonus_enabled": true,
+      "entry_mode": "pullback",
+      "strict_rev_block": true,
+      "rev_fail_mode": "safe",
+      "metrics_snapshot": {
+        "scope": "4y_full",
+        "comparison_basis": "vs_MASTR",
+        "base": {
+          "ann_pct": 145.6,
+          "dd_pct": 7.4,
+          "r_dd": 19.7,
+          "wr_pct": 75.7,
+          "trades_per_year": 236.8
+        },
+        "mastr": {
+          "ann_pct": 134.3,
+          "dd_pct": 7.4,
+          "r_dd": 18.2,
+          "wr_pct": 76.0,
+          "trades_per_year": 229.2
+        },
+        "bonus": {
+          "ann_pct": 141.4,
+          "dd_pct": 7.4,
+          "r_dd": 19.2,
+          "wr_pct": 76.3,
+          "trades_per_year": 234.5
+        },
+        "delta_m_to_b": {
+          "ann_pct": 7.1,
+          "dd_pct": 0.0,
+          "r_dd": 1.0,
+          "wr_pct": 0.3
+        },
+        "trend_only": {
+          "ann_pct": 6.9,
+          "dd_pct": 5.8,
+          "r_dd": 1.2,
+          "wr_pct": 75.0,
+          "trades": 60
+        },
+        "counts": {
+          "rev_signals": 31222,
+          "trend_signals": 175,
+          "merged_signals": 14724,
+          "regime_trend_long": 3501,
+          "regime_trend_short": 3291,
+          "bonus_slice_trades": 60,
+          "bonus_trend_executed": 60
+        },
+        "tail_windows": [
+          {
+            "tail_bars": 30000,
+            "delta_m_to_b": { "ann_pct": 2.0, "dd_pct": 0.0, "r_dd": 0.4, "wr_pct": 2.3 },
+            "trend_only": { "ann_pct": 0.1, "dd_pct": 0.0, "r_dd": 0.0, "wr_pct": 100.0, "trades": 1 },
+            "trend_exec": 1
+          },
+          {
+            "tail_bars": 50000,
+            "delta_m_to_b": { "ann_pct": 2.5, "dd_pct": -0.9, "r_dd": 0.8, "wr_pct": 2.5 },
+            "trend_only": { "ann_pct": 0.6, "dd_pct": 1.2, "r_dd": 0.5, "wr_pct": 50.0, "trades": 4 },
+            "trend_exec": 4
+          },
+          {
+            "tail_bars": 80000,
+            "delta_m_to_b": { "ann_pct": 2.2, "dd_pct": -0.9, "r_dd": 1.0, "wr_pct": 1.9 },
+            "trend_only": { "ann_pct": 0.2, "dd_pct": 2.0, "r_dd": 0.1, "wr_pct": 50.0, "trades": 8 },
+            "trend_exec": 8
+          }
+        ],
+        "validation_source": "draft_profile_file reproduction",
+        "repro_cmd": "$env:PYTHONDONTWRITEBYTECODE=1; python run_trend_bonus_v1_backtest.py --draft-profile-file config/drafts/trend_bonus_v1_coin_profiles.json --coin BTC"
+      },
+      "params": {
+        "break_bps": 0.0,
+        "confirm_bps": 0.0003,
+        "retest_bps": 0.0002,
+        "reclaim_bps": 0.0004,
+        "vol_trend_min": 0.8,
+        "vol_trend_max": 8.0,
+        "min_gap_bars": 80,
+        "trend_di": 1,
+        "bar_pos_min": 0.55,
+        "trend_max_hold": 2160,
+        "rev_fail_bars": 3,
+        "rev_fail_atr": 0.2,
+        "rev_fail_on_flip": 1,
+        "rev_fail_needs_trend": 1
+      }
+    },
+    "XRP": {
+      "status": "candidate",
+      "trend_bonus_enabled": true,
+      "entry_mode": "pullback",
+      "strict_rev_block": true,
+      "rev_fail_mode": "safe",
+      "metrics_snapshot": {
+        "scope": "4y_full",
+        "comparison_basis": "vs_MASTR",
+        "base": {
+          "ann_pct": 248.4,
+          "dd_pct": 6.5,
+          "r_dd": 38.0,
+          "wr_pct": 77.2,
+          "trades_per_year": 318.0
+        },
+        "mastr": {
+          "ann_pct": 205.5,
+          "dd_pct": 9.6,
+          "r_dd": 21.5,
+          "wr_pct": 76.1,
+          "trades_per_year": 274.2
+        },
+        "bonus": {
+          "ann_pct": 207.5,
+          "dd_pct": 9.6,
+          "r_dd": 21.7,
+          "wr_pct": 75.8,
+          "trades_per_year": 278.0
+        },
+        "delta_m_to_b": {
+          "ann_pct": 2.0,
+          "dd_pct": 0.0,
+          "r_dd": 0.2,
+          "wr_pct": -0.3
+        },
+        "trend_only": {
+          "ann_pct": 6.7,
+          "dd_pct": 0.9,
+          "r_dd": 7.2,
+          "wr_pct": 75.9,
+          "trades": 29
+        },
+        "counts": {
+          "rev_signals": 29944,
+          "trend_signals": 42,
+          "merged_signals": 14417,
+          "regime_trend_long": 1510,
+          "regime_trend_short": 780,
+          "bonus_slice_trades": 29,
+          "bonus_trend_executed": 29
+        },
+        "tail_windows": [
+          {
+            "tail_bars": 30000,
+            "delta_m_to_b": { "ann_pct": 0.3, "dd_pct": 0.0, "r_dd": 1.4, "wr_pct": 0.3 },
+            "trend_only": { "ann_pct": 0.7, "dd_pct": 0.0, "r_dd": 0.0, "wr_pct": 100.0, "trades": 2 },
+            "trend_exec": 2
+          },
+          {
+            "tail_bars": 50000,
+            "delta_m_to_b": { "ann_pct": 0.9, "dd_pct": 0.0, "r_dd": 0.4, "wr_pct": 0.5 },
+            "trend_only": { "ann_pct": 1.2, "dd_pct": 0.0, "r_dd": 0.0, "wr_pct": 100.0, "trades": 3 },
+            "trend_exec": 3
+          },
+          {
+            "tail_bars": 80000,
+            "delta_m_to_b": { "ann_pct": 1.1, "dd_pct": 0.0, "r_dd": 0.3, "wr_pct": -0.5 },
+            "trend_only": { "ann_pct": 1.9, "dd_pct": 0.0, "r_dd": 72.3, "wr_pct": 80.0, "trades": 5 },
+            "trend_exec": 5
+          }
+        ],
+        "validation_source": "draft_profile_file reproduction",
+        "repro_cmd": "$env:PYTHONDONTWRITEBYTECODE=1; python run_trend_bonus_v1_backtest.py --draft-profile-file config/drafts/trend_bonus_v1_coin_profiles.json --coin XRP"
+      },
+      "params": {
+        "adx_enter": 30.0,
+        "bias_enter": 0.03,
+        "touch_k": 7,
+        "break_bps": 0.0,
+        "confirm_bps": 0.0003,
+        "retest_bps": 0.00025,
+        "reclaim_bps": 0.0005,
+        "vol_trend_min": 1.0,
+        "vol_trend_max": 8.0,
+        "min_gap_bars": 160,
+        "trend_di": 1,
+        "bar_pos_min": 0.6,
+        "trend_max_hold": 2160,
+        "rev_fail_bars": 3,
+        "rev_fail_atr": 0.2,
+        "rev_fail_on_flip": 1,
+        "rev_fail_needs_trend": 1
+      }
+    },
+    "DOGE": {
+      "status": "candidate",
+      "trend_bonus_enabled": true,
+      "entry_mode": "retest",
+      "strict_rev_block": true,
+      "rev_fail_mode": "safe",
+      "metrics_snapshot": {
+        "scope": "4y_full",
+        "comparison_basis": "vs_MASTR",
+        "base": {
+          "ann_pct": 209.1,
+          "dd_pct": 5.3,
+          "r_dd": 39.3,
+          "wr_pct": 77.0,
+          "trades_per_year": 275.0
+        },
+        "mastr": {
+          "ann_pct": 136.3,
+          "dd_pct": 5.5,
+          "r_dd": 24.8,
+          "wr_pct": 76.4,
+          "trades_per_year": 177.2
+        },
+        "bonus": {
+          "ann_pct": 140.7,
+          "dd_pct": 5.5,
+          "r_dd": 25.6,
+          "wr_pct": 76.2,
+          "trades_per_year": 184.0
+        },
+        "delta_m_to_b": {
+          "ann_pct": 4.4,
+          "dd_pct": 0.0,
+          "r_dd": 0.8,
+          "wr_pct": -0.2
+        },
+        "trend_only": {
+          "ann_pct": 8.1,
+          "dd_pct": 3.8,
+          "r_dd": 2.1,
+          "wr_pct": 70.5,
+          "trades": 44
+        },
+        "counts": {
+          "rev_signals": 4209,
+          "trend_signals": 60,
+          "merged_signals": 1888,
+          "regime_trend_long": 2994,
+          "regime_trend_short": 2427,
+          "bonus_slice_trades": 44,
+          "bonus_trend_executed": 44
+        },
+        "tail_windows": [
+          {
+            "tail_bars": 30000,
+            "delta_m_to_b": { "ann_pct": 0.0, "dd_pct": 0.0, "r_dd": 0.0, "wr_pct": 0.0 },
+            "trend_only": null,
+            "trend_exec": 0
+          },
+          {
+            "tail_bars": 50000,
+            "delta_m_to_b": { "ann_pct": 0.1, "dd_pct": 0.0, "r_dd": 0.9, "wr_pct": 0.4 },
+            "trend_only": { "ann_pct": 0.1, "dd_pct": 0.0, "r_dd": 0.0, "wr_pct": 100.0, "trades": 2 },
+            "trend_exec": 2
+          },
+          {
+            "tail_bars": 80000,
+            "delta_m_to_b": { "ann_pct": 0.0, "dd_pct": 0.0, "r_dd": 0.1, "wr_pct": 0.3 },
+            "trend_only": { "ann_pct": 0.1, "dd_pct": 0.0, "r_dd": 0.0, "wr_pct": 100.0, "trades": 3 },
+            "trend_exec": 3
+          }
+        ],
+        "validation_source": "draft_profile_file reproduction",
+        "repro_cmd": "$env:PYTHONDONTWRITEBYTECODE=1; python run_trend_bonus_v1_backtest.py --draft-profile-file config/drafts/trend_bonus_v1_coin_profiles.json --coin DOGE"
+      },
+      "params": {
+        "break_bps": 0.0005,
+        "adx_enter": 35.0,
+        "bias_enter": 0.04,
+        "touch_k": 6,
+        "confirm_bps": 0.0005,
+        "retest_window": 24,
+        "retest_bps": 0.0015,
+        "reclaim_bps": 0.0003,
+        "vol_trend_min": 1.0,
+        "vol_trend_max": 8.0,
+        "min_gap_bars": 160,
+        "trend_di": 1,
+        "bar_pos_min": 0.55,
+        "trend_max_hold": 2160,
+        "rev_fail_bars": 0,
+        "rev_fail_atr": 0.0,
+        "rev_fail_on_flip": 0,
+        "rev_fail_needs_trend": 1
+      }
+    },
+    "BNB": {
+      "status": "paused",
+      "trend_bonus_enabled": false,
+      "entry_mode": "none",
+      "strict_rev_block": true,
+      "rev_fail_mode": "safe",
+      "metrics_snapshot": {
+        "comparison_basis": "vs_MASTR",
+        "validation_source": "offline candidate review",
+        "validation_note": "No sufficiently stable positive path accepted yet."
+      },
+      "params": {}
+    }
+  }
+}

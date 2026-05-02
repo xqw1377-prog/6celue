@@ -1,0 +1,19 @@
+{
+  "summary": {
+    "generated_at_utc": "2026-04-25T08:21:50.430106+00:00",
+    "window_start_utc": "2026-04-25T07:21:50.231095+00:00",
+    "window_end_utc": "2026-04-25T08:21:50.231095+00:00",
+    "ts_tolerance_sec": 120.0,
+    "exchange_trades": 1,
+    "strategy_trades_valid": 0,
+    "unlinked_exchange_trades": 0,
+    "linked_exchange_trades": 0,
+    "matched_linked_exchange_trades": 0,
+    "entry_ts_match_count": 0,
+    "side_match_count": 0,
+    "exit_ts_match_count": 0,
+    "outcome_match_count": 0,
+    "strict_match_rate_pct": 0.0
+  },
+  "details_sample": []
+}

@@ -1,0 +1,111 @@
+name: Parity Daily
+
+on:
+  schedule:
+    # UTC 08:10 ~= 北京时间 16:10
+    - cron: "10 8 * * *"
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: "Lookback hours"
+        required: false
+        default: "24"
+      linked_rate_threshold:
+        description: "Min linked rate (%)"
+        required: false
+        default: "99.5"
+      strict_match_rate_threshold:
+        description: "Min strict linked match rate (%)"
+        required: false
+        default: "99"
+      skip_data_sync:
+        description: "Skip backtest data sync"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  parity-daily:
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        shell: powershell
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run parity daily checks
+        shell: powershell
+        run: |
+          $hours = "${{ github.event.inputs.hours }}"
+          if ([string]::IsNullOrWhiteSpace($hours)) { $hours = "24" }
+          $linked = "${{ github.event.inputs.linked_rate_threshold }}"
+          if ([string]::IsNullOrWhiteSpace($linked)) { $linked = "99.5" }
+          $strict = "${{ github.event.inputs.strict_match_rate_threshold }}"
+          if ([string]::IsNullOrWhiteSpace($strict)) { $strict = "99" }
+          $skip = "${{ github.event.inputs.skip_data_sync }}"
+          $skipArg = ""
+          if ($skip -eq "true") { $skipArg = "-SkipDataSync" }
+
+          Write-Host "Running parity daily with hours=$hours linked=$linked strict=$strict skipSync=$skip"
+          powershell -ExecutionPolicy Bypass -File ".\scripts\run_parity_daily.ps1" `
+            -Hours ([double]$hours) `
+            -LinkedRateThreshold ([double]$linked) `
+            -StrictMatchRateThreshold ([double]$strict) `
+            $skipArg
+
+      - name: Notify on failure (webhook)
+        if: failure() && secrets.PARITY_ALERT_WEBHOOK != ''
+        shell: powershell
+        env:
+          PARITY_ALERT_WEBHOOK: ${{ secrets.PARITY_ALERT_WEBHOOK }}
+        run: |
+          $summaryPath = "docs/baselines/parity_daily/latest_summary.json"
+          $repo = "${{ github.repository }}"
+          $runId = "${{ github.run_id }}"
+          $runUrl = "https://github.com/$repo/actions/runs/$runId"
+
+          $title = "Parity Daily CI 失败"
+          $text = "仓库: $repo`n运行: $runUrl"
+          if (Test-Path $summaryPath) {
+            $s = Get-Content $summaryPath -Raw | ConvertFrom-Json
+            $text = @(
+              "仓库: $repo"
+              "运行: $runUrl"
+              "linked_rate_pct: $($s.linked_rate_pct)"
+              "strict_match_rate_pct: $($s.strict_match_rate_pct)"
+              "unlinked_exchange_trades: $($s.unlinked_exchange_trades)"
+              "previous_unlinked_exchange_trades: $($s.previous_unlinked_exchange_trades)"
+            ) -join "`n"
+          }
+
+          # 通用 JSON webhook 负载（多数机器人可兼容 text 字段）
+          $payload = @{
+            text = "$title`n$text"
+          } | ConvertTo-Json -Depth 5
+
+          try {
+            Invoke-RestMethod -Method Post -Uri $env:PARITY_ALERT_WEBHOOK -ContentType "application/json" -Body $payload | Out-Null
+            Write-Host "Webhook notification sent."
+          } catch {
+            Write-Warning "Webhook notification failed: $($_.Exception.Message)"
+          }
+
+      - name: Upload parity reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-daily-reports
+          path: docs/baselines/parity_daily/**
+          if-no-files-found: warn

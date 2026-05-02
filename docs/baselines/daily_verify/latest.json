@@ -1,0 +1,23 @@
+{
+  "generated_at_utc": "2026-05-02T03:47:18.607278+00:00",
+  "date": "2026-05-01",
+  "track": "A",
+  "window_start_utc": "2026-05-01T00:00:00+00:00",
+  "window_end_utc": "2026-05-02T00:00:00+00:00",
+  "snapshot_dir": "C:\\Users\\xqw13\\6celue_v5\\outputs\\live_input_recording\\2026-05-01",
+  "passed": false,
+  "exit_code": 1,
+  "input_hash_match_rate_pct": 0.0,
+  "strict_linked_matched_total": 0,
+  "strict_unmatched_exchange_total": 0,
+  "strict_unmatched_offline_total": 0,
+  "exchange_trades_missing_strict_link_total": 0,
+  "time_window_paired_matched_total": 0,
+  "offline_trades_total": 0,
+  "live_exchange_trades_total": 0,
+  "mismatch_outcome_total": 0,
+  "compare_path": "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\daily_verify\\daily_2026-05-01_A_compare.json",
+  "precision_path": "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\daily_verify\\daily_2026-05-01_A_precision.json",
+  "input_hash_path": "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\daily_verify\\daily_2026-05-01_A_input_hash.json",
+  "track_b_note": null
+}

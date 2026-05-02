@@ -1,0 +1,67 @@
+{
+  "cutoff_baseline": "C:/Users/xqw13/6celue_v5/docs/baselines/run24_baseline_20260424_014733.json",
+  "summary": {
+    "ok": 0,
+    "rigorous_ok": 0,
+    "profit_ok": 0,
+    "total": 2
+  },
+  "eps_profit": {
+    "wr": 0.0,
+    "pf": 0.0,
+    "ann": 0.0,
+    "r_dd": 0.1
+  },
+  "rows": [
+    {
+      "coin": "BCH",
+      "tier": "C2",
+      "tier_rank": 5,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": false,
+      "fails": [
+        "DD% 10.50 > 9.00",
+        "WR 73.62% < 75.38% (eps=0.00)"
+      ],
+      "rigorous_fails": [
+        "DD% 10.50 > 9.00"
+      ],
+      "profit_fails": [
+        "WR 73.62% < 75.38% (eps=0.00)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "BTC",
+      "tier": "C2",
+      "tier_rank": 5,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": false,
+      "fails": [
+        "CL 5 > 3",
+        "WR 73.84% < 75.71% (eps=0.00)"
+      ],
+      "rigorous_fails": [
+        "CL 5 > 3"
+      ],
+      "profit_fails": [
+        "WR 73.84% < 75.71% (eps=0.00)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    }
+  ]
+}

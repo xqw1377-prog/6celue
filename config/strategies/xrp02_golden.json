@@ -1,0 +1,95 @@
+{
+  "strategy_id": "xrp02_golden",
+  "display_name": "XRP02 Golden",
+  "version": 5,
+  "status": "fully_optimized",
+  "description": "XRP02 Golden (offline refresh). WR=77.2%, PF=8.04, CL=4, DD=8.4%, Ann=245.4%. atr=25.0+trail=0.22+max_rr=2.0+cd=35+cf=6, omega=[0.9, 6.0], vol_max=0.32, edge=0.003952.",
+  "lineage": {
+    "base": "xrp02_v4",
+    "optimization_method": "4年回测：达标约束搜索（WR/PF/CL/DD）",
+    "data_range": "2022-04-07 -> 2026-04-06 (4年, 700,801 bars)",
+    "search_space": "ol: [1.0-1.6], edge: [0.005-0.006], cd: [20-30], cf: [3-4], atr: [18], trail: [0.2]",
+    "selection_criterion": "WR>=70%, CL<=5, 优先WR最大化"
+  },
+  "cost_model": {
+    "fee_per_side": 0.0004,
+    "slippage_per_side": 0.0002,
+    "total_per_side": 0.0006,
+    "round_trip": 0.0012,
+    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)",
+    "note": "fee=0.04% (Binance USDT-M taker) + slip=0.02% (conservative for 3M bars)"
+  },
+  "signal": {
+    "omega_range": [
+      0.9,
+      6.0
+    ],
+    "edge_threshold": 0.003952,
+    "kappa_direction_filter": false,
+    "adx_filter": false,
+    "adx_threshold": 25.0,
+    "volume_ratio_max": 0.32
+  },
+  "exit_rules": {
+    "atr_sl_multiplier": 25.0,
+    "atr_period": 60,
+    "trailing_step": 0.22,
+    "max_rr": 2.0,
+    "cooldown_bars": 35,
+    "confirm_bars": 6,
+    "max_hold_bars": 1800,
+    "risk_pct": 0.05
+  },
+  "backtest_metrics_rmultiple": {
+    "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
+    "trades_per_year": 315.2,
+    "years": 4.028964179785535,
+    "total_R": 197.74,
+    "avg_R": 0.1557,
+    "win_rate": 0.7717,
+    "profit_factor": 8.04,
+    "max_consec_loss": 4,
+    "risk_scaling_table": {
+      "risk_5pct": {
+        "ann_ret_pct": 245.4,
+        "max_dd_pct": 8.4,
+        "ret_dd": 29.1
+      }
+    }
+  },
+  "vs_previous": {
+    "v4_with_cost": {
+      "atr": 8.0,
+      "trail": 0.7,
+      "n_yr": 623,
+      "ann_pct": 989,
+      "dd_pct": 15.6,
+      "r_dd": 63.4,
+      "wr": 0.544,
+      "max_cl": 7,
+      "note": "V4基线"
+    },
+    "v5_old": {
+      "atr": 10.0,
+      "trail": 0.6,
+      "n_yr": 585,
+      "ann_pct": 970,
+      "dd_pct": 11.7,
+      "r_dd": 83.1,
+      "wr": 0.59,
+      "max_cl": 8,
+      "note": "V5旧版"
+    },
+    "v5_new": {
+      "atr": 25.0,
+      "trail": 0.22,
+      "n_yr": 315.2,
+      "ann_pct": 245.4,
+      "dd_pct": 8.4,
+      "r_dd": 29.1,
+      "wr": 0.7717,
+      "max_cl": 4,
+      "note": "4年回测：达标约束搜索，WR/PF/DD/CL同步提升"
+    }
+  }
+}

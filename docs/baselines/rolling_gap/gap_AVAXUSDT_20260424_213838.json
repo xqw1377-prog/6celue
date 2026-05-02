@@ -1,0 +1,75 @@
+{
+  "generated_at_local": "2026-04-24 21:38:41",
+  "state_path": "C:/Users/xqw13/6celue_v5/state_live/state.json",
+  "warmup_days": 2,
+  "window": {
+    "start_local": "2026-04-24 21:21:14",
+    "end_local": "2026-04-24 21:38:38",
+    "hours": 0.2903
+  },
+  "summary": {
+    "symbols": 1,
+    "live_exchange_trades": 0,
+    "live_exchange_wr_pct": 0.0,
+    "offline_trades": 0,
+    "offline_wr_pct": 0.0,
+    "wr_gap_pp_offline_minus_exchange": 0.0
+  },
+  "rows": [
+    {
+      "symbol": "AVAXUSDT",
+      "coin": "AVAX",
+      "live": {
+        "exchange_trades": 0,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": 0.0,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "executed_signals": 0,
+        "rejected_signals": 0,
+        "filtered_signals": 7,
+        "pending_signals": 0,
+        "top_reject_reasons": [],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.52 <= 1.000)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.91 <= 1.000)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.21 <= 1.000)",
+            1
+          ],
+          [
+            "Volume_Ratio_Too_High (0.71 >= 0.45)",
+            1
+          ],
+          [
+            "Volume_Ratio_Too_High (0.52 >= 0.45)",
+            1
+          ],
+          [
+            "Volume_Ratio_Too_High (0.54 >= 0.45)",
+            1
+          ],
+          [
+            "Volume_Ratio_Too_High (0.77 >= 0.45)",
+            1
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 0,
+        "wr": 0.0,
+        "pf": 0.0
+      },
+      "diff": {
+        "wr_pp_offline_minus_exchange": 0.0,
+        "trades_offline_minus_exchange": 0
+      }
+    }
+  ]
+}

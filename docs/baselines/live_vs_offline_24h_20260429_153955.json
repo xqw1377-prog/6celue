@@ -1,0 +1,2328 @@
+{
+  "generated_at_utc": "2026-04-29T15:39:55.727967+00:00",
+  "window_hours": 24.0,
+  "window_mode": "rolling_now_minus_hours",
+  "window_start_utc": "2026-04-28T15:39:51.135479+00:00",
+  "window_end_utc": "2026-04-29T15:39:51.135479+00:00",
+  "summary": {
+    "symbols": 11,
+    "offline_data_source": "replay_feed",
+    "replay_feed_path": "C:\\Users\\xqw13\\6celue_v5\\outputs\\live_feed_snapshots\\trading_chain_20260429_205821",
+    "live_v5_trades": 0,
+    "live_v5_wr_pct": 0.0,
+    "live_exchange_trades": 12,
+    "live_exchange_wr_pct": 25.0,
+    "offline_trades": 49,
+    "offline_wr_pct": 2.04,
+    "wr_gap_pp_offline_minus_exchange": -22.96,
+    "strict_linked_matched": 6,
+    "exchange_trades_missing_strict_link": 0,
+    "strict_unmatched_exchange_trades": 1,
+    "time_window_paired_trades_diagnostic": 3,
+    "matched_trades": 3,
+    "unmatched_exchange_trades": 4,
+    "unmatched_offline_trades": 46,
+    "strict_comparable_only": true,
+    "exchange_truth_total_in_window": 10,
+    "exchange_truth_excluded_from_strict": 2,
+    "exchange_trades_opened_before_window": 3,
+    "exchange_trades_filtered_non_comparable": 3,
+    "duplicate_open_rejects": 0,
+    "execution_event_bar_link_entries": 154,
+    "strict_event_mismatches": 6,
+    "strict_close_ratio_mismatches": 4,
+    "exchange_excluded_reason_buckets": [
+      [
+        "exchange_truth:sync_trade_match",
+        1
+      ],
+      [
+        "exchange_invalid:missing:open_coid_fallback",
+        1
+      ]
+    ]
+  },
+  "top_offenders": {
+    "entry_price_delta": [],
+    "exit_price_delta": [],
+    "prs_delta": [
+      {
+        "symbol": "SUIUSDT",
+        "lifecycle_id": "V5O_SUI_1777474980000_0005",
+        "diff_key": "prs_delta",
+        "diff_value": -1.0117,
+        "exchange": {
+          "entry_ts": 1777475434.4265041,
+          "exit_ts": 1777475437.013,
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "event": "V5_HIST_SYNC",
+          "close_ratio": null
+        },
+        "offline": {
+          "entry_ts": 1777472460000,
+          "exit_ts": 1777472640000,
+          "entry_price": 0.9165496,
+          "exit_price": 0.9165496,
+          "pnl_r": -1.0117,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0
+        }
+      },
+      {
+        "symbol": "LTCUSDT",
+        "lifecycle_id": "V5O_LTC_1777474260000_0001",
+        "diff_key": "prs_delta",
+        "diff_value": -1.0097,
+        "exchange": {
+          "entry_ts": 1777474586.7714963,
+          "exit_ts": 1777475186.496,
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "event": "V5_HIST_SYNC",
+          "close_ratio": null
+        },
+        "offline": {
+          "entry_ts": 1777470300000,
+          "exit_ts": 1777470480000,
+          "entry_price": 56.103642,
+          "exit_price": 56.103642,
+          "pnl_r": -1.0097,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0
+        }
+      },
+      {
+        "symbol": "HYPEUSDT",
+        "lifecycle_id": "V5O_HYPE_1777468140000_0001",
+        "diff_key": "prs_delta",
+        "diff_value": -0.0537,
+        "exchange": {
+          "entry_ts": 1777468436.726201,
+          "exit_ts": 1777469690.395,
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "event": "V5_HIST_SYNC",
+          "close_ratio": null
+        },
+        "offline": {
+          "entry_ts": 1777474980000,
+          "exit_ts": 1777474980000,
+          "entry_price": 39.9169358,
+          "exit_price": 39.791,
+          "pnl_r": -0.0537,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5
+        }
+      },
+      {
+        "symbol": "WLDUSDT",
+        "lifecycle_id": "V5O_WLD_1777468320000_0001",
+        "diff_key": "prs_delta",
+        "diff_value": -0.0207,
+        "exchange": {
+          "entry_ts": 1777469081.0910177,
+          "exit_ts": 1777469708.121,
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "event": "V5_HIST_SYNC",
+          "close_ratio": null
+        },
+        "offline": {
+          "entry_ts": 1777465440000,
+          "exit_ts": 1777465440000,
+          "entry_price": 0.2516509,
+          "exit_price": 0.2514,
+          "pnl_r": -0.0207,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5
+        }
+      },
+      {
+        "symbol": "SUIUSDT",
+        "lifecycle_id": "V5O_SUI_1777468680000_0001",
+        "diff_key": "prs_delta",
+        "diff_value": -0.0155,
+        "exchange": {
+          "entry_ts": 1777469236.4233236,
+          "exit_ts": 1777470449.39,
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "event": "V5_HIST_SYNC",
+          "close_ratio": null
+        },
+        "offline": {
+          "entry_ts": 1777464360000,
+          "exit_ts": 1777464360000,
+          "entry_price": 0.92665566,
+          "exit_price": 0.926,
+          "pnl_r": -0.0155,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5
+        }
+      },
+      {
+        "symbol": "LTCUSDT",
+        "lifecycle_id": "V5O_LTC_1777474260000_0001",
+        "diff_key": "prs_delta",
+        "diff_value": -0.014,
+        "exchange": {
+          "entry_ts": 1777474586.7714963,
+          "exit_ts": 1777475181.399,
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "event": "V5_HIST_SYNC",
+          "close_ratio": null
+        },
+        "offline": {
+          "entry_ts": 1777470300000,
+          "exit_ts": 1777470300000,
+          "entry_price": 56.103642,
+          "exit_price": 56.04,
+          "pnl_r": -0.014,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5
+        }
+      }
+    ],
+    "stop_loss_delta": [],
+    "event_mismatches": [
+      {
+        "symbol": "HYPEUSDT",
+        "lifecycle_id": "V5O_HYPE_1777468140000_0001",
+        "exchange_event": "V5_HIST_SYNC",
+        "offline_event": "REDUCE_BTC_REVERSAL"
+      },
+      {
+        "symbol": "LTCUSDT",
+        "lifecycle_id": "V5O_LTC_1777474260000_0001",
+        "exchange_event": "V5_HIST_SYNC",
+        "offline_event": "REDUCE_BTC_REVERSAL"
+      },
+      {
+        "symbol": "LTCUSDT",
+        "lifecycle_id": "V5O_LTC_1777474260000_0001",
+        "exchange_event": "V5_HIST_SYNC",
+        "offline_event": "CLOSE_STOP"
+      },
+      {
+        "symbol": "SUIUSDT",
+        "lifecycle_id": "V5O_SUI_1777468680000_0001",
+        "exchange_event": "V5_HIST_SYNC",
+        "offline_event": "REDUCE_BTC_REVERSAL"
+      },
+      {
+        "symbol": "SUIUSDT",
+        "lifecycle_id": "V5O_SUI_1777474980000_0005",
+        "exchange_event": "V5_HIST_SYNC",
+        "offline_event": "CLOSE_STOP"
+      },
+      {
+        "symbol": "WLDUSDT",
+        "lifecycle_id": "V5O_WLD_1777468320000_0001",
+        "exchange_event": "V5_HIST_SYNC",
+        "offline_event": "REDUCE_BTC_REVERSAL"
+      }
+    ],
+    "close_ratio_mismatches": [
+      {
+        "symbol": "HYPEUSDT",
+        "lifecycle_id": "V5O_HYPE_1777468140000_0001",
+        "exchange_close_ratio": null,
+        "offline_close_ratio": 0.5,
+        "close_ratio_delta": -0.5
+      },
+      {
+        "symbol": "LTCUSDT",
+        "lifecycle_id": "V5O_LTC_1777474260000_0001",
+        "exchange_close_ratio": null,
+        "offline_close_ratio": 0.5,
+        "close_ratio_delta": -0.5
+      },
+      {
+        "symbol": "SUIUSDT",
+        "lifecycle_id": "V5O_SUI_1777468680000_0001",
+        "exchange_close_ratio": null,
+        "offline_close_ratio": 0.5,
+        "close_ratio_delta": -0.5
+      },
+      {
+        "symbol": "WLDUSDT",
+        "lifecycle_id": "V5O_WLD_1777468320000_0001",
+        "exchange_close_ratio": null,
+        "offline_close_ratio": 0.5,
+        "close_ratio_delta": -0.5
+      }
+    ]
+  },
+  "rows": [
+    {
+      "symbol": "ADAUSDT",
+      "coin": "ADA",
+      "live": {
+        "trades": 1,
+        "wins": 1,
+        "losses": 0,
+        "wr": 100.0,
+        "pnl_usd": 2.6,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 1,
+        "exchange_wr": 100.0,
+        "exchange_pnl_usd": 2.6,
+        "executed_signals": 0,
+        "rejected_signals": 1,
+        "filtered_signals": 46,
+        "pending_signals": 0,
+        "top_reject_reasons": [
+          [
+            "BlockedByConfig:OPEN_ALLOW_TIERS:SA:tier=B",
+            1
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 1.000)",
+            7
+          ],
+          [
+            "RVR_Event_Detected",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.56 <= 1.000)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.98 <= 1.000)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.90 <= 1.000)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.37 <= 1.000)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.89 <= 1.000)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.35 <= 1.000)",
+            1
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 0,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [],
+      "offline_trades": [],
+      "match_stats": {
+        "exchange": 0,
+        "offline": 0,
+        "matched": 0,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 0,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [],
+      "strict_matches": [],
+      "diff": {
+        "wr_pp_offline_minus_exchange": -100.0,
+        "trades_offline_minus_exchange": -1
+      }
+    },
+    {
+      "symbol": "BTCUSDT",
+      "coin": "BTC",
+      "live": {
+        "trades": 0,
+        "wins": 0,
+        "losses": 0,
+        "wr": 0.0,
+        "pnl_usd": 0.0,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 0,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": 0.0,
+        "executed_signals": 0,
+        "rejected_signals": 4,
+        "filtered_signals": 61,
+        "pending_signals": 3,
+        "top_reject_reasons": [
+          [
+            "BlockedByConfig:BTC_MASTER_ONLY",
+            4
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "BTC_MASTER_ONLY",
+            11
+          ],
+          [
+            "RVR_Event_Detected",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.10 <= 0.500)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.41 <= 0.500)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (2.56 >= 1.0)",
+            2
+          ],
+          [
+            "Volume_Ratio_Too_High (1.74 >= 1.0)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.40 <= 0.500)",
+            1
+          ],
+          [
+            "Volume_Ratio_Too_High (4.56 >= 1.0)",
+            1
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 0,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [],
+      "offline_trades": [],
+      "match_stats": {
+        "exchange": 0,
+        "offline": 0,
+        "matched": 0,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 0,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [],
+      "strict_matches": [],
+      "diff": {
+        "wr_pp_offline_minus_exchange": 0.0,
+        "trades_offline_minus_exchange": 0
+      }
+    },
+    {
+      "symbol": "ETHUSDT",
+      "coin": "ETH",
+      "live": {
+        "trades": 0,
+        "wins": 0,
+        "losses": 0,
+        "wr": 0.0,
+        "pnl_usd": 0.0,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 0,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": 0.0,
+        "executed_signals": 0,
+        "rejected_signals": 0,
+        "filtered_signals": 100,
+        "pending_signals": 0,
+        "top_reject_reasons": [],
+        "top_filter_reasons": [
+          [
+            "RVR_Event_Detected",
+            5
+          ],
+          [
+            "Omega_Below_Threshold (0.43 <= 1.000)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.47 >= 0.15)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.48 <= 1.000)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.36 <= 1.000)",
+            2
+          ],
+          [
+            "Omega_Above_Threshold (2.93 >= 2.500)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.11 <= 1.000)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.09 <= 1.000)",
+            2
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 5,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [],
+      "offline_trades": [
+        {
+          "side": "LONG",
+          "signal_ts": 1777465260000,
+          "entry_ts": 1777465260000,
+          "exit_ts": 1777465260000,
+          "prs": -0.0175,
+          "entry_price": 2316.308952,
+          "exit_price": 2313.32,
+          "stop_loss": 2191.48728533,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_ETH_1777465260000"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777465260000,
+          "entry_ts": 1777465260000,
+          "exit_ts": 1777465440000,
+          "prs": -1.0111,
+          "entry_price": 2316.308952,
+          "exit_price": 2316.308952,
+          "stop_loss": 2191.48728533,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_ETH_1777465260000"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777471020000,
+          "entry_ts": 1777471020000,
+          "exit_ts": 1777471020000,
+          "prs": -0.0175,
+          "entry_price": 2304.962148,
+          "exit_price": 2301.91,
+          "stop_loss": 2178.13381467,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_ETH_1777471020000"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777471020000,
+          "entry_ts": 1777471020000,
+          "exit_ts": 1777471200000,
+          "prs": -1.0109,
+          "entry_price": 2304.962148,
+          "exit_price": 2304.962148,
+          "stop_loss": 2178.13381467,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_ETH_1777471020000"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777476780000,
+          "entry_ts": 1777476780000,
+          "exit_ts": 1777476780000,
+          "prs": -0.0158,
+          "entry_price": 2289.753028,
+          "exit_price": 2286.51,
+          "stop_loss": 2143.83219467,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_ETH_1777476780000"
+        }
+      ],
+      "match_stats": {
+        "exchange": 0,
+        "offline": 5,
+        "matched": 0,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 5,
+        "strict_linked_matched": 0,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 5,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [],
+      "strict_matches": [],
+      "diff": {
+        "wr_pp_offline_minus_exchange": 0.0,
+        "trades_offline_minus_exchange": 5
+      }
+    },
+    {
+      "symbol": "HYPEUSDT",
+      "coin": "HYPE",
+      "live": {
+        "trades": 1,
+        "wins": 0,
+        "losses": 1,
+        "wr": 0.0,
+        "pnl_usd": -0.62,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 1,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": -0.62,
+        "executed_signals": 1,
+        "rejected_signals": 2,
+        "filtered_signals": 62,
+        "pending_signals": 2,
+        "top_reject_reasons": [
+          [
+            "BlockedByEventMode:REDUCE_ONLY",
+            2
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 2.240)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.47 <= 2.240)",
+            2
+          ],
+          [
+            "RVR_Event_Detected",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (1.14 <= 2.240)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.58 <= 2.240)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (1.64 <= 2.240)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.56 <= 2.240)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (1.25 <= 2.240)",
+            1
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 3,
+        "wr": 33.33,
+        "pf": 0.35,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [
+        {
+          "opened_at": 1777468436.726201,
+          "closed_at": 1777469690.395,
+          "side": "LONG",
+          "quantity": 2.5,
+          "pnl_usd": -0.6175,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 7161761343,
+          "client_order_id": "autoclose-1777469690395015867",
+          "open_client_order_id": "V5O_HYPE_1777468140000_0001",
+          "close_client_order_id": "autoclose-1777469690395015867",
+          "position_lifecycle_id": "V5O_HYPE_1777468140000_0001",
+          "invalid_for_parity": false
+        }
+      ],
+      "offline_trades": [
+        {
+          "side": "SHORT",
+          "signal_ts": 1777464540000,
+          "entry_ts": 1777464540000,
+          "exit_ts": 1777473360000,
+          "prs": 0.3742,
+          "entry_price": 40.22585,
+          "exit_price": 40.01581,
+          "stop_loss": 41.36135,
+          "event": "CLOSE_TRAIL",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_HYPE_1777464540000"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777474980000,
+          "entry_ts": 1777474980000,
+          "exit_ts": 1777474980000,
+          "prs": -0.0537,
+          "entry_price": 39.9169358,
+          "exit_price": 39.791,
+          "stop_loss": 38.5201858,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_HYPE_1777468140000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777474980000,
+          "entry_ts": 1777474980000,
+          "exit_ts": 1777475160000,
+          "prs": -1.0171,
+          "entry_price": 39.9169358,
+          "exit_price": 39.9169358,
+          "stop_loss": 38.5201858,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_HYPE_1777468140000_0001"
+        }
+      ],
+      "match_stats": {
+        "exchange": 1,
+        "offline": 3,
+        "matched": 0,
+        "unmatched_exchange": 1,
+        "unmatched_offline": 3,
+        "strict_linked_matched": 1,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 2,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [],
+      "strict_matches": [
+        {
+          "symbol": "HYPEUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777468436.726201,
+            "closed_at": 1777469690.395,
+            "side": "LONG",
+            "quantity": 2.5,
+            "pnl_usd": -0.6175,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 7161761343,
+            "client_order_id": "autoclose-1777469690395015867",
+            "open_client_order_id": "V5O_HYPE_1777468140000_0001",
+            "close_client_order_id": "autoclose-1777469690395015867",
+            "position_lifecycle_id": "V5O_HYPE_1777468140000_0001",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "LONG",
+            "signal_ts": 1777474980000,
+            "entry_ts": 1777474980000,
+            "exit_ts": 1777474980000,
+            "prs": -0.0537,
+            "entry_price": 39.9169358,
+            "exit_price": 39.791,
+            "stop_loss": 38.5201858,
+            "event": "REDUCE_BTC_REVERSAL",
+            "close_ratio": 0.5,
+            "lifecycle_id": "V5O_HYPE_1777468140000_0001",
+            "open_client_order_id": "V5O_HYPE_1777474980000",
+            "close_client_order_id": "V5C_HYPE_1777474980000"
+          },
+          "diff": {
+            "entry_dt_seconds": 6543.274,
+            "exit_dt_seconds": 5289.605,
+            "entry_price_delta": null,
+            "exit_price_delta": null,
+            "stop_loss_delta": null,
+            "prs_delta": -0.0537,
+            "close_ratio_delta": -0.5,
+            "event_match": false
+          }
+        }
+      ],
+      "diff": {
+        "wr_pp_offline_minus_exchange": 33.33,
+        "trades_offline_minus_exchange": 2
+      }
+    },
+    {
+      "symbol": "LTCUSDT",
+      "coin": "LTC",
+      "live": {
+        "trades": 3,
+        "wins": 0,
+        "losses": 3,
+        "wr": 0.0,
+        "pnl_usd": -8.56,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 3,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": -8.56,
+        "executed_signals": 1,
+        "rejected_signals": 0,
+        "filtered_signals": 82,
+        "pending_signals": 1,
+        "top_reject_reasons": [],
+        "top_filter_reasons": [
+          [
+            "RVR_Event_Detected",
+            8
+          ],
+          [
+            "Omega_Below_Threshold (0.00 <= 1.200)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.45 <= 1.200)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.41 <= 1.200)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.20 <= 1.200)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.67 <= 1.200)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.84 <= 1.200)",
+            2
+          ],
+          [
+            "Volume_Ratio_Too_High (1.22 >= 0.4)",
+            2
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 4,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [
+        {
+          "opened_at": 1777474586.7714963,
+          "closed_at": 1777475181.399,
+          "side": "LONG",
+          "quantity": 0.89,
+          "pnl_usd": -0.1246,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 42562931732,
+          "client_order_id": "V5R_LTC_1777474440000_0003",
+          "open_client_order_id": "V5O_LTC_1777474260000_0001",
+          "close_client_order_id": "V5R_LTC_1777474440000_0003",
+          "position_lifecycle_id": "V5O_LTC_1777474260000_0001",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777474586.7714963,
+          "closed_at": 1777475186.496,
+          "side": "LONG",
+          "quantity": 0.891,
+          "pnl_usd": -0.12474,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 42562932938,
+          "client_order_id": "V5C_LTC_1777474440000_0005",
+          "open_client_order_id": "V5O_LTC_1777474260000_0001",
+          "close_client_order_id": "V5C_LTC_1777474440000_0005",
+          "position_lifecycle_id": "V5O_LTC_1777474260000_0001",
+          "invalid_for_parity": false
+        }
+      ],
+      "offline_trades": [
+        {
+          "side": "LONG",
+          "signal_ts": 1777470300000,
+          "entry_ts": 1777470300000,
+          "exit_ts": 1777470300000,
+          "prs": -0.014,
+          "entry_price": 56.103642,
+          "exit_price": 56.04,
+          "stop_loss": 52.633642,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_LTC_1777474260000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777470300000,
+          "entry_ts": 1777470300000,
+          "exit_ts": 1777470480000,
+          "prs": -1.0097,
+          "entry_price": 56.103642,
+          "exit_price": 56.103642,
+          "stop_loss": 52.633642,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_LTC_1777474260000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777474440000,
+          "entry_ts": 1777474440000,
+          "exit_ts": 1777474440000,
+          "prs": -0.017,
+          "entry_price": 56.153672,
+          "exit_price": 56.07,
+          "stop_loss": 52.693672,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_LTC_1777474260000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777474440000,
+          "entry_ts": 1777474440000,
+          "exit_ts": 1777474620000,
+          "prs": -1.0097,
+          "entry_price": 56.153672,
+          "exit_price": 56.153672,
+          "stop_loss": 52.693672,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_LTC_1777474260000_0001"
+        }
+      ],
+      "match_stats": {
+        "exchange": 2,
+        "offline": 4,
+        "matched": 2,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 2,
+        "strict_linked_matched": 2,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 2,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [
+        {
+          "symbol": "LTCUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777474586.7714963,
+            "closed_at": 1777475181.399,
+            "side": "LONG",
+            "quantity": 0.89,
+            "pnl_usd": -0.1246,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 42562931732,
+            "client_order_id": "V5R_LTC_1777474440000_0003",
+            "open_client_order_id": "V5O_LTC_1777474260000_0001",
+            "close_client_order_id": "V5R_LTC_1777474440000_0003",
+            "position_lifecycle_id": "V5O_LTC_1777474260000_0001",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 3,
+            "side": "LONG",
+            "signal_ts": 1777474440000,
+            "entry_ts": 1777474440000,
+            "exit_ts": 1777474620000,
+            "prs": -1.0097,
+            "lifecycle_id": "V5O_LTC_1777474260000_0001"
+          },
+          "entry_dt_seconds": 146.771,
+          "score_seconds": 271.159
+        },
+        {
+          "symbol": "LTCUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777474586.7714963,
+            "closed_at": 1777475186.496,
+            "side": "LONG",
+            "quantity": 0.891,
+            "pnl_usd": -0.12474,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 42562932938,
+            "client_order_id": "V5C_LTC_1777474440000_0005",
+            "open_client_order_id": "V5O_LTC_1777474260000_0001",
+            "close_client_order_id": "V5C_LTC_1777474440000_0005",
+            "position_lifecycle_id": "V5O_LTC_1777474260000_0001",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 2,
+            "side": "LONG",
+            "signal_ts": 1777474440000,
+            "entry_ts": 1777474440000,
+            "exit_ts": 1777474440000,
+            "prs": -0.017,
+            "lifecycle_id": "V5O_LTC_1777474260000_0001"
+          },
+          "entry_dt_seconds": 146.771,
+          "score_seconds": 326.688
+        }
+      ],
+      "strict_matches": [
+        {
+          "symbol": "LTCUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777474586.7714963,
+            "closed_at": 1777475181.399,
+            "side": "LONG",
+            "quantity": 0.89,
+            "pnl_usd": -0.1246,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 42562931732,
+            "client_order_id": "V5R_LTC_1777474440000_0003",
+            "open_client_order_id": "V5O_LTC_1777474260000_0001",
+            "close_client_order_id": "V5R_LTC_1777474440000_0003",
+            "position_lifecycle_id": "V5O_LTC_1777474260000_0001",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "LONG",
+            "signal_ts": 1777470300000,
+            "entry_ts": 1777470300000,
+            "exit_ts": 1777470300000,
+            "prs": -0.014,
+            "entry_price": 56.103642,
+            "exit_price": 56.04,
+            "stop_loss": 52.633642,
+            "event": "REDUCE_BTC_REVERSAL",
+            "close_ratio": 0.5,
+            "lifecycle_id": "V5O_LTC_1777474260000_0001",
+            "open_client_order_id": "V5O_LTC_1777470300000",
+            "close_client_order_id": "V5C_LTC_1777470300000"
+          },
+          "diff": {
+            "entry_dt_seconds": 4286.771,
+            "exit_dt_seconds": 4881.399,
+            "entry_price_delta": null,
+            "exit_price_delta": null,
+            "stop_loss_delta": null,
+            "prs_delta": -0.014,
+            "close_ratio_delta": -0.5,
+            "event_match": false
+          }
+        },
+        {
+          "symbol": "LTCUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777474586.7714963,
+            "closed_at": 1777475186.496,
+            "side": "LONG",
+            "quantity": 0.891,
+            "pnl_usd": -0.12474,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 42562932938,
+            "client_order_id": "V5C_LTC_1777474440000_0005",
+            "open_client_order_id": "V5O_LTC_1777474260000_0001",
+            "close_client_order_id": "V5C_LTC_1777474440000_0005",
+            "position_lifecycle_id": "V5O_LTC_1777474260000_0001",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "LONG",
+            "signal_ts": 1777470300000,
+            "entry_ts": 1777470300000,
+            "exit_ts": 1777470480000,
+            "prs": -1.0097,
+            "entry_price": 56.103642,
+            "exit_price": 56.103642,
+            "stop_loss": 52.633642,
+            "event": "CLOSE_STOP",
+            "close_ratio": 1.0,
+            "lifecycle_id": "V5O_LTC_1777474260000_0001",
+            "open_client_order_id": "V5O_LTC_1777470300000",
+            "close_client_order_id": "V5C_LTC_1777470480000"
+          },
+          "diff": {
+            "entry_dt_seconds": 4286.771,
+            "exit_dt_seconds": 4706.496,
+            "entry_price_delta": null,
+            "exit_price_delta": null,
+            "stop_loss_delta": null,
+            "prs_delta": -1.0097,
+            "close_ratio_delta": 0.0,
+            "event_match": false
+          }
+        }
+      ],
+      "diff": {
+        "wr_pp_offline_minus_exchange": 0.0,
+        "trades_offline_minus_exchange": 1
+      }
+    },
+    {
+      "symbol": "RENDERUSDT",
+      "coin": "RENDER",
+      "live": {
+        "trades": 1,
+        "wins": 1,
+        "losses": 0,
+        "wr": 100.0,
+        "pnl_usd": 13.2,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 1,
+        "exchange_wr": 100.0,
+        "exchange_pnl_usd": 13.2,
+        "executed_signals": 0,
+        "rejected_signals": 2,
+        "filtered_signals": 53,
+        "pending_signals": 2,
+        "top_reject_reasons": [
+          [
+            "BlockedByEventMode:REDUCE_ONLY",
+            2
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 1.100)",
+            10
+          ],
+          [
+            "No_Edge_Trigger",
+            6
+          ],
+          [
+            "Omega_Below_Threshold (0.38 <= 1.100)",
+            3
+          ],
+          [
+            "RVR_Event_Detected",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.56 <= 1.100)",
+            2
+          ],
+          [
+            "Volume_Ratio_Too_High (1.18 >= 0.805)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.27 <= 1.100)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (1.01 <= 1.100)",
+            1
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 4,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [],
+      "offline_trades": [
+        {
+          "side": "LONG",
+          "signal_ts": 1777464360000,
+          "entry_ts": 1777464360000,
+          "exit_ts": 1777464360000,
+          "prs": -0.0068,
+          "entry_price": 1.7650584,
+          "exit_price": 1.765,
+          "stop_loss": 1.68292507,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_RENDER_1777464360000"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777464360000,
+          "entry_ts": 1777464360000,
+          "exit_ts": 1777464540000,
+          "prs": -1.0129,
+          "entry_price": 1.7650584,
+          "exit_price": 1.7650584,
+          "stop_loss": 1.68292507,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_RENDER_1777464360000"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777471560000,
+          "entry_ts": 1777471560000,
+          "exit_ts": 1777471560000,
+          "prs": -0.0057,
+          "entry_price": 1.7350404,
+          "exit_price": 1.735,
+          "stop_loss": 1.64080707,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_RENDER_1777471560000"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777471560000,
+          "entry_ts": 1777471560000,
+          "exit_ts": 1777471740000,
+          "prs": -1.011,
+          "entry_price": 1.7350404,
+          "exit_price": 1.7350404,
+          "stop_loss": 1.64080707,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_RENDER_1777471560000"
+        }
+      ],
+      "match_stats": {
+        "exchange": 0,
+        "offline": 4,
+        "matched": 0,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 4,
+        "strict_linked_matched": 0,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 4,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [],
+      "strict_matches": [],
+      "diff": {
+        "wr_pp_offline_minus_exchange": -100.0,
+        "trades_offline_minus_exchange": 3
+      }
+    },
+    {
+      "symbol": "SOLUSDT",
+      "coin": "SOL",
+      "live": {
+        "trades": 1,
+        "wins": 0,
+        "losses": 1,
+        "wr": 0.0,
+        "pnl_usd": -38.0,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 1,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": -38.0,
+        "executed_signals": 1,
+        "rejected_signals": 0,
+        "filtered_signals": 18,
+        "pending_signals": 0,
+        "top_reject_reasons": [],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.16 <= 1.200)",
+            3
+          ],
+          [
+            "RVR_Event_Detected",
+            2
+          ],
+          [
+            "Volume_Ratio_Too_High (0.88 >= 0.25)",
+            1
+          ],
+          [
+            "Volume_Ratio_Too_High (0.49 >= 0.25)",
+            1
+          ],
+          [
+            "Volume_Ratio_Too_High (0.46 >= 0.25)",
+            1
+          ],
+          [
+            "Volume_Ratio_Too_High (0.40 >= 0.25)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.00 <= 1.200)",
+            1
+          ],
+          [
+            "Volume_Ratio_Too_High (0.91 >= 0.25)",
+            1
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 6,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [],
+      "offline_trades": [
+        {
+          "side": "LONG",
+          "signal_ts": 1777465080000,
+          "entry_ts": 1777465080000,
+          "exit_ts": 1777465080000,
+          "prs": -0.0499,
+          "entry_price": 84.440634,
+          "exit_price": 84.09,
+          "stop_loss": 80.415634,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5C_SOL_1777469760000_0003"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777465080000,
+          "entry_ts": 1777465080000,
+          "exit_ts": 1777465260000,
+          "prs": -1.0126,
+          "entry_price": 84.440634,
+          "exit_price": 84.440634,
+          "stop_loss": 80.415634,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5C_SOL_1777469760000_0003"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777469940000,
+          "entry_ts": 1777469940000,
+          "exit_ts": 1777469940000,
+          "prs": -0.0112,
+          "entry_price": 83.890304,
+          "exit_price": 83.85,
+          "stop_loss": 79.860304,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5C_SOL_1777469760000_0003"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777469940000,
+          "entry_ts": 1777469940000,
+          "exit_ts": 1777470120000,
+          "prs": -1.0125,
+          "entry_price": 83.890304,
+          "exit_price": 83.890304,
+          "stop_loss": 79.860304,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5C_SOL_1777469760000_0003"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777475160000,
+          "entry_ts": 1777475160000,
+          "exit_ts": 1777475160000,
+          "prs": -0.0085,
+          "entry_price": 83.50007,
+          "exit_price": 83.47,
+          "stop_loss": 78.79507,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5C_SOL_1777469760000_0003"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777475160000,
+          "entry_ts": 1777475160000,
+          "exit_ts": 1777475340000,
+          "prs": -1.0106,
+          "entry_price": 83.50007,
+          "exit_price": 83.50007,
+          "stop_loss": 78.79507,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5C_SOL_1777469760000_0003"
+        }
+      ],
+      "match_stats": {
+        "exchange": 0,
+        "offline": 6,
+        "matched": 0,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 6,
+        "strict_linked_matched": 0,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 6,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [],
+      "strict_matches": [],
+      "diff": {
+        "wr_pp_offline_minus_exchange": 0.0,
+        "trades_offline_minus_exchange": 5
+      }
+    },
+    {
+      "symbol": "SUIUSDT",
+      "coin": "SUI",
+      "live": {
+        "trades": 3,
+        "wins": 1,
+        "losses": 2,
+        "wr": 33.33,
+        "pnl_usd": -0.32,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 3,
+        "exchange_wr": 33.33,
+        "exchange_pnl_usd": -0.32,
+        "executed_signals": 2,
+        "rejected_signals": 0,
+        "filtered_signals": 7,
+        "pending_signals": 2,
+        "top_reject_reasons": [],
+        "top_filter_reasons": [
+          [
+            "Volume_Ratio_Too_High (1.07 >= 0.6)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.36 <= 1.200)",
+            1
+          ],
+          [
+            "Volume_Ratio_Too_High (0.65 >= 0.6)",
+            1
+          ],
+          [
+            "Volume_Ratio_Too_High (0.62 >= 0.6)",
+            1
+          ],
+          [
+            "Volume_Ratio_Too_High (0.82 >= 0.6)",
+            1
+          ],
+          [
+            "Volume_Ratio_Too_High (0.83 >= 0.6)",
+            1
+          ],
+          [
+            "Volume_Ratio_Too_High (1.04 >= 0.6)",
+            1
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 4,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [
+        {
+          "opened_at": 1777469236.4233236,
+          "closed_at": 1777470449.39,
+          "side": "LONG",
+          "quantity": 108.2,
+          "pnl_usd": -0.31378,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 38617958346,
+          "client_order_id": "V5C_SUI_1777469760000_0003",
+          "open_client_order_id": "V5O_SUI_1777468680000_0001",
+          "close_client_order_id": "V5C_SUI_1777469760000_0003",
+          "position_lifecycle_id": "V5O_SUI_1777468680000_0001",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777475434.4265041,
+          "closed_at": 1777475437.013,
+          "side": "LONG",
+          "quantity": 54.5,
+          "pnl_usd": -0.0109,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 38619057735,
+          "client_order_id": "V5R_SUI_1777475160000_0007",
+          "open_client_order_id": "V5O_SUI_1777474980000_0005",
+          "close_client_order_id": "V5R_SUI_1777475160000_0007",
+          "position_lifecycle_id": "V5O_SUI_1777474980000_0005",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777475434.4265041,
+          "closed_at": 1777475440.357,
+          "side": "LONG",
+          "quantity": 54.6,
+          "pnl_usd": 0.00545999,
+          "outcome": "tp",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 38619060497,
+          "client_order_id": "V5C_SUI_1777475160000_0009",
+          "open_client_order_id": "V5O_SUI_1777474980000_0005",
+          "close_client_order_id": "V5C_SUI_1777475160000_0009",
+          "position_lifecycle_id": "V5O_SUI_1777474980000_0005",
+          "invalid_for_parity": false
+        }
+      ],
+      "offline_trades": [
+        {
+          "side": "LONG",
+          "signal_ts": 1777464360000,
+          "entry_ts": 1777464360000,
+          "exit_ts": 1777464360000,
+          "prs": -0.0155,
+          "entry_price": 0.92665566,
+          "exit_price": 0.926,
+          "stop_loss": 0.88757233,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_SUI_1777468680000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777464360000,
+          "entry_ts": 1777464360000,
+          "exit_ts": 1777464540000,
+          "prs": -1.0142,
+          "entry_price": 0.92665566,
+          "exit_price": 0.92665566,
+          "stop_loss": 0.88757233,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_SUI_1777468680000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777468320000,
+          "entry_ts": 1777468320000,
+          "exit_ts": 1777468500000,
+          "prs": -1.0134,
+          "entry_price": 0.92295344,
+          "exit_price": 0.92295344,
+          "stop_loss": 0.88170344,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_SUI_1777468680000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777472460000,
+          "entry_ts": 1777472460000,
+          "exit_ts": 1777472640000,
+          "prs": -1.0117,
+          "entry_price": 0.9165496,
+          "exit_price": 0.9165496,
+          "stop_loss": 0.86950793,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_SUI_1777474980000_0005"
+        }
+      ],
+      "match_stats": {
+        "exchange": 3,
+        "offline": 4,
+        "matched": 0,
+        "unmatched_exchange": 3,
+        "unmatched_offline": 4,
+        "strict_linked_matched": 2,
+        "strict_unmatched_exchange": 1,
+        "strict_unmatched_offline": 2,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [],
+      "strict_matches": [
+        {
+          "symbol": "SUIUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777469236.4233236,
+            "closed_at": 1777470449.39,
+            "side": "LONG",
+            "quantity": 108.2,
+            "pnl_usd": -0.31378,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 38617958346,
+            "client_order_id": "V5C_SUI_1777469760000_0003",
+            "open_client_order_id": "V5O_SUI_1777468680000_0001",
+            "close_client_order_id": "V5C_SUI_1777469760000_0003",
+            "position_lifecycle_id": "V5O_SUI_1777468680000_0001",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "LONG",
+            "signal_ts": 1777464360000,
+            "entry_ts": 1777464360000,
+            "exit_ts": 1777464360000,
+            "prs": -0.0155,
+            "entry_price": 0.92665566,
+            "exit_price": 0.926,
+            "stop_loss": 0.88757233,
+            "event": "REDUCE_BTC_REVERSAL",
+            "close_ratio": 0.5,
+            "lifecycle_id": "V5O_SUI_1777468680000_0001",
+            "open_client_order_id": "V5O_SUI_1777464360000",
+            "close_client_order_id": "V5C_SUI_1777464360000"
+          },
+          "diff": {
+            "entry_dt_seconds": 4876.423,
+            "exit_dt_seconds": 6089.39,
+            "entry_price_delta": null,
+            "exit_price_delta": null,
+            "stop_loss_delta": null,
+            "prs_delta": -0.0155,
+            "close_ratio_delta": -0.5,
+            "event_match": false
+          }
+        },
+        {
+          "symbol": "SUIUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777475434.4265041,
+            "closed_at": 1777475437.013,
+            "side": "LONG",
+            "quantity": 54.5,
+            "pnl_usd": -0.0109,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 38619057735,
+            "client_order_id": "V5R_SUI_1777475160000_0007",
+            "open_client_order_id": "V5O_SUI_1777474980000_0005",
+            "close_client_order_id": "V5R_SUI_1777475160000_0007",
+            "position_lifecycle_id": "V5O_SUI_1777474980000_0005",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 3,
+            "side": "LONG",
+            "signal_ts": 1777472460000,
+            "entry_ts": 1777472460000,
+            "exit_ts": 1777472640000,
+            "prs": -1.0117,
+            "entry_price": 0.9165496,
+            "exit_price": 0.9165496,
+            "stop_loss": 0.86950793,
+            "event": "CLOSE_STOP",
+            "close_ratio": 1.0,
+            "lifecycle_id": "V5O_SUI_1777474980000_0005",
+            "open_client_order_id": "V5O_SUI_1777472460000",
+            "close_client_order_id": "V5C_SUI_1777472640000"
+          },
+          "diff": {
+            "entry_dt_seconds": 2974.426,
+            "exit_dt_seconds": 2797.013,
+            "entry_price_delta": null,
+            "exit_price_delta": null,
+            "stop_loss_delta": null,
+            "prs_delta": -1.0117,
+            "close_ratio_delta": 0.0,
+            "event_match": false
+          }
+        }
+      ],
+      "diff": {
+        "wr_pp_offline_minus_exchange": -33.33,
+        "trades_offline_minus_exchange": 1
+      }
+    },
+    {
+      "symbol": "TIAUSDT",
+      "coin": "TIA",
+      "live": {
+        "trades": 1,
+        "wins": 0,
+        "losses": 1,
+        "wr": 0.0,
+        "pnl_usd": -0.63,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 1,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": -0.63,
+        "executed_signals": 3,
+        "rejected_signals": 5,
+        "filtered_signals": 24,
+        "pending_signals": 7,
+        "top_reject_reasons": [
+          [
+            "BlockedByEventMode:REDUCE_ONLY",
+            3
+          ],
+          [
+            "BlockedByConfig:OPEN_ALLOW_TIERS:SA:tier=B",
+            2
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.47 <= 0.864)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.39 <= 0.864)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.84 <= 0.864)",
+            1
+          ],
+          [
+            "No_Edge_Trigger",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.46 <= 0.864)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.86 <= 0.864)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.16 <= 0.864)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.52 <= 0.864)",
+            1
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 8,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [],
+      "offline_trades": [
+        {
+          "side": "LONG",
+          "signal_ts": 1777464720000,
+          "entry_ts": 1777464720000,
+          "exit_ts": 1777464720000,
+          "prs": -0.0516,
+          "entry_price": 0.36551918,
+          "exit_price": 0.3632,
+          "stop_loss": 0.34091918,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_TIA_1777467600000_0002"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777464720000,
+          "entry_ts": 1777464720000,
+          "exit_ts": 1777464900000,
+          "prs": -1.0089,
+          "entry_price": 0.36551918,
+          "exit_price": 0.36551918,
+          "stop_loss": 0.34091918,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_TIA_1777467600000_0002"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777467060000,
+          "entry_ts": 1777467060000,
+          "exit_ts": 1777467060000,
+          "prs": -0.0049,
+          "entry_price": 0.36431846,
+          "exit_price": 0.3643,
+          "stop_loss": 0.34015179,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_TIA_1777467600000_0002"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777467060000,
+          "entry_ts": 1777467060000,
+          "exit_ts": 1777467240000,
+          "prs": -1.009,
+          "entry_price": 0.36431846,
+          "exit_price": 0.36431846,
+          "stop_loss": 0.34015179,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_TIA_1777467600000_0002"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777469220000,
+          "entry_ts": 1777469220000,
+          "exit_ts": 1777469400000,
+          "prs": -1.0092,
+          "entry_price": 0.36231726,
+          "exit_price": 0.36231726,
+          "stop_loss": 0.33861726,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_TIA_1777467600000_0002"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777471560000,
+          "entry_ts": 1777471560000,
+          "exit_ts": 1777471560000,
+          "prs": -1.009,
+          "entry_price": 0.36001588,
+          "exit_price": 0.36001588,
+          "stop_loss": 0.33594921,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_TIA_1777471200000_0003"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777473720000,
+          "entry_ts": 1777473720000,
+          "exit_ts": 1777473720000,
+          "prs": -0.007,
+          "entry_price": 0.36051618,
+          "exit_price": 0.3604,
+          "stop_loss": 0.33684951,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_TIA_1777467600000_0002"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777473720000,
+          "entry_ts": 1777473720000,
+          "exit_ts": 1777473900000,
+          "prs": -1.0091,
+          "entry_price": 0.36051618,
+          "exit_price": 0.36051618,
+          "stop_loss": 0.33684951,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_TIA_1777467600000_0002"
+        }
+      ],
+      "match_stats": {
+        "exchange": 0,
+        "offline": 8,
+        "matched": 0,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 8,
+        "strict_linked_matched": 0,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 8,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [],
+      "strict_matches": [],
+      "diff": {
+        "wr_pp_offline_minus_exchange": 0.0,
+        "trades_offline_minus_exchange": 7
+      }
+    },
+    {
+      "symbol": "WLDUSDT",
+      "coin": "WLD",
+      "live": {
+        "trades": 1,
+        "wins": 0,
+        "losses": 1,
+        "wr": 0.0,
+        "pnl_usd": -0.67,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 1,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": -0.67,
+        "executed_signals": 1,
+        "rejected_signals": 1,
+        "filtered_signals": 67,
+        "pending_signals": 2,
+        "top_reject_reasons": [
+          [
+            "BlockedByConfig:OPEN_ALLOW_TIERS:SA:tier=B",
+            1
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "No_Edge_Trigger",
+            13
+          ],
+          [
+            "Omega_Below_Threshold (0.00 <= 0.700)",
+            11
+          ],
+          [
+            "Omega_Below_Threshold (0.20 <= 0.700)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.47 <= 0.700)",
+            2
+          ],
+          [
+            "RVR_Event_Detected",
+            2
+          ],
+          [
+            "Volume_Ratio_Too_High (1.25 >= 1.0)",
+            2
+          ],
+          [
+            "Volume_Ratio_Too_High (1.30 >= 1.0)",
+            2
+          ],
+          [
+            "Volume_Ratio_Too_High (1.88 >= 1.0)",
+            1
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 11,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [
+        {
+          "opened_at": 1777469081.0910177,
+          "closed_at": 1777469708.121,
+          "side": "LONG",
+          "quantity": 396.0,
+          "pnl_usd": -0.6732,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 21323477933,
+          "client_order_id": "autoclose-1777469708121015867",
+          "open_client_order_id": "V5O_WLD_1777468320000_0001",
+          "close_client_order_id": "autoclose-1777469708121015867",
+          "position_lifecycle_id": "V5O_WLD_1777468320000_0001",
+          "invalid_for_parity": false
+        }
+      ],
+      "offline_trades": [
+        {
+          "side": "LONG",
+          "signal_ts": 1777465440000,
+          "entry_ts": 1777465440000,
+          "exit_ts": 1777465440000,
+          "prs": -0.0207,
+          "entry_price": 0.2516509,
+          "exit_price": 0.2514,
+          "stop_loss": 0.2419509,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_WLD_1777468320000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777465440000,
+          "entry_ts": 1777465440000,
+          "exit_ts": 1777465620000,
+          "prs": -1.0156,
+          "entry_price": 0.2516509,
+          "exit_price": 0.2516509,
+          "stop_loss": 0.2419509,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_WLD_1777468320000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777466700000,
+          "entry_ts": 1777466700000,
+          "exit_ts": 1777466700000,
+          "prs": -0.0153,
+          "entry_price": 0.25205114,
+          "exit_price": 0.2519,
+          "stop_loss": 0.24220114,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_WLD_1777468320000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777466700000,
+          "entry_ts": 1777466700000,
+          "exit_ts": 1777466880000,
+          "prs": -1.0154,
+          "entry_price": 0.25205114,
+          "exit_price": 0.25205114,
+          "stop_loss": 0.24220114,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_WLD_1777468320000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777468320000,
+          "entry_ts": 1777468320000,
+          "exit_ts": 1777468500000,
+          "prs": -1.0167,
+          "entry_price": 0.2521512,
+          "exit_price": 0.2521512,
+          "stop_loss": 0.2431012,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_WLD_1777468320000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777469580000,
+          "entry_ts": 1777469580000,
+          "exit_ts": 1777469580000,
+          "prs": -0.0418,
+          "entry_price": 0.25095048,
+          "exit_price": 0.2503,
+          "stop_loss": 0.24137548,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_WLD_1777468320000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777469580000,
+          "entry_ts": 1777469580000,
+          "exit_ts": 1777469760000,
+          "prs": -1.0157,
+          "entry_price": 0.25095048,
+          "exit_price": 0.25095048,
+          "stop_loss": 0.24137548,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_WLD_1777468320000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777471560000,
+          "entry_ts": 1777471560000,
+          "exit_ts": 1777471740000,
+          "prs": -1.0149,
+          "entry_price": 0.24894928,
+          "exit_price": 0.24894928,
+          "stop_loss": 0.23892428,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_WLD_1777468320000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777474440000,
+          "entry_ts": 1777474440000,
+          "exit_ts": 1777474440000,
+          "prs": -0.0278,
+          "entry_price": 0.2496497,
+          "exit_price": 0.2492,
+          "stop_loss": 0.2388747,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_WLD_1777468320000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777474440000,
+          "entry_ts": 1777474440000,
+          "exit_ts": 1777474620000,
+          "prs": -1.0139,
+          "entry_price": 0.2496497,
+          "exit_price": 0.2496497,
+          "stop_loss": 0.2388747,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_WLD_1777468320000_0001"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777475880000,
+          "entry_ts": 1777475880000,
+          "exit_ts": 1777476060000,
+          "prs": -1.0136,
+          "entry_price": 0.24734832,
+          "exit_price": 0.24734832,
+          "stop_loss": 0.23639832,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_WLD_1777468320000_0001"
+        }
+      ],
+      "match_stats": {
+        "exchange": 1,
+        "offline": 11,
+        "matched": 1,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 10,
+        "strict_linked_matched": 1,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 10,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [
+        {
+          "symbol": "WLDUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777469081.0910177,
+            "closed_at": 1777469708.121,
+            "side": "LONG",
+            "quantity": 396.0,
+            "pnl_usd": -0.6732,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 21323477933,
+            "client_order_id": "autoclose-1777469708121015867",
+            "open_client_order_id": "V5O_WLD_1777468320000_0001",
+            "close_client_order_id": "autoclose-1777469708121015867",
+            "position_lifecycle_id": "V5O_WLD_1777468320000_0001",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 6,
+            "side": "LONG",
+            "signal_ts": 1777469580000,
+            "entry_ts": 1777469580000,
+            "exit_ts": 1777469760000,
+            "prs": -1.0157,
+            "lifecycle_id": "V5O_WLD_1777468320000_0001"
+          },
+          "entry_dt_seconds": 498.909,
+          "score_seconds": 364.8
+        }
+      ],
+      "strict_matches": [
+        {
+          "symbol": "WLDUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777469081.0910177,
+            "closed_at": 1777469708.121,
+            "side": "LONG",
+            "quantity": 396.0,
+            "pnl_usd": -0.6732,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 21323477933,
+            "client_order_id": "autoclose-1777469708121015867",
+            "open_client_order_id": "V5O_WLD_1777468320000_0001",
+            "close_client_order_id": "autoclose-1777469708121015867",
+            "position_lifecycle_id": "V5O_WLD_1777468320000_0001",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "LONG",
+            "signal_ts": 1777465440000,
+            "entry_ts": 1777465440000,
+            "exit_ts": 1777465440000,
+            "prs": -0.0207,
+            "entry_price": 0.2516509,
+            "exit_price": 0.2514,
+            "stop_loss": 0.2419509,
+            "event": "REDUCE_BTC_REVERSAL",
+            "close_ratio": 0.5,
+            "lifecycle_id": "V5O_WLD_1777468320000_0001",
+            "open_client_order_id": "V5O_WLD_1777465440000",
+            "close_client_order_id": "V5C_WLD_1777465440000"
+          },
+          "diff": {
+            "entry_dt_seconds": 3641.091,
+            "exit_dt_seconds": 4268.121,
+            "entry_price_delta": null,
+            "exit_price_delta": null,
+            "stop_loss_delta": null,
+            "prs_delta": -0.0207,
+            "close_ratio_delta": -0.5,
+            "event_match": false
+          }
+        }
+      ],
+      "diff": {
+        "wr_pp_offline_minus_exchange": 0.0,
+        "trades_offline_minus_exchange": 10
+      }
+    },
+    {
+      "symbol": "XRPUSDT",
+      "coin": "XRP",
+      "live": {
+        "trades": 0,
+        "wins": 0,
+        "losses": 0,
+        "wr": 0.0,
+        "pnl_usd": 0.0,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 0,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": 0.0,
+        "executed_signals": 0,
+        "rejected_signals": 0,
+        "filtered_signals": 100,
+        "pending_signals": 0,
+        "top_reject_reasons": [],
+        "top_filter_reasons": [
+          [
+            "Volume_Ratio_Too_High (0.71 >= 0.32)",
+            4
+          ],
+          [
+            "RVR_Event_Detected",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.27 <= 0.900)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.33 <= 0.900)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.80 <= 0.900)",
+            2
+          ],
+          [
+            "Volume_Ratio_Too_High (0.72 >= 0.32)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.00 <= 0.900)",
+            2
+          ],
+          [
+            "Volume_Ratio_Too_High (0.45 >= 0.32)",
+            2
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 4,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [],
+      "offline_trades": [
+        {
+          "side": "LONG",
+          "signal_ts": 1777465440000,
+          "entry_ts": 1777465440000,
+          "exit_ts": 1777465440000,
+          "prs": -0.0164,
+          "entry_price": 1.3818286,
+          "exit_price": 1.381,
+          "stop_loss": 1.33128693,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_XRP_1777465440000"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777465440000,
+          "entry_ts": 1777465440000,
+          "exit_ts": 1777465620000,
+          "prs": -1.0164,
+          "entry_price": 1.3818286,
+          "exit_price": 1.3818286,
+          "stop_loss": 1.33128693,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_XRP_1777465440000"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777472280000,
+          "entry_ts": 1777472280000,
+          "exit_ts": 1777472280000,
+          "prs": -0.0204,
+          "entry_price": 1.37352362,
+          "exit_price": 1.3722,
+          "stop_loss": 1.32094029,
+          "event": "REDUCE_BTC_REVERSAL",
+          "close_ratio": 0.5,
+          "lifecycle_id": "V5O_XRP_1777472280000"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777472280000,
+          "entry_ts": 1777472280000,
+          "exit_ts": 1777472460000,
+          "prs": -1.0157,
+          "entry_price": 1.37352362,
+          "exit_price": 1.37352362,
+          "stop_loss": 1.32094029,
+          "event": "CLOSE_STOP",
+          "close_ratio": 1.0,
+          "lifecycle_id": "V5O_XRP_1777472280000"
+        }
+      ],
+      "match_stats": {
+        "exchange": 0,
+        "offline": 4,
+        "matched": 0,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 4,
+        "strict_linked_matched": 0,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 4,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [],
+      "strict_matches": [],
+      "diff": {
+        "wr_pp_offline_minus_exchange": 0.0,
+        "trades_offline_minus_exchange": 4
+      }
+    }
+  ]
+}

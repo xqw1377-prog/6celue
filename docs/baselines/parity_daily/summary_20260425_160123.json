@@ -1,0 +1,16 @@
+﻿{
+    "generated_at_local":  "2026-04-25T16:01:51",
+    "hours":  4,
+    "linked_rate_pct":  0,
+    "strict_match_rate_pct":  0,
+    "unlinked_exchange_trades":  8,
+    "previous_unlinked_exchange_trades":  null,
+    "linked_rate_threshold":  0,
+    "strict_match_rate_threshold":  0,
+    "unlinked_surge_ratio_threshold":  1.5,
+    "unlinked_surge_min_increase":  5,
+    "unlinked_count_surge":  false,
+    "coverage_report":  "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\parity_daily\\coverage_20260425_160123.json",
+    "strict_report":  "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\parity_daily\\strict_linked_20260425_160123.json",
+    "divergence_report":  "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\parity_daily\\divergence_20260425_160123.json"
+}

@@ -1,0 +1,221 @@
+{
+  "generated_at_utc": "2026-04-25T05:44:40.270775+00:00",
+  "window_start_utc": "2026-04-24T23:44:39.969076+00:00",
+  "window_end_utc": "2026-04-25T05:44:39.969076+00:00",
+  "max_delta_sec": 900.0,
+  "coins": [
+    "AAVE",
+    "ENA",
+    "FET",
+    "HYPE",
+    "SOL",
+    "SUI",
+    "XMR",
+    "XRP"
+  ],
+  "per_coin": [
+    {
+      "coin": "AAVE",
+      "symbol": "AAVEUSDT",
+      "offline_trades": 1,
+      "live_clusters": 2,
+      "matched": 0,
+      "pairs_sample": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-24T22:45:00+00:00",
+          "exit_utc": "2026-04-25T02:15:00+00:00",
+          "side": "LONG",
+          "pnl_r": 0.1421
+        }
+      ],
+      "unmatched_live_sample": [
+        {
+          "key": "OPEN:V5O_AAVE_1777071057165",
+          "opened_utc": "2026-04-24T22:50:59.456526+00:00",
+          "closed_utc": "2026-04-25T03:48:09.068000+00:00",
+          "outcome": "tp",
+          "pnl_usd": 0.094,
+          "n_trades": 1
+        },
+        {
+          "key": "OPEN:V5O_AAVE_1777093417753",
+          "opened_utc": "2026-04-25T05:03:45.200763+00:00",
+          "closed_utc": "2026-04-25T05:14:10.476000+00:00",
+          "outcome": "tp",
+          "pnl_usd": 0.008,
+          "n_trades": 1
+        }
+      ]
+    },
+    {
+      "coin": "ENA",
+      "symbol": "ENAUSDT",
+      "offline_trades": 1,
+      "live_clusters": 1,
+      "matched": 0,
+      "pairs_sample": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-24T23:09:00+00:00",
+          "exit_utc": "2026-04-25T02:15:00+00:00",
+          "side": "LONG",
+          "pnl_r": 0.2292
+        }
+      ],
+      "unmatched_live_sample": [
+        {
+          "key": "OPEN:V5O_ENA_1777072890888",
+          "opened_utc": "2026-04-24T23:21:33.111447+00:00",
+          "closed_utc": "2026-04-25T03:48:07.313000+00:00",
+          "outcome": "tp",
+          "pnl_usd": 0.1518,
+          "n_trades": 1
+        }
+      ]
+    },
+    {
+      "coin": "FET",
+      "symbol": "FETUSDT",
+      "offline_trades": 1,
+      "live_clusters": 2,
+      "matched": 0,
+      "pairs_sample": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-22T18:03:00+00:00",
+          "exit_utc": "2026-04-25T02:15:00+00:00",
+          "side": "LONG",
+          "pnl_r": -0.4233
+        }
+      ],
+      "unmatched_live_sample": [
+        {
+          "key": "OT:1777076782",
+          "opened_utc": "2026-04-25T00:26:21.601000+00:00",
+          "closed_utc": "2026-04-25T00:27:21.601000+00:00",
+          "outcome": "tp",
+          "pnl_usd": 0.141,
+          "n_trades": 1
+        },
+        {
+          "key": "OPEN:V5O_FET_1777033443596",
+          "opened_utc": "2026-04-24T12:24:06.564200+00:00",
+          "closed_utc": "2026-04-25T05:37:00.865000+00:00",
+          "outcome": "tp",
+          "pnl_usd": 0.0376,
+          "n_trades": 1
+        }
+      ]
+    },
+    {
+      "coin": "HYPE",
+      "symbol": "HYPEUSDT",
+      "offline_trades": 1,
+      "live_clusters": 1,
+      "matched": 0,
+      "pairs_sample": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-24T15:15:00+00:00",
+          "exit_utc": "2026-04-25T02:15:00+00:00",
+          "side": "SHORT",
+          "pnl_r": -0.1536
+        }
+      ],
+      "unmatched_live_sample": [
+        {
+          "key": "OPEN:V5O_HYPE_1777075319302",
+          "opened_utc": "2026-04-25T00:02:01.797647+00:00",
+          "closed_utc": "2026-04-25T03:48:06.640000+00:00",
+          "outcome": "tp",
+          "pnl_usd": 0.00709,
+          "n_trades": 1
+        }
+      ]
+    },
+    {
+      "coin": "SOL",
+      "symbol": "SOLUSDT",
+      "offline_trades": 0,
+      "live_clusters": 1,
+      "matched": 0,
+      "pairs_sample": [],
+      "unmatched_offline_sample": [],
+      "unmatched_live_sample": [
+        {
+          "key": "OPEN:V5O_SOL_1777072933664",
+          "opened_utc": "2026-04-24T23:22:16.046501+00:00",
+          "closed_utc": "2026-04-25T03:48:10.925000+00:00",
+          "outcome": "tp",
+          "pnl_usd": 0.033,
+          "n_trades": 1
+        }
+      ]
+    },
+    {
+      "coin": "SUI",
+      "symbol": "SUIUSDT",
+      "offline_trades": 0,
+      "live_clusters": 1,
+      "matched": 0,
+      "pairs_sample": [],
+      "unmatched_offline_sample": [],
+      "unmatched_live_sample": [
+        {
+          "key": "OPEN:V5O_SUI_1777075389368",
+          "opened_utc": "2026-04-25T00:03:11.751340+00:00",
+          "closed_utc": "2026-04-25T03:48:09.964000+00:00",
+          "outcome": "tp",
+          "pnl_usd": 0.05355,
+          "n_trades": 1
+        }
+      ]
+    },
+    {
+      "coin": "XMR",
+      "symbol": "XMRUSDT",
+      "offline_trades": 1,
+      "live_clusters": 1,
+      "matched": 0,
+      "pairs_sample": [],
+      "unmatched_offline_sample": [
+        {
+          "entry_utc": "2026-04-24T11:00:00+00:00",
+          "exit_utc": "2026-04-25T02:15:00+00:00",
+          "side": "LONG",
+          "pnl_r": -0.5587
+        }
+      ],
+      "unmatched_live_sample": [
+        {
+          "key": "OPEN:V5O_XMR_1777073532187",
+          "opened_utc": "2026-04-24T23:32:15.781605+00:00",
+          "closed_utc": "2026-04-25T05:14:16.995000+00:00",
+          "outcome": "sl",
+          "pnl_usd": -0.00567,
+          "n_trades": 1
+        }
+      ]
+    },
+    {
+      "coin": "XRP",
+      "symbol": "XRPUSDT",
+      "offline_trades": 0,
+      "live_clusters": 1,
+      "matched": 0,
+      "pairs_sample": [],
+      "unmatched_offline_sample": [],
+      "unmatched_live_sample": [
+        {
+          "key": "OPEN:V5O_XRP_1777075435654",
+          "opened_utc": "2026-04-25T00:03:58.518328+00:00",
+          "closed_utc": "2026-04-25T03:48:11.666000+00:00",
+          "outcome": "tp",
+          "pnl_usd": 0.01242,
+          "n_trades": 1
+        }
+      ]
+    }
+  ]
+}

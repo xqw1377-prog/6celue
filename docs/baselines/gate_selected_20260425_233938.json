@@ -1,0 +1,37 @@
+{
+  "cutoff_baseline": "C:/Users/xqw13/6celue_v5/docs/baselines/run24_baseline_20260424_014733.json",
+  "summary": {
+    "ok": 1,
+    "rigorous_ok": 1,
+    "profit_ok": 1,
+    "total": 1
+  },
+  "eps_profit": {
+    "wr": 0.0,
+    "pf": 0.0,
+    "ann": 0.0,
+    "r_dd": 0.1
+  },
+  "rows": [
+    {
+      "coin": "ETH",
+      "tier": "B2",
+      "tier_rank": 3,
+      "ok": true,
+      "rigorous_ok": true,
+      "profit_ok": true,
+      "fails": [],
+      "rigorous_fails": [],
+      "profit_fails": [],
+      "near_miss": [
+        "R/DD near miss: 16.0 vs 16.1 (eps=0.10)"
+      ],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    }
+  ]
+}

@@ -1,0 +1,594 @@
+{
+  "cutoff_baseline": "C:/Users/xqw13/6celue_v5/docs/baselines/run24_baseline_20260424_014733.json",
+  "summary": {
+    "ok": 8,
+    "rigorous_ok": 12,
+    "profit_ok": 9,
+    "total": 24
+  },
+  "eps_profit": {
+    "wr": 0.0,
+    "pf": 0.0,
+    "ann": 0.0,
+    "r_dd": 0.1
+  },
+  "rows": [
+    {
+      "coin": "ENA",
+      "tier": "A1",
+      "tier_rank": 0,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": false,
+      "fails": [
+        "CL 5 > 4",
+        "DD% 10.10 > 5.20",
+        "PF 12.16 < 17.32 (eps=0.00)",
+        "年化% 555.6 < 632.4 (eps=0.00)",
+        "R/DD 54.8 < 120.3 (eps=0.10)"
+      ],
+      "rigorous_fails": [
+        "CL 5 > 4",
+        "DD% 10.10 > 5.20"
+      ],
+      "profit_fails": [
+        "PF 12.16 < 17.32 (eps=0.00)",
+        "年化% 555.6 < 632.4 (eps=0.00)",
+        "R/DD 54.8 < 120.3 (eps=0.10)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "HYPE",
+      "tier": "A1",
+      "tier_rank": 0,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": false,
+      "fails": [
+        "CL 4 > 3",
+        "DD% 6.70 > 5.10",
+        "WR 78.69% < 79.30% (eps=0.00)",
+        "PF 7.68 < 12.46 (eps=0.00)",
+        "年化% 622.3 < 680.5 (eps=0.00)",
+        "R/DD 93.2 < 132.2 (eps=0.10)"
+      ],
+      "rigorous_fails": [
+        "CL 4 > 3",
+        "DD% 6.70 > 5.10"
+      ],
+      "profit_fails": [
+        "WR 78.69% < 79.30% (eps=0.00)",
+        "PF 7.68 < 12.46 (eps=0.00)",
+        "年化% 622.3 < 680.5 (eps=0.00)",
+        "R/DD 93.2 < 132.2 (eps=0.10)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "NEAR",
+      "tier": "A1",
+      "tier_rank": 0,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": false,
+      "fails": [
+        "DD% 6.90 > 5.20",
+        "PF 11.08 < 13.49 (eps=0.00)",
+        "R/DD 77.1 < 80.6 (eps=0.10)"
+      ],
+      "rigorous_fails": [
+        "DD% 6.90 > 5.20"
+      ],
+      "profit_fails": [
+        "PF 11.08 < 13.49 (eps=0.00)",
+        "R/DD 77.1 < 80.6 (eps=0.10)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "TAO",
+      "tier": "A1",
+      "tier_rank": 0,
+      "ok": false,
+      "rigorous_ok": true,
+      "profit_ok": false,
+      "fails": [
+        "WR 77.65% < 78.29% (eps=0.00)",
+        "年化% 472.8 < 625.7 (eps=0.00)",
+        "R/DD 76.5 < 99.5 (eps=0.10)"
+      ],
+      "rigorous_fails": [],
+      "profit_fails": [
+        "WR 77.65% < 78.29% (eps=0.00)",
+        "年化% 472.8 < 625.7 (eps=0.00)",
+        "R/DD 76.5 < 99.5 (eps=0.10)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "AAVE",
+      "tier": "A2",
+      "tier_rank": 1,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": false,
+      "fails": [
+        "DD% 10.00 > 5.70",
+        "WR 76.39% < 76.53% (eps=0.00)",
+        "PF 9.34 < 10.68 (eps=0.00)",
+        "年化% 354.1 < 384.5 (eps=0.00)",
+        "R/DD 35.5 < 67.3 (eps=0.10)"
+      ],
+      "rigorous_fails": [
+        "DD% 10.00 > 5.70"
+      ],
+      "profit_fails": [
+        "WR 76.39% < 76.53% (eps=0.00)",
+        "PF 9.34 < 10.68 (eps=0.00)",
+        "年化% 354.1 < 384.5 (eps=0.00)",
+        "R/DD 35.5 < 67.3 (eps=0.10)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "ADA",
+      "tier": "A2",
+      "tier_rank": 1,
+      "ok": true,
+      "rigorous_ok": true,
+      "profit_ok": true,
+      "fails": [],
+      "rigorous_fails": [],
+      "profit_fails": [],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "DOGE",
+      "tier": "A2",
+      "tier_rank": 1,
+      "ok": true,
+      "rigorous_ok": true,
+      "profit_ok": true,
+      "fails": [],
+      "rigorous_fails": [],
+      "profit_fails": [],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "LINK",
+      "tier": "A2",
+      "tier_rank": 1,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": false,
+      "fails": [
+        "CL 5 > 4",
+        "WR 73.34% < 76.65% (eps=0.00)",
+        "PF 10.89 < 12.40 (eps=0.00)",
+        "年化% 286.2 < 346.7 (eps=0.00)"
+      ],
+      "rigorous_fails": [
+        "CL 5 > 4"
+      ],
+      "profit_fails": [
+        "WR 73.34% < 76.65% (eps=0.00)",
+        "PF 10.89 < 12.40 (eps=0.00)",
+        "年化% 286.2 < 346.7 (eps=0.00)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "FET",
+      "tier": "B1",
+      "tier_rank": 2,
+      "ok": false,
+      "rigorous_ok": true,
+      "profit_ok": false,
+      "fails": [
+        "年化% 390.8 < 397.6 (eps=0.00)"
+      ],
+      "rigorous_fails": [],
+      "profit_fails": [
+        "年化% 390.8 < 397.6 (eps=0.00)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "ORDI",
+      "tier": "B1",
+      "tier_rank": 2,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": false,
+      "fails": [
+        "CL 5 > 4",
+        "WR 70.70% < 79.30% (eps=0.00)",
+        "年化% 364.3 < 427.8 (eps=0.00)"
+      ],
+      "rigorous_fails": [
+        "CL 5 > 4"
+      ],
+      "profit_fails": [
+        "WR 70.70% < 79.30% (eps=0.00)",
+        "年化% 364.3 < 427.8 (eps=0.00)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "SUI",
+      "tier": "B1",
+      "tier_rank": 2,
+      "ok": true,
+      "rigorous_ok": true,
+      "profit_ok": true,
+      "fails": [],
+      "rigorous_fails": [],
+      "profit_fails": [],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "XMR",
+      "tier": "B1",
+      "tier_rank": 2,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": true,
+      "fails": [
+        "CL 5 > 4"
+      ],
+      "rigorous_fails": [
+        "CL 5 > 4"
+      ],
+      "profit_fails": [],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "ETH",
+      "tier": "B2",
+      "tier_rank": 3,
+      "ok": true,
+      "rigorous_ok": true,
+      "profit_ok": true,
+      "fails": [],
+      "rigorous_fails": [],
+      "profit_fails": [],
+      "near_miss": [
+        "R/DD near miss: 16.0 vs 16.1 (eps=0.10)"
+      ],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "LTC",
+      "tier": "B2",
+      "tier_rank": 3,
+      "ok": true,
+      "rigorous_ok": true,
+      "profit_ok": true,
+      "fails": [],
+      "rigorous_fails": [],
+      "profit_fails": [],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "SOL",
+      "tier": "B2",
+      "tier_rank": 3,
+      "ok": false,
+      "rigorous_ok": true,
+      "profit_ok": false,
+      "fails": [
+        "年化% 76.0 < 111.8 (eps=0.00)",
+        "R/DD 14.6 < 21.6 (eps=0.10)"
+      ],
+      "rigorous_fails": [],
+      "profit_fails": [
+        "年化% 76.0 < 111.8 (eps=0.00)",
+        "R/DD 14.6 < 21.6 (eps=0.10)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "XRP",
+      "tier": "B2",
+      "tier_rank": 3,
+      "ok": true,
+      "rigorous_ok": true,
+      "profit_ok": true,
+      "fails": [],
+      "rigorous_fails": [],
+      "profit_fails": [],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "AVAX",
+      "tier": "C1",
+      "tier_rank": 4,
+      "ok": false,
+      "rigorous_ok": true,
+      "profit_ok": false,
+      "fails": [
+        "WR 75.09% < 77.66% (eps=0.00)"
+      ],
+      "rigorous_fails": [],
+      "profit_fails": [
+        "WR 75.09% < 77.66% (eps=0.00)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "BNB",
+      "tier": "C1",
+      "tier_rank": 4,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": false,
+      "fails": [
+        "CL 6 > 4",
+        "DD% 8.40 > 6.70",
+        "WR 74.69% < 75.70% (eps=0.00)",
+        "PF 5.08 < 6.08 (eps=0.00)",
+        "年化% 243.2 < 291.9 (eps=0.00)",
+        "R/DD 29.1 < 43.8 (eps=0.10)"
+      ],
+      "rigorous_fails": [
+        "CL 6 > 4",
+        "DD% 8.40 > 6.70"
+      ],
+      "profit_fails": [
+        "WR 74.69% < 75.70% (eps=0.00)",
+        "PF 5.08 < 6.08 (eps=0.00)",
+        "年化% 243.2 < 291.9 (eps=0.00)",
+        "R/DD 29.1 < 43.8 (eps=0.10)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "OP",
+      "tier": "C1",
+      "tier_rank": 4,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": false,
+      "fails": [
+        "CL 5 > 4",
+        "DD% 15.40 > 10.00",
+        "WR 76.10% < 79.60% (eps=0.00)"
+      ],
+      "rigorous_fails": [
+        "CL 5 > 4",
+        "DD% 15.40 > 10.00"
+      ],
+      "profit_fails": [
+        "WR 76.10% < 79.60% (eps=0.00)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "WLD",
+      "tier": "C1",
+      "tier_rank": 4,
+      "ok": true,
+      "rigorous_ok": true,
+      "profit_ok": true,
+      "fails": [],
+      "rigorous_fails": [],
+      "profit_fails": [],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "BCH",
+      "tier": "C2",
+      "tier_rank": 5,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": false,
+      "fails": [
+        "DD% 10.50 > 9.00",
+        "WR 73.62% < 75.38% (eps=0.00)"
+      ],
+      "rigorous_fails": [
+        "DD% 10.50 > 9.00"
+      ],
+      "profit_fails": [
+        "WR 73.62% < 75.38% (eps=0.00)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "BTC",
+      "tier": "C2",
+      "tier_rank": 5,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": false,
+      "fails": [
+        "CL 5 > 3",
+        "WR 73.84% < 75.71% (eps=0.00)"
+      ],
+      "rigorous_fails": [
+        "CL 5 > 3"
+      ],
+      "profit_fails": [
+        "WR 73.84% < 75.71% (eps=0.00)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "RENDER",
+      "tier": "C2",
+      "tier_rank": 5,
+      "ok": true,
+      "rigorous_ok": true,
+      "profit_ok": true,
+      "fails": [],
+      "rigorous_fails": [],
+      "profit_fails": [],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "TIA",
+      "tier": "C2",
+      "tier_rank": 5,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": false,
+      "fails": [
+        "DD% 10.20 > 9.20",
+        "WR 79.20% < 80.00% (eps=0.00)",
+        "PF 5.85 < 5.97 (eps=0.00)"
+      ],
+      "rigorous_fails": [
+        "DD% 10.20 > 9.20"
+      ],
+      "profit_fails": [
+        "WR 79.20% < 80.00% (eps=0.00)",
+        "PF 5.85 < 5.97 (eps=0.00)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    }
+  ]
+}

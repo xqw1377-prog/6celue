@@ -1,0 +1,136 @@
+{
+  "generated_at_utc": "2026-04-25T08:21:49.337534+00:00",
+  "window_start_utc": "2026-04-25T07:21:42+00:00",
+  "window_end_utc": "2026-04-25T08:21:42+00:00",
+  "checked_symbols": 14,
+  "matched_symbols": 14,
+  "input_hash_match_rate_pct": 100.0,
+  "rows": [
+    {
+      "coin": "AAVE",
+      "symbol": "AAVEUSDT",
+      "snapshot_rows": 1,
+      "runv5_rows": 1,
+      "snapshot_hash": "7f74cc4ac10987ed66eb74251d1671cef62245311ddb384c8fc844e547c9e31c",
+      "runv5_hash": "7f74cc4ac10987ed66eb74251d1671cef62245311ddb384c8fc844e547c9e31c",
+      "match": true
+    },
+    {
+      "coin": "AVAX",
+      "symbol": "AVAXUSDT",
+      "snapshot_rows": 1,
+      "runv5_rows": 1,
+      "snapshot_hash": "8d424abe36f08e9afda8557ee6e5db18607e1cb2ef651ca28074630ffa2b8029",
+      "runv5_hash": "8d424abe36f08e9afda8557ee6e5db18607e1cb2ef651ca28074630ffa2b8029",
+      "match": true
+    },
+    {
+      "coin": "BTC",
+      "symbol": "BTCUSDT",
+      "snapshot_rows": 1,
+      "runv5_rows": 1,
+      "snapshot_hash": "eb08c2b2e4cc5a98f9a45863b6c423695584dd5bd05d1bb8d726ae47af54e4a7",
+      "runv5_hash": "eb08c2b2e4cc5a98f9a45863b6c423695584dd5bd05d1bb8d726ae47af54e4a7",
+      "match": true
+    },
+    {
+      "coin": "ENA",
+      "symbol": "ENAUSDT",
+      "snapshot_rows": 1,
+      "runv5_rows": 1,
+      "snapshot_hash": "2cef62fed7e9a741293d41e83e3d8897dd02bd974d834f4adf4688630c9d8585",
+      "runv5_hash": "2cef62fed7e9a741293d41e83e3d8897dd02bd974d834f4adf4688630c9d8585",
+      "match": true
+    },
+    {
+      "coin": "FET",
+      "symbol": "FETUSDT",
+      "snapshot_rows": 1,
+      "runv5_rows": 1,
+      "snapshot_hash": "8d7cf208c06bca35e243c14b51e9c62bf13e9037252399831ddeb8b5f7877176",
+      "runv5_hash": "8d7cf208c06bca35e243c14b51e9c62bf13e9037252399831ddeb8b5f7877176",
+      "match": true
+    },
+    {
+      "coin": "HYPE",
+      "symbol": "HYPEUSDT",
+      "snapshot_rows": 1,
+      "runv5_rows": 1,
+      "snapshot_hash": "88a9b6e0c8a2d97d14138271ee3483beaccd96ac9678050beda3eac087df4dea",
+      "runv5_hash": "88a9b6e0c8a2d97d14138271ee3483beaccd96ac9678050beda3eac087df4dea",
+      "match": true
+    },
+    {
+      "coin": "NEAR",
+      "symbol": "NEARUSDT",
+      "snapshot_rows": 1,
+      "runv5_rows": 1,
+      "snapshot_hash": "8fe0da9bd06c80f5bd065e9cc981aa8dcca2be1e58f331caf8190f2944ad8b99",
+      "runv5_hash": "8fe0da9bd06c80f5bd065e9cc981aa8dcca2be1e58f331caf8190f2944ad8b99",
+      "match": true
+    },
+    {
+      "coin": "RENDER",
+      "symbol": "RENDERUSDT",
+      "snapshot_rows": 1,
+      "runv5_rows": 1,
+      "snapshot_hash": "36d60052d15ca15029aac10d074fb4c5f2f0a8eecc0c368ab6b6e98658023e33",
+      "runv5_hash": "36d60052d15ca15029aac10d074fb4c5f2f0a8eecc0c368ab6b6e98658023e33",
+      "match": true
+    },
+    {
+      "coin": "SOL",
+      "symbol": "SOLUSDT",
+      "snapshot_rows": 1,
+      "runv5_rows": 1,
+      "snapshot_hash": "017f7e9616203b2724eb79b75e7eebc31c81689edc51a07e5c0d24df078a72f8",
+      "runv5_hash": "017f7e9616203b2724eb79b75e7eebc31c81689edc51a07e5c0d24df078a72f8",
+      "match": true
+    },
+    {
+      "coin": "SUI",
+      "symbol": "SUIUSDT",
+      "snapshot_rows": 1,
+      "runv5_rows": 1,
+      "snapshot_hash": "b48d796fac1c4c5599691be4bd960c108deffe5ae7f115d2d7385714b3a69fe6",
+      "runv5_hash": "b48d796fac1c4c5599691be4bd960c108deffe5ae7f115d2d7385714b3a69fe6",
+      "match": true
+    },
+    {
+      "coin": "TIA",
+      "symbol": "TIAUSDT",
+      "snapshot_rows": 1,
+      "runv5_rows": 1,
+      "snapshot_hash": "5a2452c96745d0ac9a1313c98673d55bc689a92f5ec3e51220ddfb38337c91fd",
+      "runv5_hash": "5a2452c96745d0ac9a1313c98673d55bc689a92f5ec3e51220ddfb38337c91fd",
+      "match": true
+    },
+    {
+      "coin": "WLD",
+      "symbol": "WLDUSDT",
+      "snapshot_rows": 1,
+      "runv5_rows": 1,
+      "snapshot_hash": "736b9af762006115e06285a3676761830c58393b0b43c6df291fa03f87352db1",
+      "runv5_hash": "736b9af762006115e06285a3676761830c58393b0b43c6df291fa03f87352db1",
+      "match": true
+    },
+    {
+      "coin": "XMR",
+      "symbol": "XMRUSDT",
+      "snapshot_rows": 1,
+      "runv5_rows": 1,
+      "snapshot_hash": "e978d72324da23fcd6be6cbb35cf30c3e768acee879895a7a186c0520d4da076",
+      "runv5_hash": "e978d72324da23fcd6be6cbb35cf30c3e768acee879895a7a186c0520d4da076",
+      "match": true
+    },
+    {
+      "coin": "XRP",
+      "symbol": "XRPUSDT",
+      "snapshot_rows": 1,
+      "runv5_rows": 1,
+      "snapshot_hash": "9ab3d63ad393086f44b6c373b5a5f44af6b950d8ecaba27adcf581a75ec10e9e",
+      "runv5_hash": "9ab3d63ad393086f44b6c373b5a5f44af6b950d8ecaba27adcf581a75ec10e9e",
+      "match": true
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "generated_at_utc": "2026-04-25T08:33:28.947050+00:00",
+  "state_path": "C:\\Users\\xqw13\\6celue_v5\\state_live\\state.json",
+  "window_start_utc": "2026-04-25T07:33:06+00:00",
+  "window_end_utc": "2026-04-25T08:33:06+00:00",
+  "scope": "exchange_truth_only",
+  "summary": {
+    "trades": 1,
+    "linked_trades": 0,
+    "linked_rate_pct": 0.0,
+    "strict_trades": 0,
+    "strict_rate_pct": 0.0,
+    "invalid_trades": 1,
+    "invalid_rate_pct": 100.0
+  },
+  "top_invalid_reasons": [
+    [
+      "missing:position_lifecycle_id,close_client_order_id,open_fill,close_fill",
+      1
+    ]
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "cutoff_baseline": "C:/Users/xqw13/6celue_v5/docs/baselines/run24_baseline_20260424_014733.json",
+  "summary": {
+    "ok": 1,
+    "total": 2
+  },
+  "rows": [
+    {
+      "coin": "AAVE",
+      "tier": "A2",
+      "tier_rank": 1,
+      "ok": false,
+      "fails": [
+        "WR 76.39% < 76.53%",
+        "PF 9.34 < 10.68",
+        "DD% 10.00 > 5.70",
+        "年化% 354.1 < 384.5",
+        "R/DD 35.5 < 67.3"
+      ]
+    },
+    {
+      "coin": "DOGE",
+      "tier": "A2",
+      "tier_rank": 1,
+      "ok": true,
+      "fails": []
+    }
+  ]
+}

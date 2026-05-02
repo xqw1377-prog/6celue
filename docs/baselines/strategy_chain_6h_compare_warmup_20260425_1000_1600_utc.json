@@ -1,0 +1,81 @@
+{
+  "meta": {
+    "replay_feed_dir": "C:\\Users\\xqw13\\6celue_v5\\outputs\\live_feed_snapshots\\6h_compare_warmup_20260425_1000_1600_utc",
+    "window_start_utc": "2026-04-25T10:00:00+00:00",
+    "window_end_utc": "2026-04-25T16:00:00+00:00",
+    "warmup_bars": 240,
+    "allow_tiers": "SAB",
+    "daily_top_n": 0,
+    "enable_btc_master_gate": true,
+    "enable_grm": true,
+    "wallet_balance_usd": 2000.0,
+    "default_leverage": 60,
+    "max_notional_usd_per_trade": 10.0,
+    "signal_tier_s_omega": 2.0,
+    "signal_tier_a_omega": 1.0,
+    "strict_live_parity": true,
+    "symbols_in_feed": [
+      "AAVEUSDT",
+      "ADAUSDT",
+      "BTCUSDT",
+      "DOGEUSDT",
+      "ENAUSDT",
+      "ETHUSDT",
+      "FETUSDT",
+      "HYPEUSDT",
+      "LINKUSDT",
+      "LTCUSDT",
+      "ORDIUSDT",
+      "SOLUSDT",
+      "SUIUSDT",
+      "XMRUSDT",
+      "XRPUSDT"
+    ],
+    "symbols_configured": [
+      "AAVEUSDT",
+      "ADAUSDT",
+      "BTCUSDT",
+      "DOGEUSDT",
+      "ENAUSDT",
+      "ETHUSDT",
+      "FETUSDT",
+      "HYPEUSDT",
+      "LINKUSDT",
+      "LTCUSDT",
+      "ORDIUSDT",
+      "SOLUSDT",
+      "SUIUSDT",
+      "XMRUSDT",
+      "XRPUSDT"
+    ],
+    "symbols_missing_config": [],
+    "data_load_skips": [],
+    "data_select_skips": [],
+    "config_load_errors": [],
+    "generated_at": 1777193682.7688837
+  },
+  "summary": {
+    "executed_opens": 0,
+    "rejected_opens": 0,
+    "close_events": 0,
+    "realized_pnl_usd_total": 0.0,
+    "tier_counts": {
+      "S": 0,
+      "A": 0,
+      "B": 0,
+      "": 0
+    },
+    "top_reject_reasons": [],
+    "grm": {
+      "wallet_balance": 2000.0,
+      "total_margin_budget": 1000.0,
+      "used_margin": 0,
+      "available_margin": 1000.0,
+      "used_notional": 0,
+      "num_positions": 0,
+      "positions": {}
+    }
+  },
+  "by_symbol": [],
+  "events": []
+}

@@ -1,0 +1,3864 @@
+{
+  "generated_at_utc": "2026-04-26T06:20:43.237855+00:00",
+  "window_hours": 24.0,
+  "window_mode": "fixed_iso",
+  "window_start_utc": "2026-04-24T13:25:31+00:00",
+  "window_end_utc": "2026-04-25T13:25:31+00:00",
+  "summary": {
+    "symbols": 15,
+    "offline_data_source": "execution_truth",
+    "replay_feed_path": "C:\\Users\\xqw13\\6celue_v5\\outputs\\live_feed_snapshots\\6h_compare_warmup_20260426",
+    "live_v5_trades": 0,
+    "live_v5_wr_pct": 0.0,
+    "live_exchange_trades": 30,
+    "live_exchange_wr_pct": 46.67,
+    "offline_trades": 30,
+    "offline_wr_pct": 0.0,
+    "wr_gap_pp_offline_minus_exchange": -46.67,
+    "strict_linked_matched": 29,
+    "exchange_trades_missing_strict_link": 0,
+    "strict_unmatched_exchange_trades": 0,
+    "time_window_paired_trades_diagnostic": 29,
+    "matched_trades": 29,
+    "unmatched_exchange_trades": 0,
+    "unmatched_offline_trades": 0,
+    "strict_comparable_only": true,
+    "exchange_truth_total_in_window": 48,
+    "exchange_trades_opened_before_window": 2,
+    "exchange_trades_filtered_non_comparable": 2,
+    "duplicate_open_rejects": 10,
+    "execution_event_bar_link_entries": 292
+  },
+  "rows": [
+    {
+      "symbol": "AAVEUSDT",
+      "coin": "AAVE",
+      "live": {
+        "trades": 6,
+        "wins": 4,
+        "losses": 2,
+        "wr": 66.67,
+        "pnl_usd": -0.02,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 6,
+        "exchange_wr": 66.67,
+        "exchange_pnl_usd": -0.02,
+        "executed_signals": 6,
+        "rejected_signals": 2,
+        "filtered_signals": 139,
+        "pending_signals": 8,
+        "top_reject_reasons": [
+          [
+            "TradingZoneGate:未入选Top-12",
+            1
+          ],
+          [
+            "DuplicateOpen:exchange already LONG qty=0.100000",
+            1
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "No_Edge_Trigger",
+            20
+          ],
+          [
+            "Omega_Below_Threshold (0.13 <= 1.350)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.91 <= 1.350)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.39 <= 1.350)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.00 <= 1.350)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (1.03 <= 1.350)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (1.22 <= 1.350)",
+            2
+          ],
+          [
+            "Volume_Ratio_Too_High (0.84 >= 0.7)",
+            2
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 6,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [
+        {
+          "opened_at": 1777056608.9002106,
+          "closed_at": 1777058444.969,
+          "side": "LONG",
+          "quantity": 0.1,
+          "pnl_usd": -0.045,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 25559228928,
+          "client_order_id": "V5C_AAVE_1777058443828",
+          "open_client_order_id": "V5O_AAVE_1777056606399",
+          "close_client_order_id": "V5C_AAVE_1777058443828",
+          "position_lifecycle_id": "V5O_AAVE_1777056606399",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777064302.0836773,
+          "closed_at": 1777064924.646,
+          "side": "LONG",
+          "quantity": 0.1,
+          "pnl_usd": 0.003,
+          "outcome": "tp",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 25559875911,
+          "client_order_id": "V5C_AAVE_1777064923465",
+          "open_client_order_id": "V5O_AAVE_1777064299637",
+          "close_client_order_id": "V5C_AAVE_1777064923465",
+          "position_lifecycle_id": "V5O_AAVE_1777064299637",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777071059.4565258,
+          "closed_at": 1777088889.068,
+          "side": "SHORT",
+          "quantity": 0.1,
+          "pnl_usd": 0.094,
+          "outcome": "tp",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 25561587522,
+          "client_order_id": "oluQczkuT48XXYnqStVs9S",
+          "open_client_order_id": "V5O_AAVE_1777071057165",
+          "close_client_order_id": "oluQczkuT48XXYnqStVs9S",
+          "position_lifecycle_id": "V5O_AAVE_1777071057165",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777071059.4565258,
+          "closed_at": 1777094050.476,
+          "side": "SHORT",
+          "quantity": 0.1,
+          "pnl_usd": 0.00799999,
+          "outcome": "tp",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 25561989488,
+          "client_order_id": "V5C_AAVE_1777094048920",
+          "open_client_order_id": "V5O_AAVE_1777071057165",
+          "close_client_order_id": "V5C_AAVE_1777094048920",
+          "position_lifecycle_id": "V5O_AAVE_1777071057165",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777094297.0294242,
+          "closed_at": 1777096169.437,
+          "side": "SHORT",
+          "quantity": 0.1,
+          "pnl_usd": 0.024,
+          "outcome": "tp",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 25562115740,
+          "client_order_id": "V5C_AAVE_1777096167816",
+          "open_client_order_id": "V5O_AAVE_1777094294085",
+          "close_client_order_id": "V5C_AAVE_1777096167816",
+          "position_lifecycle_id": "V5O_AAVE_1777094294085",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777102928.6511312,
+          "closed_at": 1777108772.986,
+          "side": "LONG",
+          "quantity": 0.1,
+          "pnl_usd": -0.104,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 25562850623,
+          "client_order_id": "V5S_AAVE_1777102926812",
+          "open_client_order_id": "V5O_AAVE_1777102926174",
+          "close_client_order_id": "V5S_AAVE_1777102926812",
+          "position_lifecycle_id": "V5O_AAVE_1777102926174",
+          "invalid_for_parity": false
+        }
+      ],
+      "offline_trades": [
+        {
+          "side": "LONG",
+          "signal_ts": 1777056608900,
+          "entry_ts": 1777056608900,
+          "exit_ts": 1777058444969,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_AAVE_1777056606399"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777064302083,
+          "entry_ts": 1777064302083,
+          "exit_ts": 1777064924646,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_AAVE_1777064299637"
+        },
+        {
+          "side": "SHORT",
+          "signal_ts": 1777071059456,
+          "entry_ts": 1777071059456,
+          "exit_ts": 1777088889068,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_AAVE_1777071057165"
+        },
+        {
+          "side": "SHORT",
+          "signal_ts": 1777071059456,
+          "entry_ts": 1777071059456,
+          "exit_ts": 1777094050476,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_AAVE_1777071057165"
+        },
+        {
+          "side": "SHORT",
+          "signal_ts": 1777094297029,
+          "entry_ts": 1777094297029,
+          "exit_ts": 1777096169437,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_AAVE_1777094294085"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777102928651,
+          "entry_ts": 1777102928651,
+          "exit_ts": 1777108772986,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_AAVE_1777102926174"
+        }
+      ],
+      "match_stats": {
+        "exchange": 6,
+        "offline": 6,
+        "matched": 6,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 6,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [
+        {
+          "symbol": "AAVEUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777056608.9002106,
+            "closed_at": 1777058444.969,
+            "side": "LONG",
+            "quantity": 0.1,
+            "pnl_usd": -0.045,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 25559228928,
+            "client_order_id": "V5C_AAVE_1777058443828",
+            "open_client_order_id": "V5O_AAVE_1777056606399",
+            "close_client_order_id": "V5C_AAVE_1777058443828",
+            "position_lifecycle_id": "V5O_AAVE_1777056606399",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "LONG",
+            "signal_ts": 1777056608900,
+            "entry_ts": 1777056608900,
+            "exit_ts": 1777058444969,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_AAVE_1777056606399"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "AAVEUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777064302.0836773,
+            "closed_at": 1777064924.646,
+            "side": "LONG",
+            "quantity": 0.1,
+            "pnl_usd": 0.003,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 25559875911,
+            "client_order_id": "V5C_AAVE_1777064923465",
+            "open_client_order_id": "V5O_AAVE_1777064299637",
+            "close_client_order_id": "V5C_AAVE_1777064923465",
+            "position_lifecycle_id": "V5O_AAVE_1777064299637",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "LONG",
+            "signal_ts": 1777064302083,
+            "entry_ts": 1777064302083,
+            "exit_ts": 1777064924646,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_AAVE_1777064299637"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "AAVEUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 2,
+            "opened_at": 1777071059.4565258,
+            "closed_at": 1777088889.068,
+            "side": "SHORT",
+            "quantity": 0.1,
+            "pnl_usd": 0.094,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 25561587522,
+            "client_order_id": "oluQczkuT48XXYnqStVs9S",
+            "open_client_order_id": "V5O_AAVE_1777071057165",
+            "close_client_order_id": "oluQczkuT48XXYnqStVs9S",
+            "position_lifecycle_id": "V5O_AAVE_1777071057165",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 2,
+            "side": "SHORT",
+            "signal_ts": 1777071059456,
+            "entry_ts": 1777071059456,
+            "exit_ts": 1777088889068,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_AAVE_1777071057165"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "AAVEUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 3,
+            "opened_at": 1777071059.4565258,
+            "closed_at": 1777094050.476,
+            "side": "SHORT",
+            "quantity": 0.1,
+            "pnl_usd": 0.00799999,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 25561989488,
+            "client_order_id": "V5C_AAVE_1777094048920",
+            "open_client_order_id": "V5O_AAVE_1777071057165",
+            "close_client_order_id": "V5C_AAVE_1777094048920",
+            "position_lifecycle_id": "V5O_AAVE_1777071057165",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 3,
+            "side": "SHORT",
+            "signal_ts": 1777071059456,
+            "entry_ts": 1777071059456,
+            "exit_ts": 1777094050476,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_AAVE_1777071057165"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "AAVEUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 4,
+            "opened_at": 1777094297.0294242,
+            "closed_at": 1777096169.437,
+            "side": "SHORT",
+            "quantity": 0.1,
+            "pnl_usd": 0.024,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 25562115740,
+            "client_order_id": "V5C_AAVE_1777096167816",
+            "open_client_order_id": "V5O_AAVE_1777094294085",
+            "close_client_order_id": "V5C_AAVE_1777096167816",
+            "position_lifecycle_id": "V5O_AAVE_1777094294085",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 4,
+            "side": "SHORT",
+            "signal_ts": 1777094297029,
+            "entry_ts": 1777094297029,
+            "exit_ts": 1777096169437,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_AAVE_1777094294085"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "AAVEUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 5,
+            "opened_at": 1777102928.6511312,
+            "closed_at": 1777108772.986,
+            "side": "LONG",
+            "quantity": 0.1,
+            "pnl_usd": -0.104,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 25562850623,
+            "client_order_id": "V5S_AAVE_1777102926812",
+            "open_client_order_id": "V5O_AAVE_1777102926174",
+            "close_client_order_id": "V5S_AAVE_1777102926812",
+            "position_lifecycle_id": "V5O_AAVE_1777102926174",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 5,
+            "side": "LONG",
+            "signal_ts": 1777102928651,
+            "entry_ts": 1777102928651,
+            "exit_ts": 1777108772986,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_AAVE_1777102926174"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        }
+      ],
+      "strict_matches": [
+        {
+          "symbol": "AAVEUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777056608.9002106,
+            "closed_at": 1777058444.969,
+            "side": "LONG",
+            "quantity": 0.1,
+            "pnl_usd": -0.045,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 25559228928,
+            "client_order_id": "V5C_AAVE_1777058443828",
+            "open_client_order_id": "V5O_AAVE_1777056606399",
+            "close_client_order_id": "V5C_AAVE_1777058443828",
+            "position_lifecycle_id": "V5O_AAVE_1777056606399",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "LONG",
+            "signal_ts": 1777056608900,
+            "entry_ts": 1777056608900,
+            "exit_ts": 1777058444969,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_AAVE_1777056606399",
+            "open_client_order_id": "V5O_AAVE_1777056606399",
+            "close_client_order_id": "V5C_AAVE_1777058443828"
+          }
+        },
+        {
+          "symbol": "AAVEUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777064302.0836773,
+            "closed_at": 1777064924.646,
+            "side": "LONG",
+            "quantity": 0.1,
+            "pnl_usd": 0.003,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 25559875911,
+            "client_order_id": "V5C_AAVE_1777064923465",
+            "open_client_order_id": "V5O_AAVE_1777064299637",
+            "close_client_order_id": "V5C_AAVE_1777064923465",
+            "position_lifecycle_id": "V5O_AAVE_1777064299637",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "LONG",
+            "signal_ts": 1777064302083,
+            "entry_ts": 1777064302083,
+            "exit_ts": 1777064924646,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_AAVE_1777064299637",
+            "open_client_order_id": "V5O_AAVE_1777064299637",
+            "close_client_order_id": "V5C_AAVE_1777064923465"
+          }
+        },
+        {
+          "symbol": "AAVEUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 2,
+            "opened_at": 1777071059.4565258,
+            "closed_at": 1777088889.068,
+            "side": "SHORT",
+            "quantity": 0.1,
+            "pnl_usd": 0.094,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 25561587522,
+            "client_order_id": "oluQczkuT48XXYnqStVs9S",
+            "open_client_order_id": "V5O_AAVE_1777071057165",
+            "close_client_order_id": "oluQczkuT48XXYnqStVs9S",
+            "position_lifecycle_id": "V5O_AAVE_1777071057165",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 2,
+            "side": "SHORT",
+            "signal_ts": 1777071059456,
+            "entry_ts": 1777071059456,
+            "exit_ts": 1777088889068,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_AAVE_1777071057165",
+            "open_client_order_id": "V5O_AAVE_1777071057165",
+            "close_client_order_id": "oluQczkuT48XXYnqStVs9S"
+          }
+        },
+        {
+          "symbol": "AAVEUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 3,
+            "opened_at": 1777071059.4565258,
+            "closed_at": 1777094050.476,
+            "side": "SHORT",
+            "quantity": 0.1,
+            "pnl_usd": 0.00799999,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 25561989488,
+            "client_order_id": "V5C_AAVE_1777094048920",
+            "open_client_order_id": "V5O_AAVE_1777071057165",
+            "close_client_order_id": "V5C_AAVE_1777094048920",
+            "position_lifecycle_id": "V5O_AAVE_1777071057165",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 3,
+            "side": "SHORT",
+            "signal_ts": 1777071059456,
+            "entry_ts": 1777071059456,
+            "exit_ts": 1777094050476,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_AAVE_1777071057165",
+            "open_client_order_id": "V5O_AAVE_1777071057165",
+            "close_client_order_id": "V5C_AAVE_1777094048920"
+          }
+        },
+        {
+          "symbol": "AAVEUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 4,
+            "opened_at": 1777094297.0294242,
+            "closed_at": 1777096169.437,
+            "side": "SHORT",
+            "quantity": 0.1,
+            "pnl_usd": 0.024,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 25562115740,
+            "client_order_id": "V5C_AAVE_1777096167816",
+            "open_client_order_id": "V5O_AAVE_1777094294085",
+            "close_client_order_id": "V5C_AAVE_1777096167816",
+            "position_lifecycle_id": "V5O_AAVE_1777094294085",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 4,
+            "side": "SHORT",
+            "signal_ts": 1777094297029,
+            "entry_ts": 1777094297029,
+            "exit_ts": 1777096169437,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_AAVE_1777094294085",
+            "open_client_order_id": "V5O_AAVE_1777094294085",
+            "close_client_order_id": "V5C_AAVE_1777096167816"
+          }
+        },
+        {
+          "symbol": "AAVEUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 5,
+            "opened_at": 1777102928.6511312,
+            "closed_at": 1777108772.986,
+            "side": "LONG",
+            "quantity": 0.1,
+            "pnl_usd": -0.104,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 25562850623,
+            "client_order_id": "V5S_AAVE_1777102926812",
+            "open_client_order_id": "V5O_AAVE_1777102926174",
+            "close_client_order_id": "V5S_AAVE_1777102926812",
+            "position_lifecycle_id": "V5O_AAVE_1777102926174",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 5,
+            "side": "LONG",
+            "signal_ts": 1777102928651,
+            "entry_ts": 1777102928651,
+            "exit_ts": 1777108772986,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_AAVE_1777102926174",
+            "open_client_order_id": "V5O_AAVE_1777102926174",
+            "close_client_order_id": "V5S_AAVE_1777102926812"
+          }
+        }
+      ],
+      "diff": {
+        "wr_pp_offline_minus_exchange": -66.67,
+        "trades_offline_minus_exchange": 0
+      }
+    },
+    {
+      "symbol": "ADAUSDT",
+      "coin": "ADA",
+      "live": {
+        "trades": 0,
+        "wins": 0,
+        "losses": 0,
+        "wr": 0.0,
+        "pnl_usd": 0.0,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 0,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": 0.0,
+        "executed_signals": 0,
+        "rejected_signals": 1,
+        "filtered_signals": 426,
+        "pending_signals": 1,
+        "top_reject_reasons": [
+          [
+            "TradingZoneGate:未入选Top-12",
+            1
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 1.000)",
+            68
+          ],
+          [
+            "Volume_Ratio_Too_High (0.48 >= 0.2)",
+            5
+          ],
+          [
+            "Volume_Ratio_Too_High (0.56 >= 0.2)",
+            5
+          ],
+          [
+            "Volume_Ratio_Too_High (0.87 >= 0.2)",
+            5
+          ],
+          [
+            "Volume_Ratio_Too_High (0.57 >= 0.2)",
+            5
+          ],
+          [
+            "Volume_Ratio_Too_High (0.37 >= 0.2)",
+            5
+          ],
+          [
+            "Volume_Ratio_Too_High (0.31 >= 0.2)",
+            5
+          ],
+          [
+            "Omega_Below_Threshold (0.85 <= 1.000)",
+            5
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 0,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [],
+      "offline_trades": [],
+      "match_stats": {
+        "exchange": 0,
+        "offline": 0,
+        "matched": 0,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 0,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [],
+      "strict_matches": [],
+      "diff": {
+        "wr_pp_offline_minus_exchange": 0.0,
+        "trades_offline_minus_exchange": 0
+      }
+    },
+    {
+      "symbol": "BTCUSDT",
+      "coin": "BTC",
+      "live": {
+        "trades": 2,
+        "wins": 1,
+        "losses": 1,
+        "wr": 50.0,
+        "pnl_usd": 0.13,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 2,
+        "exchange_wr": 50.0,
+        "exchange_pnl_usd": 0.13,
+        "executed_signals": 3,
+        "rejected_signals": 3,
+        "filtered_signals": 16,
+        "pending_signals": 4,
+        "top_reject_reasons": [
+          [
+            "DuplicateOpen:exchange already SHORT qty=0.001000",
+            2
+          ],
+          [
+            "GlobalRiskManager:该币种已有持仓",
+            1
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Volume_Ratio_Too_High (2.14 >= 1.0)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.08 <= 0.500)",
+            1
+          ],
+          [
+            "Kappa_Filter_Rejected (kappa_mom5=-0.000493 < 0)",
+            1
+          ],
+          [
+            "Kappa_Filter_Rejected (kappa_mom5=0.000108 > 0)",
+            1
+          ],
+          [
+            "Omega_Above_Threshold (5.46 >= 4.000)",
+            1
+          ],
+          [
+            "VPE_TREND_EXPANSION: SHORT blocked (v=0.59 k=1.79 e=2.27 rr20=2.17 consec=0)",
+            1
+          ],
+          [
+            "Kappa_Filter_Rejected (kappa_mom5=0.000383 > 0)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.47 <= 0.500)",
+            1
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 2,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [
+        {
+          "opened_at": 1777038096.761466,
+          "closed_at": 1777043621.437,
+          "side": "LONG",
+          "quantity": 0.001,
+          "pnl_usd": 0.4373,
+          "outcome": "tp",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 994878766309,
+          "client_order_id": "kf8alpURYaEXIbEUwFlEtU",
+          "open_client_order_id": "V5O_BTC_1777038094687",
+          "close_client_order_id": "kf8alpURYaEXIbEUwFlEtU",
+          "position_lifecycle_id": "V5O_BTC_1777038094687",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777046063.278099,
+          "closed_at": 1777088885.927,
+          "side": "SHORT",
+          "quantity": 0.001,
+          "pnl_usd": -0.3057,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 995299717473,
+          "client_order_id": "18MWZZOxK28Md18z0pvsMh",
+          "open_client_order_id": "V5O_BTC_1777046059614",
+          "close_client_order_id": "18MWZZOxK28Md18z0pvsMh",
+          "position_lifecycle_id": "V5O_BTC_1777046059614",
+          "invalid_for_parity": false
+        }
+      ],
+      "offline_trades": [
+        {
+          "side": "LONG",
+          "signal_ts": 1777038096761,
+          "entry_ts": 1777038096761,
+          "exit_ts": 1777043621437,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_BTC_1777038094687"
+        },
+        {
+          "side": "SHORT",
+          "signal_ts": 1777046063278,
+          "entry_ts": 1777046063278,
+          "exit_ts": 1777088885927,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_BTC_1777046059614"
+        }
+      ],
+      "match_stats": {
+        "exchange": 2,
+        "offline": 2,
+        "matched": 2,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 2,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [
+        {
+          "symbol": "BTCUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777038096.761466,
+            "closed_at": 1777043621.437,
+            "side": "LONG",
+            "quantity": 0.001,
+            "pnl_usd": 0.4373,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 994878766309,
+            "client_order_id": "kf8alpURYaEXIbEUwFlEtU",
+            "open_client_order_id": "V5O_BTC_1777038094687",
+            "close_client_order_id": "kf8alpURYaEXIbEUwFlEtU",
+            "position_lifecycle_id": "V5O_BTC_1777038094687",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "LONG",
+            "signal_ts": 1777038096761,
+            "entry_ts": 1777038096761,
+            "exit_ts": 1777043621437,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_BTC_1777038094687"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "BTCUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777046063.278099,
+            "closed_at": 1777088885.927,
+            "side": "SHORT",
+            "quantity": 0.001,
+            "pnl_usd": -0.3057,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 995299717473,
+            "client_order_id": "18MWZZOxK28Md18z0pvsMh",
+            "open_client_order_id": "V5O_BTC_1777046059614",
+            "close_client_order_id": "18MWZZOxK28Md18z0pvsMh",
+            "position_lifecycle_id": "V5O_BTC_1777046059614",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "SHORT",
+            "signal_ts": 1777046063278,
+            "entry_ts": 1777046063278,
+            "exit_ts": 1777088885927,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_BTC_1777046059614"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        }
+      ],
+      "strict_matches": [
+        {
+          "symbol": "BTCUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777038096.761466,
+            "closed_at": 1777043621.437,
+            "side": "LONG",
+            "quantity": 0.001,
+            "pnl_usd": 0.4373,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 994878766309,
+            "client_order_id": "kf8alpURYaEXIbEUwFlEtU",
+            "open_client_order_id": "V5O_BTC_1777038094687",
+            "close_client_order_id": "kf8alpURYaEXIbEUwFlEtU",
+            "position_lifecycle_id": "V5O_BTC_1777038094687",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "LONG",
+            "signal_ts": 1777038096761,
+            "entry_ts": 1777038096761,
+            "exit_ts": 1777043621437,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_BTC_1777038094687",
+            "open_client_order_id": "V5O_BTC_1777038094687",
+            "close_client_order_id": "kf8alpURYaEXIbEUwFlEtU"
+          }
+        },
+        {
+          "symbol": "BTCUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777046063.278099,
+            "closed_at": 1777088885.927,
+            "side": "SHORT",
+            "quantity": 0.001,
+            "pnl_usd": -0.3057,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 995299717473,
+            "client_order_id": "18MWZZOxK28Md18z0pvsMh",
+            "open_client_order_id": "V5O_BTC_1777046059614",
+            "close_client_order_id": "18MWZZOxK28Md18z0pvsMh",
+            "position_lifecycle_id": "V5O_BTC_1777046059614",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "SHORT",
+            "signal_ts": 1777046063278,
+            "entry_ts": 1777046063278,
+            "exit_ts": 1777088885927,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_BTC_1777046059614",
+            "open_client_order_id": "V5O_BTC_1777046059614",
+            "close_client_order_id": "18MWZZOxK28Md18z0pvsMh"
+          }
+        }
+      ],
+      "diff": {
+        "wr_pp_offline_minus_exchange": -50.0,
+        "trades_offline_minus_exchange": 0
+      }
+    },
+    {
+      "symbol": "DOGEUSDT",
+      "coin": "DOGE",
+      "live": {
+        "trades": 1,
+        "wins": 0,
+        "losses": 1,
+        "wr": 0.0,
+        "pnl_usd": -0.01,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 1,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": -0.01,
+        "executed_signals": 2,
+        "rejected_signals": 2,
+        "filtered_signals": 127,
+        "pending_signals": 4,
+        "top_reject_reasons": [
+          [
+            "TradingZoneGate:未入选Top-12",
+            2
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 1.425)",
+            8
+          ],
+          [
+            "Kappa_Filter_Rejected (kappa_mom5=0.000000 > 0)",
+            5
+          ],
+          [
+            "Omega_Below_Threshold (0.71 <= 1.425)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.43 >= 0.35)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.62 <= 1.425)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.72 <= 1.425)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.94 <= 1.425)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.77 <= 1.425)",
+            2
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 1,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [
+        {
+          "opened_at": 1777045548.590992,
+          "closed_at": 1777068773.289,
+          "side": "SHORT",
+          "quantity": 102.0,
+          "pnl_usd": -0.0051,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 96765723920,
+          "client_order_id": "QksoeBpMR9eoQfZreyS8tO",
+          "open_client_order_id": "V5O_DOGE_1777045544993",
+          "close_client_order_id": "QksoeBpMR9eoQfZreyS8tO",
+          "position_lifecycle_id": "V5O_DOGE_1777045544993",
+          "invalid_for_parity": false
+        }
+      ],
+      "offline_trades": [
+        {
+          "side": "SHORT",
+          "signal_ts": 1777045548590,
+          "entry_ts": 1777045548590,
+          "exit_ts": 1777068773289,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_DOGE_1777045544993"
+        }
+      ],
+      "match_stats": {
+        "exchange": 1,
+        "offline": 1,
+        "matched": 1,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 1,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [
+        {
+          "symbol": "DOGEUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777045548.590992,
+            "closed_at": 1777068773.289,
+            "side": "SHORT",
+            "quantity": 102.0,
+            "pnl_usd": -0.0051,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 96765723920,
+            "client_order_id": "QksoeBpMR9eoQfZreyS8tO",
+            "open_client_order_id": "V5O_DOGE_1777045544993",
+            "close_client_order_id": "QksoeBpMR9eoQfZreyS8tO",
+            "position_lifecycle_id": "V5O_DOGE_1777045544993",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "SHORT",
+            "signal_ts": 1777045548590,
+            "entry_ts": 1777045548590,
+            "exit_ts": 1777068773289,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_DOGE_1777045544993"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        }
+      ],
+      "strict_matches": [
+        {
+          "symbol": "DOGEUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777045548.590992,
+            "closed_at": 1777068773.289,
+            "side": "SHORT",
+            "quantity": 102.0,
+            "pnl_usd": -0.0051,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 96765723920,
+            "client_order_id": "QksoeBpMR9eoQfZreyS8tO",
+            "open_client_order_id": "V5O_DOGE_1777045544993",
+            "close_client_order_id": "QksoeBpMR9eoQfZreyS8tO",
+            "position_lifecycle_id": "V5O_DOGE_1777045544993",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "SHORT",
+            "signal_ts": 1777045548590,
+            "entry_ts": 1777045548590,
+            "exit_ts": 1777068773289,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_DOGE_1777045544993",
+            "open_client_order_id": "V5O_DOGE_1777045544993",
+            "close_client_order_id": "QksoeBpMR9eoQfZreyS8tO"
+          }
+        }
+      ],
+      "diff": {
+        "wr_pp_offline_minus_exchange": 0.0,
+        "trades_offline_minus_exchange": 0
+      }
+    },
+    {
+      "symbol": "ENAUSDT",
+      "coin": "ENA",
+      "live": {
+        "trades": 3,
+        "wins": 1,
+        "losses": 2,
+        "wr": 33.33,
+        "pnl_usd": 0.07,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 3,
+        "exchange_wr": 33.33,
+        "exchange_pnl_usd": 0.07,
+        "executed_signals": 2,
+        "rejected_signals": 2,
+        "filtered_signals": 109,
+        "pending_signals": 5,
+        "top_reject_reasons": [
+          [
+            "TradingZoneGate:未入选Top-12",
+            1
+          ],
+          [
+            "DuplicateOpen:exchange already SHORT qty=91.000000",
+            1
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "No_Edge_Trigger",
+            22
+          ],
+          [
+            "Omega_Below_Threshold (0.29 <= 1.000)",
+            5
+          ],
+          [
+            "Omega_Below_Threshold (0.45 <= 1.000)",
+            4
+          ],
+          [
+            "Kappa_Filter_Rejected (kappa_mom5=0.000000 > 0)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.23 <= 1.000)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.60 <= 1.000)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.58 <= 1.000)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.00 <= 1.000)",
+            2
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 3,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [
+        {
+          "opened_at": 1777063056.6747258,
+          "closed_at": 1777066026.342,
+          "side": "SHORT",
+          "quantity": 92.0,
+          "pnl_usd": -0.04232,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 14406154796,
+          "client_order_id": "qp6KFVPl8LoYyoAw3H0Fhg",
+          "open_client_order_id": "V5O_ENA_1777063054259",
+          "close_client_order_id": "qp6KFVPl8LoYyoAw3H0Fhg",
+          "position_lifecycle_id": "V5O_ENA_1777063054259",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777072893.1114473,
+          "closed_at": 1777088887.313,
+          "side": "SHORT",
+          "quantity": 92.0,
+          "pnl_usd": 0.1518,
+          "outcome": "tp",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 14408253262,
+          "client_order_id": "Cid0PRUzWueeo2pE0tBHGi",
+          "open_client_order_id": "V5O_ENA_1777072890888",
+          "close_client_order_id": "Cid0PRUzWueeo2pE0tBHGi",
+          "position_lifecycle_id": "V5O_ENA_1777072890888",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777072893.1114473,
+          "closed_at": 1777108036.57,
+          "side": "LONG",
+          "quantity": 91.0,
+          "pnl_usd": -0.03458,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 14409907918,
+          "client_order_id": "V5S_ENA_1777097206578",
+          "open_client_order_id": "V5O_ENA_1777072890888",
+          "close_client_order_id": "V5S_ENA_1777097206578",
+          "position_lifecycle_id": "V5O_ENA_1777072890888",
+          "invalid_for_parity": false
+        }
+      ],
+      "offline_trades": [
+        {
+          "side": "SHORT",
+          "signal_ts": 1777063056674,
+          "entry_ts": 1777063056674,
+          "exit_ts": 1777066026342,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_ENA_1777063054259"
+        },
+        {
+          "side": "SHORT",
+          "signal_ts": 1777072893111,
+          "entry_ts": 1777072893111,
+          "exit_ts": 1777088887313,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_ENA_1777072890888"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777072893111,
+          "entry_ts": 1777072893111,
+          "exit_ts": 1777108036570,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_ENA_1777072890888"
+        }
+      ],
+      "match_stats": {
+        "exchange": 3,
+        "offline": 3,
+        "matched": 3,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 3,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [
+        {
+          "symbol": "ENAUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777063056.6747258,
+            "closed_at": 1777066026.342,
+            "side": "SHORT",
+            "quantity": 92.0,
+            "pnl_usd": -0.04232,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14406154796,
+            "client_order_id": "qp6KFVPl8LoYyoAw3H0Fhg",
+            "open_client_order_id": "V5O_ENA_1777063054259",
+            "close_client_order_id": "qp6KFVPl8LoYyoAw3H0Fhg",
+            "position_lifecycle_id": "V5O_ENA_1777063054259",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "SHORT",
+            "signal_ts": 1777063056674,
+            "entry_ts": 1777063056674,
+            "exit_ts": 1777066026342,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_ENA_1777063054259"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "ENAUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777072893.1114473,
+            "closed_at": 1777088887.313,
+            "side": "SHORT",
+            "quantity": 92.0,
+            "pnl_usd": 0.1518,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14408253262,
+            "client_order_id": "Cid0PRUzWueeo2pE0tBHGi",
+            "open_client_order_id": "V5O_ENA_1777072890888",
+            "close_client_order_id": "Cid0PRUzWueeo2pE0tBHGi",
+            "position_lifecycle_id": "V5O_ENA_1777072890888",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "SHORT",
+            "signal_ts": 1777072893111,
+            "entry_ts": 1777072893111,
+            "exit_ts": 1777088887313,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_ENA_1777072890888"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "ENAUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 2,
+            "opened_at": 1777072893.1114473,
+            "closed_at": 1777108036.57,
+            "side": "LONG",
+            "quantity": 91.0,
+            "pnl_usd": -0.03458,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14409907918,
+            "client_order_id": "V5S_ENA_1777097206578",
+            "open_client_order_id": "V5O_ENA_1777072890888",
+            "close_client_order_id": "V5S_ENA_1777097206578",
+            "position_lifecycle_id": "V5O_ENA_1777072890888",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 2,
+            "side": "LONG",
+            "signal_ts": 1777072893111,
+            "entry_ts": 1777072893111,
+            "exit_ts": 1777108036570,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_ENA_1777072890888"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        }
+      ],
+      "strict_matches": [
+        {
+          "symbol": "ENAUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777063056.6747258,
+            "closed_at": 1777066026.342,
+            "side": "SHORT",
+            "quantity": 92.0,
+            "pnl_usd": -0.04232,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14406154796,
+            "client_order_id": "qp6KFVPl8LoYyoAw3H0Fhg",
+            "open_client_order_id": "V5O_ENA_1777063054259",
+            "close_client_order_id": "qp6KFVPl8LoYyoAw3H0Fhg",
+            "position_lifecycle_id": "V5O_ENA_1777063054259",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "SHORT",
+            "signal_ts": 1777063056674,
+            "entry_ts": 1777063056674,
+            "exit_ts": 1777066026342,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_ENA_1777063054259",
+            "open_client_order_id": "V5O_ENA_1777063054259",
+            "close_client_order_id": "qp6KFVPl8LoYyoAw3H0Fhg"
+          }
+        },
+        {
+          "symbol": "ENAUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777072893.1114473,
+            "closed_at": 1777088887.313,
+            "side": "SHORT",
+            "quantity": 92.0,
+            "pnl_usd": 0.1518,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14408253262,
+            "client_order_id": "Cid0PRUzWueeo2pE0tBHGi",
+            "open_client_order_id": "V5O_ENA_1777072890888",
+            "close_client_order_id": "Cid0PRUzWueeo2pE0tBHGi",
+            "position_lifecycle_id": "V5O_ENA_1777072890888",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "SHORT",
+            "signal_ts": 1777072893111,
+            "entry_ts": 1777072893111,
+            "exit_ts": 1777088887313,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_ENA_1777072890888",
+            "open_client_order_id": "V5O_ENA_1777072890888",
+            "close_client_order_id": "Cid0PRUzWueeo2pE0tBHGi"
+          }
+        },
+        {
+          "symbol": "ENAUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 2,
+            "opened_at": 1777072893.1114473,
+            "closed_at": 1777108036.57,
+            "side": "LONG",
+            "quantity": 91.0,
+            "pnl_usd": -0.03458,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14409907918,
+            "client_order_id": "V5S_ENA_1777097206578",
+            "open_client_order_id": "V5O_ENA_1777072890888",
+            "close_client_order_id": "V5S_ENA_1777097206578",
+            "position_lifecycle_id": "V5O_ENA_1777072890888",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 2,
+            "side": "LONG",
+            "signal_ts": 1777072893111,
+            "entry_ts": 1777072893111,
+            "exit_ts": 1777108036570,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_ENA_1777072890888",
+            "open_client_order_id": "V5O_ENA_1777072890888",
+            "close_client_order_id": "V5S_ENA_1777097206578"
+          }
+        }
+      ],
+      "diff": {
+        "wr_pp_offline_minus_exchange": -33.33,
+        "trades_offline_minus_exchange": 0
+      }
+    },
+    {
+      "symbol": "ETHUSDT",
+      "coin": "ETH",
+      "live": {
+        "trades": 0,
+        "wins": 0,
+        "losses": 0,
+        "wr": 0.0,
+        "pnl_usd": 0.0,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 0,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": 0.0,
+        "executed_signals": 0,
+        "rejected_signals": 7,
+        "filtered_signals": 356,
+        "pending_signals": 8,
+        "top_reject_reasons": [
+          [
+            "MinNotionalTooHigh:20.0",
+            6
+          ],
+          [
+            "TradingZoneGate:未入选Top-12",
+            1
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Volume_Ratio_Too_High (0.28 >= 0.15)",
+            6
+          ],
+          [
+            "RVR_Event_Detected",
+            5
+          ],
+          [
+            "Omega_Below_Threshold (0.91 <= 1.000)",
+            5
+          ],
+          [
+            "Omega_Below_Threshold (0.27 <= 1.000)",
+            5
+          ],
+          [
+            "Volume_Ratio_Too_High (0.27 >= 0.15)",
+            5
+          ],
+          [
+            "Volume_Ratio_Too_High (0.32 >= 0.15)",
+            5
+          ],
+          [
+            "Omega_Below_Threshold (0.00 <= 1.000)",
+            5
+          ],
+          [
+            "Omega_Below_Threshold (0.71 <= 1.000)",
+            4
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 0,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [],
+      "offline_trades": [],
+      "match_stats": {
+        "exchange": 0,
+        "offline": 0,
+        "matched": 0,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 0,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [],
+      "strict_matches": [],
+      "diff": {
+        "wr_pp_offline_minus_exchange": 0.0,
+        "trades_offline_minus_exchange": 0
+      }
+    },
+    {
+      "symbol": "FETUSDT",
+      "coin": "FET",
+      "live": {
+        "trades": 2,
+        "wins": 2,
+        "losses": 0,
+        "wr": 100.0,
+        "pnl_usd": 0.18,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 2,
+        "exchange_wr": 100.0,
+        "exchange_pnl_usd": 0.18,
+        "executed_signals": 2,
+        "rejected_signals": 5,
+        "filtered_signals": 5,
+        "pending_signals": 8,
+        "top_reject_reasons": [
+          [
+            "TradingZoneGate:未入选Top-12",
+            5
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 0.900)",
+            2
+          ],
+          [
+            "Volume_Ratio_Too_High (2.20 >= 0.7)",
+            1
+          ],
+          [
+            "VPE_TREND_EXPANSION: SHORT blocked (v=0.64 k=1.57 e=1.71 rr20=1.26 consec=0)",
+            1
+          ],
+          [
+            "VPE_TREND_EXPANSION: SHORT blocked (v=0.65 k=1.57 e=1.68 rr20=1.24 consec=0)",
+            1
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 2,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [
+        {
+          "opened_at": 1777090863.011431,
+          "closed_at": 1777095420.865,
+          "side": "LONG",
+          "quantity": 47.0,
+          "pnl_usd": 0.0376,
+          "outcome": "tp",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 11853695652,
+          "client_order_id": "GsAKXmcFsXyGn9BNwHfGAI",
+          "open_client_order_id": "V5O_FET_1777090860532",
+          "close_client_order_id": "GsAKXmcFsXyGn9BNwHfGAI",
+          "position_lifecycle_id": "V5O_FET_1777090860532",
+          "invalid_for_parity": false
+        }
+      ],
+      "offline_trades": [
+        {
+          "side": "LONG",
+          "signal_ts": 1777090863011,
+          "entry_ts": 1777090863011,
+          "exit_ts": 1777095420865,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_FET_1777090860532"
+        }
+      ],
+      "match_stats": {
+        "exchange": 1,
+        "offline": 1,
+        "matched": 1,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 1,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [
+        {
+          "symbol": "FETUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777090863.011431,
+            "closed_at": 1777095420.865,
+            "side": "LONG",
+            "quantity": 47.0,
+            "pnl_usd": 0.0376,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 11853695652,
+            "client_order_id": "GsAKXmcFsXyGn9BNwHfGAI",
+            "open_client_order_id": "V5O_FET_1777090860532",
+            "close_client_order_id": "GsAKXmcFsXyGn9BNwHfGAI",
+            "position_lifecycle_id": "V5O_FET_1777090860532",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "LONG",
+            "signal_ts": 1777090863011,
+            "entry_ts": 1777090863011,
+            "exit_ts": 1777095420865,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_FET_1777090860532"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        }
+      ],
+      "strict_matches": [
+        {
+          "symbol": "FETUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777090863.011431,
+            "closed_at": 1777095420.865,
+            "side": "LONG",
+            "quantity": 47.0,
+            "pnl_usd": 0.0376,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 11853695652,
+            "client_order_id": "GsAKXmcFsXyGn9BNwHfGAI",
+            "open_client_order_id": "V5O_FET_1777090860532",
+            "close_client_order_id": "GsAKXmcFsXyGn9BNwHfGAI",
+            "position_lifecycle_id": "V5O_FET_1777090860532",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "LONG",
+            "signal_ts": 1777090863011,
+            "entry_ts": 1777090863011,
+            "exit_ts": 1777095420865,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_FET_1777090860532",
+            "open_client_order_id": "V5O_FET_1777090860532",
+            "close_client_order_id": "GsAKXmcFsXyGn9BNwHfGAI"
+          }
+        }
+      ],
+      "diff": {
+        "wr_pp_offline_minus_exchange": -100.0,
+        "trades_offline_minus_exchange": 0
+      }
+    },
+    {
+      "symbol": "HYPEUSDT",
+      "coin": "HYPE",
+      "live": {
+        "trades": 3,
+        "wins": 1,
+        "losses": 2,
+        "wr": 33.33,
+        "pnl_usd": -0.1,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 3,
+        "exchange_wr": 33.33,
+        "exchange_pnl_usd": -0.1,
+        "executed_signals": 3,
+        "rejected_signals": 20,
+        "filtered_signals": 177,
+        "pending_signals": 23,
+        "top_reject_reasons": [
+          [
+            "TradingZoneGate:未入选Top-12",
+            20
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "No_Edge_Trigger",
+            5
+          ],
+          [
+            "Omega_Below_Threshold (0.17 <= 1.400)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.00 <= 1.400)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.58 <= 1.400)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.32 <= 1.400)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (1.22 <= 1.400)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.42 <= 2.000)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.66 <= 1.400)",
+            2
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 3,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [
+        {
+          "opened_at": 1777038716.7016244,
+          "closed_at": 1777042693.561,
+          "side": "LONG",
+          "quantity": 0.24,
+          "pnl_usd": -0.0108,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 7108517151,
+          "client_order_id": "fJueIslBCf9M58mu2mPk8b",
+          "open_client_order_id": "V5O_HYPE_1777038712210",
+          "close_client_order_id": "fJueIslBCf9M58mu2mPk8b",
+          "position_lifecycle_id": "V5O_HYPE_1777038712210",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777075321.7976465,
+          "closed_at": 1777088886.64,
+          "side": "SHORT",
+          "quantity": 0.24,
+          "pnl_usd": 0.00709,
+          "outcome": "tp",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 7113229090,
+          "client_order_id": "jHmCiNg1JnfDuTtxqsOKfy",
+          "open_client_order_id": "V5O_HYPE_1777075319302",
+          "close_client_order_id": "jHmCiNg1JnfDuTtxqsOKfy",
+          "position_lifecycle_id": "V5O_HYPE_1777075319302",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777092487.506307,
+          "closed_at": 1777109617.205,
+          "side": "LONG",
+          "quantity": 0.24,
+          "pnl_usd": -0.09264,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 7114512969,
+          "client_order_id": "vOZ0NS6y413z6M9RduwGm8",
+          "open_client_order_id": "V5O_HYPE_1777092482988",
+          "close_client_order_id": "vOZ0NS6y413z6M9RduwGm8",
+          "position_lifecycle_id": "V5O_HYPE_1777092482988",
+          "invalid_for_parity": false
+        }
+      ],
+      "offline_trades": [
+        {
+          "side": "LONG",
+          "signal_ts": 1777038716701,
+          "entry_ts": 1777038716701,
+          "exit_ts": 1777042693561,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_HYPE_1777038712210"
+        },
+        {
+          "side": "SHORT",
+          "signal_ts": 1777075321797,
+          "entry_ts": 1777075321797,
+          "exit_ts": 1777088886640,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_HYPE_1777075319302"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777092487506,
+          "entry_ts": 1777092487506,
+          "exit_ts": 1777109617205,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_HYPE_1777092482988"
+        }
+      ],
+      "match_stats": {
+        "exchange": 3,
+        "offline": 3,
+        "matched": 3,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 3,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [
+        {
+          "symbol": "HYPEUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777038716.7016244,
+            "closed_at": 1777042693.561,
+            "side": "LONG",
+            "quantity": 0.24,
+            "pnl_usd": -0.0108,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 7108517151,
+            "client_order_id": "fJueIslBCf9M58mu2mPk8b",
+            "open_client_order_id": "V5O_HYPE_1777038712210",
+            "close_client_order_id": "fJueIslBCf9M58mu2mPk8b",
+            "position_lifecycle_id": "V5O_HYPE_1777038712210",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "LONG",
+            "signal_ts": 1777038716701,
+            "entry_ts": 1777038716701,
+            "exit_ts": 1777042693561,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_HYPE_1777038712210"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "HYPEUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777075321.7976465,
+            "closed_at": 1777088886.64,
+            "side": "SHORT",
+            "quantity": 0.24,
+            "pnl_usd": 0.00709,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 7113229090,
+            "client_order_id": "jHmCiNg1JnfDuTtxqsOKfy",
+            "open_client_order_id": "V5O_HYPE_1777075319302",
+            "close_client_order_id": "jHmCiNg1JnfDuTtxqsOKfy",
+            "position_lifecycle_id": "V5O_HYPE_1777075319302",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "SHORT",
+            "signal_ts": 1777075321797,
+            "entry_ts": 1777075321797,
+            "exit_ts": 1777088886640,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_HYPE_1777075319302"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "HYPEUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 2,
+            "opened_at": 1777092487.506307,
+            "closed_at": 1777109617.205,
+            "side": "LONG",
+            "quantity": 0.24,
+            "pnl_usd": -0.09264,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 7114512969,
+            "client_order_id": "vOZ0NS6y413z6M9RduwGm8",
+            "open_client_order_id": "V5O_HYPE_1777092482988",
+            "close_client_order_id": "vOZ0NS6y413z6M9RduwGm8",
+            "position_lifecycle_id": "V5O_HYPE_1777092482988",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 2,
+            "side": "LONG",
+            "signal_ts": 1777092487506,
+            "entry_ts": 1777092487506,
+            "exit_ts": 1777109617205,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_HYPE_1777092482988"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        }
+      ],
+      "strict_matches": [
+        {
+          "symbol": "HYPEUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777038716.7016244,
+            "closed_at": 1777042693.561,
+            "side": "LONG",
+            "quantity": 0.24,
+            "pnl_usd": -0.0108,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 7108517151,
+            "client_order_id": "fJueIslBCf9M58mu2mPk8b",
+            "open_client_order_id": "V5O_HYPE_1777038712210",
+            "close_client_order_id": "fJueIslBCf9M58mu2mPk8b",
+            "position_lifecycle_id": "V5O_HYPE_1777038712210",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "LONG",
+            "signal_ts": 1777038716701,
+            "entry_ts": 1777038716701,
+            "exit_ts": 1777042693561,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_HYPE_1777038712210",
+            "open_client_order_id": "V5O_HYPE_1777038712210",
+            "close_client_order_id": "fJueIslBCf9M58mu2mPk8b"
+          }
+        },
+        {
+          "symbol": "HYPEUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777075321.7976465,
+            "closed_at": 1777088886.64,
+            "side": "SHORT",
+            "quantity": 0.24,
+            "pnl_usd": 0.00709,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 7113229090,
+            "client_order_id": "jHmCiNg1JnfDuTtxqsOKfy",
+            "open_client_order_id": "V5O_HYPE_1777075319302",
+            "close_client_order_id": "jHmCiNg1JnfDuTtxqsOKfy",
+            "position_lifecycle_id": "V5O_HYPE_1777075319302",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "SHORT",
+            "signal_ts": 1777075321797,
+            "entry_ts": 1777075321797,
+            "exit_ts": 1777088886640,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_HYPE_1777075319302",
+            "open_client_order_id": "V5O_HYPE_1777075319302",
+            "close_client_order_id": "jHmCiNg1JnfDuTtxqsOKfy"
+          }
+        },
+        {
+          "symbol": "HYPEUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 2,
+            "opened_at": 1777092487.506307,
+            "closed_at": 1777109617.205,
+            "side": "LONG",
+            "quantity": 0.24,
+            "pnl_usd": -0.09264,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 7114512969,
+            "client_order_id": "vOZ0NS6y413z6M9RduwGm8",
+            "open_client_order_id": "V5O_HYPE_1777092482988",
+            "close_client_order_id": "vOZ0NS6y413z6M9RduwGm8",
+            "position_lifecycle_id": "V5O_HYPE_1777092482988",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 2,
+            "side": "LONG",
+            "signal_ts": 1777092487506,
+            "entry_ts": 1777092487506,
+            "exit_ts": 1777109617205,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_HYPE_1777092482988",
+            "open_client_order_id": "V5O_HYPE_1777092482988",
+            "close_client_order_id": "vOZ0NS6y413z6M9RduwGm8"
+          }
+        }
+      ],
+      "diff": {
+        "wr_pp_offline_minus_exchange": -33.33,
+        "trades_offline_minus_exchange": 0
+      }
+    },
+    {
+      "symbol": "LINKUSDT",
+      "coin": "LINK",
+      "live": {
+        "trades": 0,
+        "wins": 0,
+        "losses": 0,
+        "wr": 0.0,
+        "pnl_usd": 0.0,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 0,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": 0.0,
+        "executed_signals": 0,
+        "rejected_signals": 41,
+        "filtered_signals": 174,
+        "pending_signals": 41,
+        "top_reject_reasons": [
+          [
+            "MinNotionalTooHigh:20.0",
+            39
+          ],
+          [
+            "DuplicateOpen:exchange already SHORT qty=64.340000",
+            2
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 1.100)",
+            5
+          ],
+          [
+            "Omega_Below_Threshold (0.20 <= 1.100)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.47 >= 0.45)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.49 >= 0.45)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.23 <= 1.100)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.61 >= 0.45)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.47 <= 1.100)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.60 <= 1.100)",
+            3
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 0,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [],
+      "offline_trades": [],
+      "match_stats": {
+        "exchange": 0,
+        "offline": 0,
+        "matched": 0,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 0,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [],
+      "strict_matches": [],
+      "diff": {
+        "wr_pp_offline_minus_exchange": 0.0,
+        "trades_offline_minus_exchange": 0
+      }
+    },
+    {
+      "symbol": "LTCUSDT",
+      "coin": "LTC",
+      "live": {
+        "trades": 0,
+        "wins": 0,
+        "losses": 0,
+        "wr": 0.0,
+        "pnl_usd": 0.0,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 0,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": 0.0,
+        "executed_signals": 1,
+        "rejected_signals": 32,
+        "filtered_signals": 198,
+        "pending_signals": 34,
+        "top_reject_reasons": [
+          [
+            "TradingZoneGate:未入选Top-12",
+            22
+          ],
+          [
+            "MinNotionalTooHigh:20.0",
+            10
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 1.200)",
+            27
+          ],
+          [
+            "Omega_Below_Threshold (1.05 <= 1.200)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.53 <= 1.200)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.71 <= 1.200)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.74 >= 0.4)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.65 <= 1.200)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.46 >= 0.4)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.74 <= 1.200)",
+            3
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 0,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [],
+      "offline_trades": [],
+      "match_stats": {
+        "exchange": 0,
+        "offline": 0,
+        "matched": 0,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 0,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [],
+      "strict_matches": [],
+      "diff": {
+        "wr_pp_offline_minus_exchange": 0.0,
+        "trades_offline_minus_exchange": 0
+      }
+    },
+    {
+      "symbol": "ORDIUSDT",
+      "coin": "ORDI",
+      "live": {
+        "trades": 0,
+        "wins": 0,
+        "losses": 0,
+        "wr": 0.0,
+        "pnl_usd": 0.0,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 0,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": 0.0,
+        "executed_signals": 0,
+        "rejected_signals": 6,
+        "filtered_signals": 412,
+        "pending_signals": 6,
+        "top_reject_reasons": [
+          [
+            "TradingZoneGate:未入选Top-12",
+            6
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "No_Edge_Trigger",
+            55
+          ],
+          [
+            "Omega_Below_Threshold (0.00 <= 1.200)",
+            6
+          ],
+          [
+            "RVR_Event_Detected",
+            6
+          ],
+          [
+            "Omega_Below_Threshold (1.05 <= 1.200)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.64 <= 0.800)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.00 <= 0.800)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.69 <= 1.200)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.82 >= 0.5)",
+            3
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 0,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [],
+      "offline_trades": [],
+      "match_stats": {
+        "exchange": 0,
+        "offline": 0,
+        "matched": 0,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 0,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [],
+      "strict_matches": [],
+      "diff": {
+        "wr_pp_offline_minus_exchange": 0.0,
+        "trades_offline_minus_exchange": 0
+      }
+    },
+    {
+      "symbol": "SOLUSDT",
+      "coin": "SOL",
+      "live": {
+        "trades": 2,
+        "wins": 1,
+        "losses": 1,
+        "wr": 50.0,
+        "pnl_usd": 0.03,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 2,
+        "exchange_wr": 50.0,
+        "exchange_pnl_usd": 0.03,
+        "executed_signals": 2,
+        "rejected_signals": 3,
+        "filtered_signals": 272,
+        "pending_signals": 5,
+        "top_reject_reasons": [
+          [
+            "TradingZoneGate:未入选Top-12",
+            3
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 1.200)",
+            26
+          ],
+          [
+            "Volume_Ratio_Too_High (0.43 >= 0.2)",
+            5
+          ],
+          [
+            "Volume_Ratio_Too_High (0.34 >= 0.2)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.55 <= 1.200)",
+            4
+          ],
+          [
+            "Volume_Ratio_Too_High (0.38 >= 0.2)",
+            4
+          ],
+          [
+            "Volume_Ratio_Too_High (0.44 >= 0.2)",
+            4
+          ],
+          [
+            "Volume_Ratio_Too_High (0.72 >= 0.2)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.89 >= 0.2)",
+            3
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 2,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [
+        {
+          "opened_at": 1777072936.046501,
+          "closed_at": 1777088890.925,
+          "side": "SHORT",
+          "quantity": 0.11,
+          "pnl_usd": 0.033,
+          "outcome": "tp",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 210758848562,
+          "client_order_id": "dzUSR3yZaVjg0pivXdew4i",
+          "open_client_order_id": "V5O_SOL_1777072933664",
+          "close_client_order_id": "dzUSR3yZaVjg0pivXdew4i",
+          "position_lifecycle_id": "V5O_SOL_1777072933664",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777095607.894891,
+          "closed_at": 1777096389.698,
+          "side": "SHORT",
+          "quantity": 0.11,
+          "pnl_usd": -0.00219999,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 210766094397,
+          "client_order_id": "90PUG9BR0gGGwzcVYLrVFa",
+          "open_client_order_id": "V5O_SOL_1777095602363",
+          "close_client_order_id": "90PUG9BR0gGGwzcVYLrVFa",
+          "position_lifecycle_id": "V5O_SOL_1777095602363",
+          "invalid_for_parity": false
+        }
+      ],
+      "offline_trades": [
+        {
+          "side": "SHORT",
+          "signal_ts": 1777072936046,
+          "entry_ts": 1777072936046,
+          "exit_ts": 1777088890925,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_SOL_1777072933664"
+        },
+        {
+          "side": "SHORT",
+          "signal_ts": 1777095607894,
+          "entry_ts": 1777095607894,
+          "exit_ts": 1777096389698,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_SOL_1777095602363"
+        }
+      ],
+      "match_stats": {
+        "exchange": 2,
+        "offline": 2,
+        "matched": 2,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 2,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [
+        {
+          "symbol": "SOLUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777072936.046501,
+            "closed_at": 1777088890.925,
+            "side": "SHORT",
+            "quantity": 0.11,
+            "pnl_usd": 0.033,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 210758848562,
+            "client_order_id": "dzUSR3yZaVjg0pivXdew4i",
+            "open_client_order_id": "V5O_SOL_1777072933664",
+            "close_client_order_id": "dzUSR3yZaVjg0pivXdew4i",
+            "position_lifecycle_id": "V5O_SOL_1777072933664",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "SHORT",
+            "signal_ts": 1777072936046,
+            "entry_ts": 1777072936046,
+            "exit_ts": 1777088890925,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_SOL_1777072933664"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "SOLUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777095607.894891,
+            "closed_at": 1777096389.698,
+            "side": "SHORT",
+            "quantity": 0.11,
+            "pnl_usd": -0.00219999,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 210766094397,
+            "client_order_id": "90PUG9BR0gGGwzcVYLrVFa",
+            "open_client_order_id": "V5O_SOL_1777095602363",
+            "close_client_order_id": "90PUG9BR0gGGwzcVYLrVFa",
+            "position_lifecycle_id": "V5O_SOL_1777095602363",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "SHORT",
+            "signal_ts": 1777095607894,
+            "entry_ts": 1777095607894,
+            "exit_ts": 1777096389698,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_SOL_1777095602363"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        }
+      ],
+      "strict_matches": [
+        {
+          "symbol": "SOLUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777072936.046501,
+            "closed_at": 1777088890.925,
+            "side": "SHORT",
+            "quantity": 0.11,
+            "pnl_usd": 0.033,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 210758848562,
+            "client_order_id": "dzUSR3yZaVjg0pivXdew4i",
+            "open_client_order_id": "V5O_SOL_1777072933664",
+            "close_client_order_id": "dzUSR3yZaVjg0pivXdew4i",
+            "position_lifecycle_id": "V5O_SOL_1777072933664",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "SHORT",
+            "signal_ts": 1777072936046,
+            "entry_ts": 1777072936046,
+            "exit_ts": 1777088890925,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_SOL_1777072933664",
+            "open_client_order_id": "V5O_SOL_1777072933664",
+            "close_client_order_id": "dzUSR3yZaVjg0pivXdew4i"
+          }
+        },
+        {
+          "symbol": "SOLUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777095607.894891,
+            "closed_at": 1777096389.698,
+            "side": "SHORT",
+            "quantity": 0.11,
+            "pnl_usd": -0.00219999,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 210766094397,
+            "client_order_id": "90PUG9BR0gGGwzcVYLrVFa",
+            "open_client_order_id": "V5O_SOL_1777095602363",
+            "close_client_order_id": "90PUG9BR0gGGwzcVYLrVFa",
+            "position_lifecycle_id": "V5O_SOL_1777095602363",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "SHORT",
+            "signal_ts": 1777095607894,
+            "entry_ts": 1777095607894,
+            "exit_ts": 1777096389698,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_SOL_1777095602363",
+            "open_client_order_id": "V5O_SOL_1777095602363",
+            "close_client_order_id": "90PUG9BR0gGGwzcVYLrVFa"
+          }
+        }
+      ],
+      "diff": {
+        "wr_pp_offline_minus_exchange": -50.0,
+        "trades_offline_minus_exchange": 0
+      }
+    },
+    {
+      "symbol": "SUIUSDT",
+      "coin": "SUI",
+      "live": {
+        "trades": 4,
+        "wins": 3,
+        "losses": 1,
+        "wr": 75.0,
+        "pnl_usd": 0.99,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 4,
+        "exchange_wr": 75.0,
+        "exchange_pnl_usd": 0.99,
+        "executed_signals": 3,
+        "rejected_signals": 39,
+        "filtered_signals": 161,
+        "pending_signals": 42,
+        "top_reject_reasons": [
+          [
+            "TradingZoneGate:未入选Top-12",
+            38
+          ],
+          [
+            "DuplicateOpen:exchange already SHORT qty=10.500000",
+            1
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 1.200)",
+            7
+          ],
+          [
+            "Omega_Below_Threshold (0.77 <= 1.200)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.46 <= 1.200)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.66 <= 1.200)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.82 <= 1.200)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.62 >= 0.6)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.38 <= 1.200)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.77 >= 0.6)",
+            3
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 4,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [
+        {
+          "opened_at": 1777075391.7513397,
+          "closed_at": 1777088889.964,
+          "side": "SHORT",
+          "quantity": 10.5,
+          "pnl_usd": 0.05355,
+          "outcome": "tp",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 38559721688,
+          "client_order_id": "987NKo1urbCR5CE2cXPv4x",
+          "open_client_order_id": "V5O_SUI_1777075389368",
+          "close_client_order_id": "987NKo1urbCR5CE2cXPv4x",
+          "position_lifecycle_id": "V5O_SUI_1777075389368",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777093038.3478563,
+          "closed_at": 1777096032.614,
+          "side": "LONG",
+          "quantity": 10.5,
+          "pnl_usd": -0.0052499899999999995,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 38560948671,
+          "client_order_id": "V5C_SUI_1777096030879",
+          "open_client_order_id": "V5O_SUI_1777093028699",
+          "close_client_order_id": "V5C_SUI_1777096030879",
+          "position_lifecycle_id": "V5O_SUI_1777093028699",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777093038.3478563,
+          "closed_at": 1777100602.954,
+          "side": "LONG",
+          "quantity": 10.5,
+          "pnl_usd": 0.02205,
+          "outcome": "tp",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 38561727937,
+          "client_order_id": "V5C_SUI_1777100601330",
+          "open_client_order_id": "V5O_SUI_1777093028699",
+          "close_client_order_id": "V5C_SUI_1777100601330",
+          "position_lifecycle_id": "V5O_SUI_1777093028699",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777122016.1564438,
+          "closed_at": 1777123269.486,
+          "side": "SHORT",
+          "quantity": 613.7,
+          "pnl_usd": 0.92054999,
+          "outcome": "tp",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 38565510717,
+          "client_order_id": "V5C_SUI_1777123267542",
+          "open_client_order_id": "V5O_SUI_1777122013678",
+          "close_client_order_id": "V5C_SUI_1777123267542",
+          "position_lifecycle_id": "V5O_SUI_1777122013678",
+          "invalid_for_parity": false
+        }
+      ],
+      "offline_trades": [
+        {
+          "side": "SHORT",
+          "signal_ts": 1777075391751,
+          "entry_ts": 1777075391751,
+          "exit_ts": 1777088889964,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_SUI_1777075389368"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777093038347,
+          "entry_ts": 1777093038347,
+          "exit_ts": 1777096032614,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_SUI_1777093028699"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777093038347,
+          "entry_ts": 1777093038347,
+          "exit_ts": 1777100602954,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_SUI_1777093028699"
+        },
+        {
+          "side": "SHORT",
+          "signal_ts": 1777122016156,
+          "entry_ts": 1777122016156,
+          "exit_ts": 1777123269486,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_SUI_1777122013678"
+        }
+      ],
+      "match_stats": {
+        "exchange": 4,
+        "offline": 4,
+        "matched": 4,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 4,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [
+        {
+          "symbol": "SUIUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777075391.7513397,
+            "closed_at": 1777088889.964,
+            "side": "SHORT",
+            "quantity": 10.5,
+            "pnl_usd": 0.05355,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 38559721688,
+            "client_order_id": "987NKo1urbCR5CE2cXPv4x",
+            "open_client_order_id": "V5O_SUI_1777075389368",
+            "close_client_order_id": "987NKo1urbCR5CE2cXPv4x",
+            "position_lifecycle_id": "V5O_SUI_1777075389368",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "SHORT",
+            "signal_ts": 1777075391751,
+            "entry_ts": 1777075391751,
+            "exit_ts": 1777088889964,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_SUI_1777075389368"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "SUIUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777093038.3478563,
+            "closed_at": 1777096032.614,
+            "side": "LONG",
+            "quantity": 10.5,
+            "pnl_usd": -0.0052499899999999995,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 38560948671,
+            "client_order_id": "V5C_SUI_1777096030879",
+            "open_client_order_id": "V5O_SUI_1777093028699",
+            "close_client_order_id": "V5C_SUI_1777096030879",
+            "position_lifecycle_id": "V5O_SUI_1777093028699",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "LONG",
+            "signal_ts": 1777093038347,
+            "entry_ts": 1777093038347,
+            "exit_ts": 1777096032614,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_SUI_1777093028699"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "SUIUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 2,
+            "opened_at": 1777093038.3478563,
+            "closed_at": 1777100602.954,
+            "side": "LONG",
+            "quantity": 10.5,
+            "pnl_usd": 0.02205,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 38561727937,
+            "client_order_id": "V5C_SUI_1777100601330",
+            "open_client_order_id": "V5O_SUI_1777093028699",
+            "close_client_order_id": "V5C_SUI_1777100601330",
+            "position_lifecycle_id": "V5O_SUI_1777093028699",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 2,
+            "side": "LONG",
+            "signal_ts": 1777093038347,
+            "entry_ts": 1777093038347,
+            "exit_ts": 1777100602954,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_SUI_1777093028699"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "SUIUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 3,
+            "opened_at": 1777122016.1564438,
+            "closed_at": 1777123269.486,
+            "side": "SHORT",
+            "quantity": 613.7,
+            "pnl_usd": 0.92054999,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 38565510717,
+            "client_order_id": "V5C_SUI_1777123267542",
+            "open_client_order_id": "V5O_SUI_1777122013678",
+            "close_client_order_id": "V5C_SUI_1777123267542",
+            "position_lifecycle_id": "V5O_SUI_1777122013678",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 3,
+            "side": "SHORT",
+            "signal_ts": 1777122016156,
+            "entry_ts": 1777122016156,
+            "exit_ts": 1777123269486,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_SUI_1777122013678"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        }
+      ],
+      "strict_matches": [
+        {
+          "symbol": "SUIUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777075391.7513397,
+            "closed_at": 1777088889.964,
+            "side": "SHORT",
+            "quantity": 10.5,
+            "pnl_usd": 0.05355,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 38559721688,
+            "client_order_id": "987NKo1urbCR5CE2cXPv4x",
+            "open_client_order_id": "V5O_SUI_1777075389368",
+            "close_client_order_id": "987NKo1urbCR5CE2cXPv4x",
+            "position_lifecycle_id": "V5O_SUI_1777075389368",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "SHORT",
+            "signal_ts": 1777075391751,
+            "entry_ts": 1777075391751,
+            "exit_ts": 1777088889964,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_SUI_1777075389368",
+            "open_client_order_id": "V5O_SUI_1777075389368",
+            "close_client_order_id": "987NKo1urbCR5CE2cXPv4x"
+          }
+        },
+        {
+          "symbol": "SUIUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777093038.3478563,
+            "closed_at": 1777096032.614,
+            "side": "LONG",
+            "quantity": 10.5,
+            "pnl_usd": -0.0052499899999999995,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 38560948671,
+            "client_order_id": "V5C_SUI_1777096030879",
+            "open_client_order_id": "V5O_SUI_1777093028699",
+            "close_client_order_id": "V5C_SUI_1777096030879",
+            "position_lifecycle_id": "V5O_SUI_1777093028699",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "LONG",
+            "signal_ts": 1777093038347,
+            "entry_ts": 1777093038347,
+            "exit_ts": 1777096032614,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_SUI_1777093028699",
+            "open_client_order_id": "V5O_SUI_1777093028699",
+            "close_client_order_id": "V5C_SUI_1777096030879"
+          }
+        },
+        {
+          "symbol": "SUIUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 2,
+            "opened_at": 1777093038.3478563,
+            "closed_at": 1777100602.954,
+            "side": "LONG",
+            "quantity": 10.5,
+            "pnl_usd": 0.02205,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 38561727937,
+            "client_order_id": "V5C_SUI_1777100601330",
+            "open_client_order_id": "V5O_SUI_1777093028699",
+            "close_client_order_id": "V5C_SUI_1777100601330",
+            "position_lifecycle_id": "V5O_SUI_1777093028699",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 2,
+            "side": "LONG",
+            "signal_ts": 1777093038347,
+            "entry_ts": 1777093038347,
+            "exit_ts": 1777100602954,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_SUI_1777093028699",
+            "open_client_order_id": "V5O_SUI_1777093028699",
+            "close_client_order_id": "V5C_SUI_1777100601330"
+          }
+        },
+        {
+          "symbol": "SUIUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 3,
+            "opened_at": 1777122016.1564438,
+            "closed_at": 1777123269.486,
+            "side": "SHORT",
+            "quantity": 613.7,
+            "pnl_usd": 0.92054999,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 38565510717,
+            "client_order_id": "V5C_SUI_1777123267542",
+            "open_client_order_id": "V5O_SUI_1777122013678",
+            "close_client_order_id": "V5C_SUI_1777123267542",
+            "position_lifecycle_id": "V5O_SUI_1777122013678",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 3,
+            "side": "SHORT",
+            "signal_ts": 1777122016156,
+            "entry_ts": 1777122016156,
+            "exit_ts": 1777123269486,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_SUI_1777122013678",
+            "open_client_order_id": "V5O_SUI_1777122013678",
+            "close_client_order_id": "V5C_SUI_1777123267542"
+          }
+        }
+      ],
+      "diff": {
+        "wr_pp_offline_minus_exchange": -75.0,
+        "trades_offline_minus_exchange": 0
+      }
+    },
+    {
+      "symbol": "XMRUSDT",
+      "coin": "XMR",
+      "live": {
+        "trades": 6,
+        "wins": 0,
+        "losses": 6,
+        "wr": 0.0,
+        "pnl_usd": -0.21,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 6,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": -0.21,
+        "executed_signals": 5,
+        "rejected_signals": 12,
+        "filtered_signals": 104,
+        "pending_signals": 20,
+        "top_reject_reasons": [
+          [
+            "TradingZoneGate:未入选Top-12",
+            10
+          ],
+          [
+            "DuplicateOpen:exchange already SHORT qty=0.027000",
+            2
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "No_Edge_Trigger",
+            12
+          ],
+          [
+            "Omega_Below_Threshold (0.88 <= 0.900)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.61 <= 0.900)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.19 <= 0.900)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.14 <= 0.900)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.30 <= 0.900)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.73 <= 0.900)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.00 <= 0.900)",
+            2
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 6,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [
+        {
+          "opened_at": 1777041856.163415,
+          "closed_at": 1777042349.953,
+          "side": "SHORT",
+          "quantity": 0.026,
+          "pnl_usd": -0.0923,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 14716186804,
+          "client_order_id": "yCko7ExEflquzmaauU6Dma",
+          "open_client_order_id": "V5O_XMR_1777041853952",
+          "close_client_order_id": "yCko7ExEflquzmaauU6Dma",
+          "position_lifecycle_id": "V5O_XMR_1777041853952",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777048060.0091443,
+          "closed_at": 1777054435.055,
+          "side": "SHORT",
+          "quantity": 0.027,
+          "pnl_usd": -0.02025,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 14716805268,
+          "client_order_id": "9BP1F4hlLiMyFB0DklXtFN",
+          "open_client_order_id": "V5O_XMR_1777048055807",
+          "close_client_order_id": "9BP1F4hlLiMyFB0DklXtFN",
+          "position_lifecycle_id": "V5O_XMR_1777048055807",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777061532.4949515,
+          "closed_at": 1777068385.183,
+          "side": "SHORT",
+          "quantity": 0.027,
+          "pnl_usd": -0.03402,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 14717220521,
+          "client_order_id": "qj4SgHxMPqXGg1hkuODI1M",
+          "open_client_order_id": "V5O_XMR_1777061529777",
+          "close_client_order_id": "qj4SgHxMPqXGg1hkuODI1M",
+          "position_lifecycle_id": "V5O_XMR_1777061529777",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777073535.7816045,
+          "closed_at": 1777074164.392,
+          "side": "LONG",
+          "quantity": 0.027,
+          "pnl_usd": -0.00027,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 14717361697,
+          "client_order_id": "V5C_XMR_1777074163113",
+          "open_client_order_id": "V5O_XMR_1777073532187",
+          "close_client_order_id": "V5C_XMR_1777074163113",
+          "position_lifecycle_id": "V5O_XMR_1777073532187",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777091998.6507905,
+          "closed_at": 1777094056.995,
+          "side": "LONG",
+          "quantity": 0.027,
+          "pnl_usd": -0.00567,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 14717771030,
+          "client_order_id": "V5C_XMR_1777094055212",
+          "open_client_order_id": "V5O_XMR_1777091993122",
+          "close_client_order_id": "V5C_XMR_1777094055212",
+          "position_lifecycle_id": "V5O_XMR_1777091993122",
+          "invalid_for_parity": false
+        },
+        {
+          "opened_at": 1777091998.6507905,
+          "closed_at": 1777100612.763,
+          "side": "LONG",
+          "quantity": 0.027,
+          "pnl_usd": -0.05373,
+          "outcome": "sl",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 14717931358,
+          "client_order_id": "V5C_XMR_1777100611153",
+          "open_client_order_id": "V5O_XMR_1777091993122",
+          "close_client_order_id": "V5C_XMR_1777100611153",
+          "position_lifecycle_id": "V5O_XMR_1777091993122",
+          "invalid_for_parity": false
+        }
+      ],
+      "offline_trades": [
+        {
+          "side": "SHORT",
+          "signal_ts": 1777041856163,
+          "entry_ts": 1777041856163,
+          "exit_ts": 1777042349953,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_XMR_1777041853952"
+        },
+        {
+          "side": "SHORT",
+          "signal_ts": 1777048060009,
+          "entry_ts": 1777048060009,
+          "exit_ts": 1777054435055,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_XMR_1777048055807"
+        },
+        {
+          "side": "SHORT",
+          "signal_ts": 1777061532494,
+          "entry_ts": 1777061532494,
+          "exit_ts": 1777068385183,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_XMR_1777061529777"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777073535781,
+          "entry_ts": 1777073535781,
+          "exit_ts": 1777074164392,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_XMR_1777073532187"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777091998650,
+          "entry_ts": 1777091998650,
+          "exit_ts": 1777094056995,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_XMR_1777091993122"
+        },
+        {
+          "side": "LONG",
+          "signal_ts": 1777091998650,
+          "entry_ts": 1777091998650,
+          "exit_ts": 1777100612763,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_XMR_1777091993122"
+        }
+      ],
+      "match_stats": {
+        "exchange": 6,
+        "offline": 6,
+        "matched": 6,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 6,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [
+        {
+          "symbol": "XMRUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777041856.163415,
+            "closed_at": 1777042349.953,
+            "side": "SHORT",
+            "quantity": 0.026,
+            "pnl_usd": -0.0923,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14716186804,
+            "client_order_id": "yCko7ExEflquzmaauU6Dma",
+            "open_client_order_id": "V5O_XMR_1777041853952",
+            "close_client_order_id": "yCko7ExEflquzmaauU6Dma",
+            "position_lifecycle_id": "V5O_XMR_1777041853952",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "SHORT",
+            "signal_ts": 1777041856163,
+            "entry_ts": 1777041856163,
+            "exit_ts": 1777042349953,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_XMR_1777041853952"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "XMRUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777048060.0091443,
+            "closed_at": 1777054435.055,
+            "side": "SHORT",
+            "quantity": 0.027,
+            "pnl_usd": -0.02025,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14716805268,
+            "client_order_id": "9BP1F4hlLiMyFB0DklXtFN",
+            "open_client_order_id": "V5O_XMR_1777048055807",
+            "close_client_order_id": "9BP1F4hlLiMyFB0DklXtFN",
+            "position_lifecycle_id": "V5O_XMR_1777048055807",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "SHORT",
+            "signal_ts": 1777048060009,
+            "entry_ts": 1777048060009,
+            "exit_ts": 1777054435055,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_XMR_1777048055807"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "XMRUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 2,
+            "opened_at": 1777061532.4949515,
+            "closed_at": 1777068385.183,
+            "side": "SHORT",
+            "quantity": 0.027,
+            "pnl_usd": -0.03402,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14717220521,
+            "client_order_id": "qj4SgHxMPqXGg1hkuODI1M",
+            "open_client_order_id": "V5O_XMR_1777061529777",
+            "close_client_order_id": "qj4SgHxMPqXGg1hkuODI1M",
+            "position_lifecycle_id": "V5O_XMR_1777061529777",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 2,
+            "side": "SHORT",
+            "signal_ts": 1777061532494,
+            "entry_ts": 1777061532494,
+            "exit_ts": 1777068385183,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_XMR_1777061529777"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "XMRUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 3,
+            "opened_at": 1777073535.7816045,
+            "closed_at": 1777074164.392,
+            "side": "LONG",
+            "quantity": 0.027,
+            "pnl_usd": -0.00027,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14717361697,
+            "client_order_id": "V5C_XMR_1777074163113",
+            "open_client_order_id": "V5O_XMR_1777073532187",
+            "close_client_order_id": "V5C_XMR_1777074163113",
+            "position_lifecycle_id": "V5O_XMR_1777073532187",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 3,
+            "side": "LONG",
+            "signal_ts": 1777073535781,
+            "entry_ts": 1777073535781,
+            "exit_ts": 1777074164392,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_XMR_1777073532187"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "XMRUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 4,
+            "opened_at": 1777091998.6507905,
+            "closed_at": 1777094056.995,
+            "side": "LONG",
+            "quantity": 0.027,
+            "pnl_usd": -0.00567,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14717771030,
+            "client_order_id": "V5C_XMR_1777094055212",
+            "open_client_order_id": "V5O_XMR_1777091993122",
+            "close_client_order_id": "V5C_XMR_1777094055212",
+            "position_lifecycle_id": "V5O_XMR_1777091993122",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 4,
+            "side": "LONG",
+            "signal_ts": 1777091998650,
+            "entry_ts": 1777091998650,
+            "exit_ts": 1777094056995,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_XMR_1777091993122"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        },
+        {
+          "symbol": "XMRUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 5,
+            "opened_at": 1777091998.6507905,
+            "closed_at": 1777100612.763,
+            "side": "LONG",
+            "quantity": 0.027,
+            "pnl_usd": -0.05373,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14717931358,
+            "client_order_id": "V5C_XMR_1777100611153",
+            "open_client_order_id": "V5O_XMR_1777091993122",
+            "close_client_order_id": "V5C_XMR_1777100611153",
+            "position_lifecycle_id": "V5O_XMR_1777091993122",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 5,
+            "side": "LONG",
+            "signal_ts": 1777091998650,
+            "entry_ts": 1777091998650,
+            "exit_ts": 1777100612763,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_XMR_1777091993122"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        }
+      ],
+      "strict_matches": [
+        {
+          "symbol": "XMRUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777041856.163415,
+            "closed_at": 1777042349.953,
+            "side": "SHORT",
+            "quantity": 0.026,
+            "pnl_usd": -0.0923,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14716186804,
+            "client_order_id": "yCko7ExEflquzmaauU6Dma",
+            "open_client_order_id": "V5O_XMR_1777041853952",
+            "close_client_order_id": "yCko7ExEflquzmaauU6Dma",
+            "position_lifecycle_id": "V5O_XMR_1777041853952",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "SHORT",
+            "signal_ts": 1777041856163,
+            "entry_ts": 1777041856163,
+            "exit_ts": 1777042349953,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_XMR_1777041853952",
+            "open_client_order_id": "V5O_XMR_1777041853952",
+            "close_client_order_id": "yCko7ExEflquzmaauU6Dma"
+          }
+        },
+        {
+          "symbol": "XMRUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 1,
+            "opened_at": 1777048060.0091443,
+            "closed_at": 1777054435.055,
+            "side": "SHORT",
+            "quantity": 0.027,
+            "pnl_usd": -0.02025,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14716805268,
+            "client_order_id": "9BP1F4hlLiMyFB0DklXtFN",
+            "open_client_order_id": "V5O_XMR_1777048055807",
+            "close_client_order_id": "9BP1F4hlLiMyFB0DklXtFN",
+            "position_lifecycle_id": "V5O_XMR_1777048055807",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 1,
+            "side": "SHORT",
+            "signal_ts": 1777048060009,
+            "entry_ts": 1777048060009,
+            "exit_ts": 1777054435055,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_XMR_1777048055807",
+            "open_client_order_id": "V5O_XMR_1777048055807",
+            "close_client_order_id": "9BP1F4hlLiMyFB0DklXtFN"
+          }
+        },
+        {
+          "symbol": "XMRUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 2,
+            "opened_at": 1777061532.4949515,
+            "closed_at": 1777068385.183,
+            "side": "SHORT",
+            "quantity": 0.027,
+            "pnl_usd": -0.03402,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14717220521,
+            "client_order_id": "qj4SgHxMPqXGg1hkuODI1M",
+            "open_client_order_id": "V5O_XMR_1777061529777",
+            "close_client_order_id": "qj4SgHxMPqXGg1hkuODI1M",
+            "position_lifecycle_id": "V5O_XMR_1777061529777",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 2,
+            "side": "SHORT",
+            "signal_ts": 1777061532494,
+            "entry_ts": 1777061532494,
+            "exit_ts": 1777068385183,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_XMR_1777061529777",
+            "open_client_order_id": "V5O_XMR_1777061529777",
+            "close_client_order_id": "qj4SgHxMPqXGg1hkuODI1M"
+          }
+        },
+        {
+          "symbol": "XMRUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 3,
+            "opened_at": 1777073535.7816045,
+            "closed_at": 1777074164.392,
+            "side": "LONG",
+            "quantity": 0.027,
+            "pnl_usd": -0.00027,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14717361697,
+            "client_order_id": "V5C_XMR_1777074163113",
+            "open_client_order_id": "V5O_XMR_1777073532187",
+            "close_client_order_id": "V5C_XMR_1777074163113",
+            "position_lifecycle_id": "V5O_XMR_1777073532187",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 3,
+            "side": "LONG",
+            "signal_ts": 1777073535781,
+            "entry_ts": 1777073535781,
+            "exit_ts": 1777074164392,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_XMR_1777073532187",
+            "open_client_order_id": "V5O_XMR_1777073532187",
+            "close_client_order_id": "V5C_XMR_1777074163113"
+          }
+        },
+        {
+          "symbol": "XMRUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 4,
+            "opened_at": 1777091998.6507905,
+            "closed_at": 1777094056.995,
+            "side": "LONG",
+            "quantity": 0.027,
+            "pnl_usd": -0.00567,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14717771030,
+            "client_order_id": "V5C_XMR_1777094055212",
+            "open_client_order_id": "V5O_XMR_1777091993122",
+            "close_client_order_id": "V5C_XMR_1777094055212",
+            "position_lifecycle_id": "V5O_XMR_1777091993122",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 4,
+            "side": "LONG",
+            "signal_ts": 1777091998650,
+            "entry_ts": 1777091998650,
+            "exit_ts": 1777094056995,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_XMR_1777091993122",
+            "open_client_order_id": "V5O_XMR_1777091993122",
+            "close_client_order_id": "V5C_XMR_1777094055212"
+          }
+        },
+        {
+          "symbol": "XMRUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 5,
+            "opened_at": 1777091998.6507905,
+            "closed_at": 1777100612.763,
+            "side": "LONG",
+            "quantity": 0.027,
+            "pnl_usd": -0.05373,
+            "outcome": "sl",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 14717931358,
+            "client_order_id": "V5C_XMR_1777100611153",
+            "open_client_order_id": "V5O_XMR_1777091993122",
+            "close_client_order_id": "V5C_XMR_1777100611153",
+            "position_lifecycle_id": "V5O_XMR_1777091993122",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 5,
+            "side": "LONG",
+            "signal_ts": 1777091998650,
+            "entry_ts": 1777091998650,
+            "exit_ts": 1777100612763,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_XMR_1777091993122",
+            "open_client_order_id": "V5O_XMR_1777091993122",
+            "close_client_order_id": "V5C_XMR_1777100611153"
+          }
+        }
+      ],
+      "diff": {
+        "wr_pp_offline_minus_exchange": 0.0,
+        "trades_offline_minus_exchange": 0
+      }
+    },
+    {
+      "symbol": "XRPUSDT",
+      "coin": "XRP",
+      "live": {
+        "trades": 1,
+        "wins": 1,
+        "losses": 0,
+        "wr": 100.0,
+        "pnl_usd": 0.01,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 1,
+        "exchange_wr": 100.0,
+        "exchange_pnl_usd": 0.01,
+        "executed_signals": 1,
+        "rejected_signals": 9,
+        "filtered_signals": 125,
+        "pending_signals": 11,
+        "top_reject_reasons": [
+          [
+            "TradingZoneGate:未入选Top-12",
+            8
+          ],
+          [
+            "DuplicateOpen:exchange already SHORT qty=6.900000",
+            1
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "No_Edge_Trigger",
+            8
+          ],
+          [
+            "Omega_Below_Threshold (0.00 <= 0.900)",
+            6
+          ],
+          [
+            "RVR_Event_Detected",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.77 <= 0.900)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.47 <= 0.900)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.27 <= 0.900)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.60 >= 0.3)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.59 >= 0.3)",
+            3
+          ]
+        ]
+      },
+      "offline": {
+        "trades": 1,
+        "wr": 0.0,
+        "pf": 0.0,
+        "dd_pct": 0.0,
+        "ann_pct": 0.0,
+        "max_cl": 0
+      },
+      "exchange_trades": [
+        {
+          "opened_at": 1777075438.518328,
+          "closed_at": 1777088891.666,
+          "side": "SHORT",
+          "quantity": 6.9,
+          "pnl_usd": 0.01242,
+          "outcome": "tp",
+          "signal_type": "V5_HIST_SYNC",
+          "order_id": 147426156246,
+          "client_order_id": "OjQgX6qw9VvN1L5ykcDt5O",
+          "open_client_order_id": "V5O_XRP_1777075435654",
+          "close_client_order_id": "OjQgX6qw9VvN1L5ykcDt5O",
+          "position_lifecycle_id": "V5O_XRP_1777075435654",
+          "invalid_for_parity": false
+        }
+      ],
+      "offline_trades": [
+        {
+          "side": "SHORT",
+          "signal_ts": 1777075438518,
+          "entry_ts": 1777075438518,
+          "exit_ts": 1777088891666,
+          "prs": 0.0,
+          "lifecycle_id": "V5O_XRP_1777075435654"
+        }
+      ],
+      "match_stats": {
+        "exchange": 1,
+        "offline": 1,
+        "matched": 1,
+        "unmatched_exchange": 0,
+        "unmatched_offline": 0,
+        "strict_linked_matched": 1,
+        "strict_unmatched_exchange": 0,
+        "strict_unmatched_offline": 0,
+        "exchange_trades_missing_strict_link": 0
+      },
+      "matches": [
+        {
+          "symbol": "XRPUSDT",
+          "pairing": "time_window_diagnostic",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777075438.518328,
+            "closed_at": 1777088891.666,
+            "side": "SHORT",
+            "quantity": 6.9,
+            "pnl_usd": 0.01242,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 147426156246,
+            "client_order_id": "OjQgX6qw9VvN1L5ykcDt5O",
+            "open_client_order_id": "V5O_XRP_1777075435654",
+            "close_client_order_id": "OjQgX6qw9VvN1L5ykcDt5O",
+            "position_lifecycle_id": "V5O_XRP_1777075435654",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "SHORT",
+            "signal_ts": 1777075438518,
+            "entry_ts": 1777075438518,
+            "exit_ts": 1777088891666,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_XRP_1777075435654"
+          },
+          "entry_dt_seconds": 0.0,
+          "score_seconds": 0.0
+        }
+      ],
+      "strict_matches": [
+        {
+          "symbol": "XRPUSDT",
+          "pairing": "strict_linked",
+          "exchange": {
+            "i": 0,
+            "opened_at": 1777075438.518328,
+            "closed_at": 1777088891.666,
+            "side": "SHORT",
+            "quantity": 6.9,
+            "pnl_usd": 0.01242,
+            "outcome": "tp",
+            "signal_type": "V5_HIST_SYNC",
+            "order_id": 147426156246,
+            "client_order_id": "OjQgX6qw9VvN1L5ykcDt5O",
+            "open_client_order_id": "V5O_XRP_1777075435654",
+            "close_client_order_id": "OjQgX6qw9VvN1L5ykcDt5O",
+            "position_lifecycle_id": "V5O_XRP_1777075435654",
+            "invalid_for_parity": false
+          },
+          "offline": {
+            "i": 0,
+            "side": "SHORT",
+            "signal_ts": 1777075438518,
+            "entry_ts": 1777075438518,
+            "exit_ts": 1777088891666,
+            "prs": 0.0,
+            "lifecycle_id": "V5O_XRP_1777075435654",
+            "open_client_order_id": "V5O_XRP_1777075435654",
+            "close_client_order_id": "OjQgX6qw9VvN1L5ykcDt5O"
+          }
+        }
+      ],
+      "diff": {
+        "wr_pp_offline_minus_exchange": -100.0,
+        "trades_offline_minus_exchange": 0
+      }
+    }
+  ]
+}

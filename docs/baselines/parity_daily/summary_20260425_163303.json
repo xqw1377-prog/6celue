@@ -1,0 +1,20 @@
+﻿{
+    "generated_at_local":  "2026-04-25T16:33:57",
+    "hours":  1,
+    "linked_rate_pct":  0,
+    "input_hash_match_rate_pct":  100,
+    "strict_match_rate_pct":  0,
+    "unlinked_exchange_trades":  0,
+    "previous_unlinked_exchange_trades":  38,
+    "linked_rate_threshold":  0,
+    "input_hash_match_rate_threshold":  0,
+    "strict_match_rate_threshold":  0,
+    "unlinked_surge_ratio_threshold":  1.5,
+    "unlinked_surge_min_increase":  5,
+    "unlinked_count_surge":  false,
+    "coverage_report":  "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\parity_daily\\coverage_20260425_163303.json",
+    "strict_report":  "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\parity_daily\\strict_linked_20260425_163303.json",
+    "divergence_report":  "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\parity_daily\\divergence_20260425_163303.json",
+    "input_hash_report":  "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\parity_daily\\input_hash_20260425_163303.json",
+    "replay_snapshot_dir":  "C:\\Users\\xqw13\\6celue_v5\\outputs\\live_feed_snapshots\\parity_daily_20260425_163303"
+}

@@ -1,0 +1,77 @@
+{
+  "cutoff_baseline": "C:/Users/xqw13/6celue_v5/docs/baselines/run24_baseline_20260424_014733.json",
+  "summary": {
+    "ok": 0,
+    "rigorous_ok": 0,
+    "profit_ok": 0,
+    "total": 2
+  },
+  "eps_profit": {
+    "wr": 0.0,
+    "pf": 0.0,
+    "ann": 0.0,
+    "r_dd": 0.1
+  },
+  "rows": [
+    {
+      "coin": "BNB",
+      "tier": "C1",
+      "tier_rank": 4,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": false,
+      "fails": [
+        "CL 6 > 4",
+        "DD% 8.40 > 6.70",
+        "WR 74.69% < 75.70% (eps=0.00)",
+        "PF 5.08 < 6.08 (eps=0.00)",
+        "年化% 243.2 < 291.9 (eps=0.00)",
+        "R/DD 29.1 < 43.8 (eps=0.10)"
+      ],
+      "rigorous_fails": [
+        "CL 6 > 4",
+        "DD% 8.40 > 6.70"
+      ],
+      "profit_fails": [
+        "WR 74.69% < 75.70% (eps=0.00)",
+        "PF 5.08 < 6.08 (eps=0.00)",
+        "年化% 243.2 < 291.9 (eps=0.00)",
+        "R/DD 29.1 < 43.8 (eps=0.10)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    },
+    {
+      "coin": "OP",
+      "tier": "C1",
+      "tier_rank": 4,
+      "ok": false,
+      "rigorous_ok": false,
+      "profit_ok": false,
+      "fails": [
+        "CL 5 > 4",
+        "DD% 15.40 > 10.00",
+        "WR 76.10% < 79.60% (eps=0.00)"
+      ],
+      "rigorous_fails": [
+        "CL 5 > 4",
+        "DD% 15.40 > 10.00"
+      ],
+      "profit_fails": [
+        "WR 76.10% < 79.60% (eps=0.00)"
+      ],
+      "near_miss": [],
+      "eps_profit": {
+        "wr": 0.0,
+        "pf": 0.0,
+        "ann": 0.0,
+        "r_dd": 0.1
+      }
+    }
+  ]
+}

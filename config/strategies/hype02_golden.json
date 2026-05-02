@@ -1,0 +1,69 @@
+{
+  "strategy_id": "hype_02_golden",
+  "display_name": "HYPE02 Golden",
+  "version": 5,
+  "status": "seed_for_optimization",
+  "description": "HYPE02 optimized. Ann=990.9%, DD=6.3%, PF=9.30, WR=76.7%. atr=12+trail=0.2+max_rr=5.0+cd=30+cf=7, omega=[2.0, 8.0], vol_max=1.0, edge=0.01.",
+  "lineage": {
+    "base": "seed_template",
+    "optimization_method": "Seed config for optimize_v5.py",
+    "data_range": "max_available"
+  },
+  "cost_model": {
+    "fee_per_side": 0.0004,
+    "slippage_per_side": 0.0002,
+    "total_per_side": 0.0006,
+    "round_trip": 0.0012,
+    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)"
+  },
+  "signal": {
+    "omega_range": [
+      2.24,
+      7.68
+    ],
+    "edge_threshold": 0.0108,
+    "kappa_direction_filter": false,
+    "adx_filter": false,
+    "adx_threshold": 25.0,
+    "volume_ratio_max": 0.85
+  },
+  "exit_rules": {
+    "atr_sl_multiplier": 15.0,
+    "atr_period": 60,
+    "trailing_step": 0.22,
+    "max_rr": 2.5,
+    "cooldown_bars": 8,
+    "confirm_bars": 4,
+    "max_hold_bars": 1920,
+    "risk_pct": 0.05
+  },
+  "backtest_metrics_rmultiple": {
+    "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
+    "win_rate": 0.7983,
+    "profit_factor": 12.56,
+    "max_consec_loss": 3,
+    "risk_scaling_table": {
+      "risk_5pct": {
+        "ann_ret_pct": 682.8,
+        "max_dd_pct": 5.1,
+        "ret_dd": 132.6
+      }
+    },
+    "trades_per_year": 906.3,
+    "years": 0.8915240702715035,
+    "total_R": 121.74,
+    "avg_R": 0.1507
+  },
+  "vs_previous": {
+    "v5_new": {
+      "atr": 15.0,
+      "trail": 0.2,
+      "n_yr": 906.3,
+      "ann_pct": 682.8,
+      "dd_pct": 5.1,
+      "r_dd": 132.6,
+      "wr": 0.7983,
+      "max_cl": 3
+    }
+  }
+}

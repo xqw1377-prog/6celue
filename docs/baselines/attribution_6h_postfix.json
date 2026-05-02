@@ -1,0 +1,152 @@
+{
+  "generated_at_utc": "2026-04-25T05:07:04.754254+00:00",
+  "window_hours": 6.0,
+  "window_start_utc": "2026-04-24T23:07:04.395123+00:00",
+  "window_end_utc": "2026-04-25T05:07:04.395123+00:00",
+  "summary": {
+    "executed_signals_with_client_order_id": 10,
+    "exchange_trades": 8,
+    "linked_exchange_trades": 1,
+    "unlinked_exchange_trades": 7
+  },
+  "per_symbol": [
+    {
+      "symbol": "AAVEUSDT",
+      "linked": 0,
+      "linked_wr": 0.0,
+      "unlinked": 1,
+      "unlinked_wr": 100.0
+    },
+    {
+      "symbol": "ENAUSDT",
+      "linked": 0,
+      "linked_wr": 0.0,
+      "unlinked": 1,
+      "unlinked_wr": 100.0
+    },
+    {
+      "symbol": "FETUSDT",
+      "linked": 0,
+      "linked_wr": 0.0,
+      "unlinked": 1,
+      "unlinked_wr": 100.0
+    },
+    {
+      "symbol": "HYPEUSDT",
+      "linked": 0,
+      "linked_wr": 0.0,
+      "unlinked": 1,
+      "unlinked_wr": 100.0
+    },
+    {
+      "symbol": "SOLUSDT",
+      "linked": 0,
+      "linked_wr": 0.0,
+      "unlinked": 1,
+      "unlinked_wr": 100.0
+    },
+    {
+      "symbol": "SUIUSDT",
+      "linked": 0,
+      "linked_wr": 0.0,
+      "unlinked": 1,
+      "unlinked_wr": 100.0
+    },
+    {
+      "symbol": "XMRUSDT",
+      "linked": 1,
+      "linked_wr": 0.0,
+      "unlinked": 0,
+      "unlinked_wr": 0.0
+    },
+    {
+      "symbol": "XRPUSDT",
+      "linked": 0,
+      "linked_wr": 0.0,
+      "unlinked": 1,
+      "unlinked_wr": 100.0
+    }
+  ],
+  "linked_sample": [
+    {
+      "symbol": "XMRUSDT",
+      "closed_at": 1777074164.392,
+      "outcome": "sl",
+      "pnl_usd": -0.00027,
+      "order_id": 14717361697,
+      "client_order_id": "V5C_XMR_1777074163113",
+      "open_client_order_id": "V5O_XMR_1777073532187",
+      "signal": {
+        "symbol": "XMRUSDT",
+        "timestamp": 1777073535.7816045,
+        "side": "SHORT",
+        "order_id": 14717353265
+      }
+    }
+  ],
+  "unlinked_sample": [
+    {
+      "symbol": "FETUSDT",
+      "closed_at": 1777076841.601,
+      "outcome": "tp",
+      "pnl_usd": 0.141,
+      "order_id": 11851707530,
+      "client_order_id": "EoUpdA6dFYsdgyIeBanRSd",
+      "open_client_order_id": ""
+    },
+    {
+      "symbol": "HYPEUSDT",
+      "closed_at": 1777088886.64,
+      "outcome": "tp",
+      "pnl_usd": 0.00709,
+      "order_id": 7113229090,
+      "client_order_id": "jHmCiNg1JnfDuTtxqsOKfy",
+      "open_client_order_id": ""
+    },
+    {
+      "symbol": "ENAUSDT",
+      "closed_at": 1777088887.313,
+      "outcome": "tp",
+      "pnl_usd": 0.1518,
+      "order_id": 14408253262,
+      "client_order_id": "Cid0PRUzWueeo2pE0tBHGi",
+      "open_client_order_id": ""
+    },
+    {
+      "symbol": "AAVEUSDT",
+      "closed_at": 1777088889.068,
+      "outcome": "tp",
+      "pnl_usd": 0.094,
+      "order_id": 25561587522,
+      "client_order_id": "oluQczkuT48XXYnqStVs9S",
+      "open_client_order_id": ""
+    },
+    {
+      "symbol": "SUIUSDT",
+      "closed_at": 1777088889.964,
+      "outcome": "tp",
+      "pnl_usd": 0.05355,
+      "order_id": 38559721688,
+      "client_order_id": "987NKo1urbCR5CE2cXPv4x",
+      "open_client_order_id": ""
+    },
+    {
+      "symbol": "SOLUSDT",
+      "closed_at": 1777088890.925,
+      "outcome": "tp",
+      "pnl_usd": 0.033,
+      "order_id": 210758848562,
+      "client_order_id": "dzUSR3yZaVjg0pivXdew4i",
+      "open_client_order_id": ""
+    },
+    {
+      "symbol": "XRPUSDT",
+      "closed_at": 1777088891.666,
+      "outcome": "tp",
+      "pnl_usd": 0.01242,
+      "order_id": 147426156246,
+      "client_order_id": "OjQgX6qw9VvN1L5ykcDt5O",
+      "open_client_order_id": ""
+    }
+  ]
+}

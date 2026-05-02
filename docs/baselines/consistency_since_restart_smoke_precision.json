@@ -1,0 +1,107 @@
+{
+  "generated_at_utc": "2026-04-25T03:22:48.369650+00:00",
+  "window_mode": "fixed_iso_utc",
+  "window_start_utc": "2026-04-25T03:11:11+00:00",
+  "window_end_utc": "2026-04-25T03:21:11.696782+00:00",
+  "max_delta_sec": 720.0,
+  "warmup_days": 14,
+  "live_match_signal_types": [
+    "V5_HIST_SYNC",
+    "V5_SYNC_ORDER_MATCH",
+    "V5_SYNC_TRADE_MATCH"
+  ],
+  "coins": [
+    "AAVE",
+    "SUI",
+    "ENA",
+    "DOGE",
+    "ADA",
+    "XRP"
+  ],
+  "per_coin": [
+    {
+      "coin": "AAVE",
+      "symbol": "AAVEUSDT",
+      "offline_trades": 0,
+      "live_exchange_truth_trades": 0,
+      "live_non_exchange_trades_in_window": 0,
+      "live_clusters": 0,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "live_other_trades_sample": [],
+      "pairs": [],
+      "unmatched_offline_sample": [],
+      "unmatched_live_clusters_sample": []
+    },
+    {
+      "coin": "SUI",
+      "symbol": "SUIUSDT",
+      "offline_trades": 0,
+      "live_exchange_truth_trades": 0,
+      "live_non_exchange_trades_in_window": 0,
+      "live_clusters": 0,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "live_other_trades_sample": [],
+      "pairs": [],
+      "unmatched_offline_sample": [],
+      "unmatched_live_clusters_sample": []
+    },
+    {
+      "coin": "ENA",
+      "symbol": "ENAUSDT",
+      "offline_trades": 0,
+      "live_exchange_truth_trades": 0,
+      "live_non_exchange_trades_in_window": 0,
+      "live_clusters": 0,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "live_other_trades_sample": [],
+      "pairs": [],
+      "unmatched_offline_sample": [],
+      "unmatched_live_clusters_sample": []
+    },
+    {
+      "coin": "DOGE",
+      "symbol": "DOGEUSDT",
+      "offline_trades": 0,
+      "live_exchange_truth_trades": 0,
+      "live_non_exchange_trades_in_window": 0,
+      "live_clusters": 0,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "live_other_trades_sample": [],
+      "pairs": [],
+      "unmatched_offline_sample": [],
+      "unmatched_live_clusters_sample": []
+    },
+    {
+      "coin": "ADA",
+      "symbol": "ADAUSDT",
+      "offline_trades": 0,
+      "live_exchange_truth_trades": 0,
+      "live_non_exchange_trades_in_window": 0,
+      "live_clusters": 0,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "live_other_trades_sample": [],
+      "pairs": [],
+      "unmatched_offline_sample": [],
+      "unmatched_live_clusters_sample": []
+    },
+    {
+      "coin": "XRP",
+      "symbol": "XRPUSDT",
+      "offline_trades": 0,
+      "live_exchange_truth_trades": 0,
+      "live_non_exchange_trades_in_window": 0,
+      "live_clusters": 0,
+      "matched": 0,
+      "mismatch_outcome": 0,
+      "live_other_trades_sample": [],
+      "pairs": [],
+      "unmatched_offline_sample": [],
+      "unmatched_live_clusters_sample": []
+    }
+  ]
+}

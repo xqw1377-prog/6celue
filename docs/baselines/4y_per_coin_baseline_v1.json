@@ -1,0 +1,1710 @@
+{
+  "generated_at_utc": "2026-04-26T09:59:01.181901+00:00",
+  "engine": "run_v5.run_coin (V4LiveTrader, single-coin, no portfolio gates)",
+  "tolerances": {
+    "wr_pct": 1.0,
+    "pf": 0.5,
+    "max_cl": 1,
+    "dd_pct": 1.5,
+    "ann_pct": 50.0,
+    "r_dd": 8.0
+  },
+  "total_seconds": 918.5,
+  "tier_filter": "ALL",
+  "n_coins_total": 24,
+  "n_coins_pass": 7,
+  "n_coins_fail": 17,
+  "n_coins_error": 0,
+  "all_passed": false,
+  "results": [
+    {
+      "tier": "A1",
+      "coin": "HYPE",
+      "n_trades": 860,
+      "metrics_actual": {
+        "wr_pct": 78.36999999999999,
+        "pf": 7.6,
+        "max_cl": 4,
+        "dd_pct": 6.7,
+        "ann_pct": 614.4,
+        "r_dd": 92.0
+      },
+      "metrics_expected": {
+        "wr_pct": 79.3,
+        "pf": 12.46,
+        "max_cl": 3,
+        "dd_pct": 5.1,
+        "ann_pct": 680.5,
+        "r_dd": 132.2
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 78.37,
+          "expected": 79.3,
+          "diff": -0.93,
+          "tol": 1.0,
+          "passed": true
+        },
+        "pf": {
+          "actual": 7.6,
+          "expected": 12.46,
+          "diff": -4.86,
+          "tol": 0.5,
+          "passed": false
+        },
+        "max_cl": {
+          "actual": 4,
+          "expected": 3,
+          "diff": 1,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 6.7,
+          "expected": 5.1,
+          "diff": 1.6,
+          "tol": 1.5,
+          "passed": false
+        },
+        "ann_pct": {
+          "actual": 614.4,
+          "expected": 680.5,
+          "diff": -66.1,
+          "tol": 50.0,
+          "passed": false
+        },
+        "r_dd": {
+          "actual": 92.0,
+          "expected": 132.2,
+          "diff": -40.2,
+          "tol": 8.0,
+          "passed": false
+        }
+      },
+      "all_passed": false,
+      "seconds": 12.7
+    },
+    {
+      "tier": "A1",
+      "coin": "ENA",
+      "n_trades": 1375,
+      "metrics_actual": {
+        "wr_pct": 75.35,
+        "pf": 12.39,
+        "max_cl": 5,
+        "dd_pct": 10.1,
+        "ann_pct": 556.2,
+        "r_dd": 54.8
+      },
+      "metrics_expected": {
+        "wr_pct": 73.99,
+        "pf": 17.32,
+        "max_cl": 4,
+        "dd_pct": 5.2,
+        "ann_pct": 632.4,
+        "r_dd": 120.3
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 75.35,
+          "expected": 73.99,
+          "diff": 1.36,
+          "tol": 1.0,
+          "passed": false
+        },
+        "pf": {
+          "actual": 12.39,
+          "expected": 17.32,
+          "diff": -4.93,
+          "tol": 0.5,
+          "passed": false
+        },
+        "max_cl": {
+          "actual": 5,
+          "expected": 4,
+          "diff": 1,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 10.1,
+          "expected": 5.2,
+          "diff": 4.9,
+          "tol": 1.5,
+          "passed": false
+        },
+        "ann_pct": {
+          "actual": 556.2,
+          "expected": 632.4,
+          "diff": -76.2,
+          "tol": 50.0,
+          "passed": false
+        },
+        "r_dd": {
+          "actual": 54.8,
+          "expected": 120.3,
+          "diff": -65.5,
+          "tol": 8.0,
+          "passed": false
+        }
+      },
+      "all_passed": false,
+      "seconds": 24.9
+    },
+    {
+      "tier": "A1",
+      "coin": "NEAR",
+      "n_trades": 3350,
+      "metrics_actual": {
+        "wr_pct": 77.46,
+        "pf": 10.99,
+        "max_cl": 4,
+        "dd_pct": 6.9,
+        "ann_pct": 529.1,
+        "r_dd": 77.0
+      },
+      "metrics_expected": {
+        "wr_pct": 76.01,
+        "pf": 13.49,
+        "max_cl": 4,
+        "dd_pct": 5.2,
+        "ann_pct": 418.3,
+        "r_dd": 80.6
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 77.46,
+          "expected": 76.01,
+          "diff": 1.45,
+          "tol": 1.0,
+          "passed": false
+        },
+        "pf": {
+          "actual": 10.99,
+          "expected": 13.49,
+          "diff": -2.5,
+          "tol": 0.5,
+          "passed": false
+        },
+        "max_cl": {
+          "actual": 4,
+          "expected": 4,
+          "diff": 0,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 6.9,
+          "expected": 5.2,
+          "diff": 1.7,
+          "tol": 1.5,
+          "passed": false
+        },
+        "ann_pct": {
+          "actual": 529.1,
+          "expected": 418.3,
+          "diff": 110.8,
+          "tol": 50.0,
+          "passed": false
+        },
+        "r_dd": {
+          "actual": 77.0,
+          "expected": 80.6,
+          "diff": -3.6,
+          "tol": 8.0,
+          "passed": true
+        }
+      },
+      "all_passed": false,
+      "seconds": 35.8
+    },
+    {
+      "tier": "A1",
+      "coin": "TAO",
+      "n_trades": 927,
+      "metrics_actual": {
+        "wr_pct": 77.56,
+        "pf": 14.47,
+        "max_cl": 4,
+        "dd_pct": 6.2,
+        "ann_pct": 470.0,
+        "r_dd": 76.1
+      },
+      "metrics_expected": {
+        "wr_pct": 78.29,
+        "pf": 11.56,
+        "max_cl": 4,
+        "dd_pct": 6.3,
+        "ann_pct": 625.7,
+        "r_dd": 99.5
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 77.56,
+          "expected": 78.29,
+          "diff": -0.73,
+          "tol": 1.0,
+          "passed": true
+        },
+        "pf": {
+          "actual": 14.47,
+          "expected": 11.56,
+          "diff": 2.91,
+          "tol": 0.5,
+          "passed": false
+        },
+        "max_cl": {
+          "actual": 4,
+          "expected": 4,
+          "diff": 0,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 6.2,
+          "expected": 6.3,
+          "diff": -0.1,
+          "tol": 1.5,
+          "passed": true
+        },
+        "ann_pct": {
+          "actual": 470.0,
+          "expected": 625.7,
+          "diff": -155.7,
+          "tol": 50.0,
+          "passed": false
+        },
+        "r_dd": {
+          "actual": 76.1,
+          "expected": 99.5,
+          "diff": -23.4,
+          "tol": 8.0,
+          "passed": false
+        }
+      },
+      "all_passed": false,
+      "seconds": 17.7
+    },
+    {
+      "tier": "A2",
+      "coin": "LINK",
+      "n_trades": 1189,
+      "metrics_actual": {
+        "wr_pct": 73.25,
+        "pf": 10.82,
+        "max_cl": 5,
+        "dd_pct": 5.1,
+        "ann_pct": 285.5,
+        "r_dd": 55.7
+      },
+      "metrics_expected": {
+        "wr_pct": 76.65,
+        "pf": 12.4,
+        "max_cl": 4,
+        "dd_pct": 6.8,
+        "ann_pct": 346.7,
+        "r_dd": 51.2
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 73.25,
+          "expected": 76.65,
+          "diff": -3.4,
+          "tol": 1.0,
+          "passed": false
+        },
+        "pf": {
+          "actual": 10.82,
+          "expected": 12.4,
+          "diff": -1.58,
+          "tol": 0.5,
+          "passed": false
+        },
+        "max_cl": {
+          "actual": 5,
+          "expected": 4,
+          "diff": 1,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 5.1,
+          "expected": 6.8,
+          "diff": -1.7,
+          "tol": 1.5,
+          "passed": false
+        },
+        "ann_pct": {
+          "actual": 285.5,
+          "expected": 346.7,
+          "diff": -61.2,
+          "tol": 50.0,
+          "passed": false
+        },
+        "r_dd": {
+          "actual": 55.7,
+          "expected": 51.2,
+          "diff": 4.5,
+          "tol": 8.0,
+          "passed": true
+        }
+      },
+      "all_passed": false,
+      "seconds": 37.8
+    },
+    {
+      "tier": "A2",
+      "coin": "AAVE",
+      "n_trades": 1868,
+      "metrics_actual": {
+        "wr_pct": 76.44999999999999,
+        "pf": 9.21,
+        "max_cl": 4,
+        "dd_pct": 10.0,
+        "ann_pct": 352.6,
+        "r_dd": 35.3
+      },
+      "metrics_expected": {
+        "wr_pct": 76.53,
+        "pf": 10.68,
+        "max_cl": 5,
+        "dd_pct": 5.7,
+        "ann_pct": 384.5,
+        "r_dd": 67.3
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 76.45,
+          "expected": 76.53,
+          "diff": -0.08,
+          "tol": 1.0,
+          "passed": true
+        },
+        "pf": {
+          "actual": 9.21,
+          "expected": 10.68,
+          "diff": -1.47,
+          "tol": 0.5,
+          "passed": false
+        },
+        "max_cl": {
+          "actual": 4,
+          "expected": 5,
+          "diff": -1,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 10.0,
+          "expected": 5.7,
+          "diff": 4.3,
+          "tol": 1.5,
+          "passed": false
+        },
+        "ann_pct": {
+          "actual": 352.6,
+          "expected": 384.5,
+          "diff": -31.9,
+          "tol": 50.0,
+          "passed": true
+        },
+        "r_dd": {
+          "actual": 35.3,
+          "expected": 67.3,
+          "diff": -32.0,
+          "tol": 8.0,
+          "passed": false
+        }
+      },
+      "all_passed": false,
+      "seconds": 49.8
+    },
+    {
+      "tier": "A2",
+      "coin": "DOGE",
+      "n_trades": 1112,
+      "metrics_actual": {
+        "wr_pct": 76.98,
+        "pf": 11.25,
+        "max_cl": 4,
+        "dd_pct": 5.3,
+        "ann_pct": 209.0,
+        "r_dd": 39.2
+      },
+      "metrics_expected": {
+        "wr_pct": 77.0,
+        "pf": 11.28,
+        "max_cl": 4,
+        "dd_pct": 5.3,
+        "ann_pct": 207.6,
+        "r_dd": 39.0
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 76.98,
+          "expected": 77.0,
+          "diff": -0.02,
+          "tol": 1.0,
+          "passed": true
+        },
+        "pf": {
+          "actual": 11.25,
+          "expected": 11.28,
+          "diff": -0.03,
+          "tol": 0.5,
+          "passed": true
+        },
+        "max_cl": {
+          "actual": 4,
+          "expected": 4,
+          "diff": 0,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 5.3,
+          "expected": 5.3,
+          "diff": 0.0,
+          "tol": 1.5,
+          "passed": true
+        },
+        "ann_pct": {
+          "actual": 209.0,
+          "expected": 207.6,
+          "diff": 1.4,
+          "tol": 50.0,
+          "passed": true
+        },
+        "r_dd": {
+          "actual": 39.2,
+          "expected": 39.0,
+          "diff": 0.2,
+          "tol": 8.0,
+          "passed": true
+        }
+      },
+      "all_passed": true,
+      "seconds": 49.8
+    },
+    {
+      "tier": "A2",
+      "coin": "ADA",
+      "n_trades": 969,
+      "metrics_actual": {
+        "wr_pct": 76.16000000000001,
+        "pf": 10.21,
+        "max_cl": 3,
+        "dd_pct": 5.2,
+        "ann_pct": 200.7,
+        "r_dd": 38.8
+      },
+      "metrics_expected": {
+        "wr_pct": 76.17,
+        "pf": 10.21,
+        "max_cl": 3,
+        "dd_pct": 5.2,
+        "ann_pct": 200.4,
+        "r_dd": 38.7
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 76.16,
+          "expected": 76.17,
+          "diff": -0.01,
+          "tol": 1.0,
+          "passed": true
+        },
+        "pf": {
+          "actual": 10.21,
+          "expected": 10.21,
+          "diff": 0.0,
+          "tol": 0.5,
+          "passed": true
+        },
+        "max_cl": {
+          "actual": 3,
+          "expected": 3,
+          "diff": 0,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 5.2,
+          "expected": 5.2,
+          "diff": 0.0,
+          "tol": 1.5,
+          "passed": true
+        },
+        "ann_pct": {
+          "actual": 200.7,
+          "expected": 200.4,
+          "diff": 0.3,
+          "tol": 50.0,
+          "passed": true
+        },
+        "r_dd": {
+          "actual": 38.8,
+          "expected": 38.7,
+          "diff": 0.1,
+          "tol": 8.0,
+          "passed": true
+        }
+      },
+      "all_passed": true,
+      "seconds": 50.1
+    },
+    {
+      "tier": "B1",
+      "coin": "XMR",
+      "n_trades": 2104,
+      "metrics_actual": {
+        "wr_pct": 77.75999999999999,
+        "pf": 9.86,
+        "max_cl": 5,
+        "dd_pct": 6.8,
+        "ann_pct": 397.5,
+        "r_dd": 58.3
+      },
+      "metrics_expected": {
+        "wr_pct": 77.62,
+        "pf": 9.31,
+        "max_cl": 4,
+        "dd_pct": 6.8,
+        "ann_pct": 390.9,
+        "r_dd": 57.3
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 77.76,
+          "expected": 77.62,
+          "diff": 0.14,
+          "tol": 1.0,
+          "passed": true
+        },
+        "pf": {
+          "actual": 9.86,
+          "expected": 9.31,
+          "diff": 0.55,
+          "tol": 0.5,
+          "passed": false
+        },
+        "max_cl": {
+          "actual": 5,
+          "expected": 4,
+          "diff": 1,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 6.8,
+          "expected": 6.8,
+          "diff": 0.0,
+          "tol": 1.5,
+          "passed": true
+        },
+        "ann_pct": {
+          "actual": 397.5,
+          "expected": 390.9,
+          "diff": 6.6,
+          "tol": 50.0,
+          "passed": true
+        },
+        "r_dd": {
+          "actual": 58.3,
+          "expected": 57.3,
+          "diff": 1.0,
+          "tol": 8.0,
+          "passed": true
+        }
+      },
+      "all_passed": false,
+      "seconds": 50.2
+    },
+    {
+      "tier": "B1",
+      "coin": "SUI",
+      "n_trades": 1085,
+      "metrics_actual": {
+        "wr_pct": 75.85,
+        "pf": 11.99,
+        "max_cl": 4,
+        "dd_pct": 8.5,
+        "ann_pct": 302.7,
+        "r_dd": 35.7
+      },
+      "metrics_expected": {
+        "wr_pct": 75.81,
+        "pf": 10.92,
+        "max_cl": 4,
+        "dd_pct": 8.5,
+        "ann_pct": 303.5,
+        "r_dd": 35.7
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 75.85,
+          "expected": 75.81,
+          "diff": 0.04,
+          "tol": 1.0,
+          "passed": true
+        },
+        "pf": {
+          "actual": 11.99,
+          "expected": 10.92,
+          "diff": 1.07,
+          "tol": 0.5,
+          "passed": false
+        },
+        "max_cl": {
+          "actual": 4,
+          "expected": 4,
+          "diff": 0,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 8.5,
+          "expected": 8.5,
+          "diff": 0.0,
+          "tol": 1.5,
+          "passed": true
+        },
+        "ann_pct": {
+          "actual": 302.7,
+          "expected": 303.5,
+          "diff": -0.8,
+          "tol": 50.0,
+          "passed": true
+        },
+        "r_dd": {
+          "actual": 35.7,
+          "expected": 35.7,
+          "diff": 0.0,
+          "tol": 8.0,
+          "passed": true
+        }
+      },
+      "all_passed": false,
+      "seconds": 32.2
+    },
+    {
+      "tier": "B1",
+      "coin": "FET",
+      "n_trades": 2072,
+      "metrics_actual": {
+        "wr_pct": 78.86,
+        "pf": 8.81,
+        "max_cl": 4,
+        "dd_pct": 6.0,
+        "ann_pct": 389.3,
+        "r_dd": 64.5
+      },
+      "metrics_expected": {
+        "wr_pct": 78.08,
+        "pf": 8.74,
+        "max_cl": 4,
+        "dd_pct": 6.8,
+        "ann_pct": 397.6,
+        "r_dd": 58.3
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 78.86,
+          "expected": 78.08,
+          "diff": 0.78,
+          "tol": 1.0,
+          "passed": true
+        },
+        "pf": {
+          "actual": 8.81,
+          "expected": 8.74,
+          "diff": 0.07,
+          "tol": 0.5,
+          "passed": true
+        },
+        "max_cl": {
+          "actual": 4,
+          "expected": 4,
+          "diff": 0,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 6.0,
+          "expected": 6.8,
+          "diff": -0.8,
+          "tol": 1.5,
+          "passed": true
+        },
+        "ann_pct": {
+          "actual": 389.3,
+          "expected": 397.6,
+          "diff": -8.3,
+          "tol": 50.0,
+          "passed": true
+        },
+        "r_dd": {
+          "actual": 64.5,
+          "expected": 58.3,
+          "diff": 6.2,
+          "tol": 8.0,
+          "passed": true
+        }
+      },
+      "all_passed": true,
+      "seconds": 35.6
+    },
+    {
+      "tier": "B1",
+      "coin": "ORDI",
+      "n_trades": 817,
+      "metrics_actual": {
+        "wr_pct": 70.75,
+        "pf": 18.88,
+        "max_cl": 5,
+        "dd_pct": 5.1,
+        "ann_pct": 364.1,
+        "r_dd": 71.7
+      },
+      "metrics_expected": {
+        "wr_pct": 79.3,
+        "pf": 8.74,
+        "max_cl": 4,
+        "dd_pct": 10.0,
+        "ann_pct": 427.8,
+        "r_dd": 42.7
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 70.75,
+          "expected": 79.3,
+          "diff": -8.55,
+          "tol": 1.0,
+          "passed": false
+        },
+        "pf": {
+          "actual": 18.88,
+          "expected": 8.74,
+          "diff": 10.14,
+          "tol": 0.5,
+          "passed": false
+        },
+        "max_cl": {
+          "actual": 5,
+          "expected": 4,
+          "diff": 1,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 5.1,
+          "expected": 10.0,
+          "diff": -4.9,
+          "tol": 1.5,
+          "passed": false
+        },
+        "ann_pct": {
+          "actual": 364.1,
+          "expected": 427.8,
+          "diff": -63.7,
+          "tol": 50.0,
+          "passed": false
+        },
+        "r_dd": {
+          "actual": 71.7,
+          "expected": 42.7,
+          "diff": 29.0,
+          "tol": 8.0,
+          "passed": false
+        }
+      },
+      "all_passed": false,
+      "seconds": 18.4
+    },
+    {
+      "tier": "B2",
+      "coin": "SOL",
+      "n_trades": 479,
+      "metrics_actual": {
+        "wr_pct": 77.03999999999999,
+        "pf": 9.17,
+        "max_cl": 3,
+        "dd_pct": 5.2,
+        "ann_pct": 75.3,
+        "r_dd": 14.5
+      },
+      "metrics_expected": {
+        "wr_pct": 77.31,
+        "pf": 9.61,
+        "max_cl": 3,
+        "dd_pct": 5.2,
+        "ann_pct": 111.8,
+        "r_dd": 21.6
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 77.04,
+          "expected": 77.31,
+          "diff": -0.27,
+          "tol": 1.0,
+          "passed": true
+        },
+        "pf": {
+          "actual": 9.17,
+          "expected": 9.61,
+          "diff": -0.44,
+          "tol": 0.5,
+          "passed": true
+        },
+        "max_cl": {
+          "actual": 3,
+          "expected": 3,
+          "diff": 0,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 5.2,
+          "expected": 5.2,
+          "diff": 0.0,
+          "tol": 1.5,
+          "passed": true
+        },
+        "ann_pct": {
+          "actual": 75.3,
+          "expected": 111.8,
+          "diff": -36.5,
+          "tol": 50.0,
+          "passed": true
+        },
+        "r_dd": {
+          "actual": 14.5,
+          "expected": 21.6,
+          "diff": -7.1,
+          "tol": 8.0,
+          "passed": true
+        }
+      },
+      "all_passed": true,
+      "seconds": 33.0
+    },
+    {
+      "tier": "B2",
+      "coin": "ETH",
+      "n_trades": 656,
+      "metrics_actual": {
+        "wr_pct": 76.68,
+        "pf": 10.31,
+        "max_cl": 3,
+        "dd_pct": 5.2,
+        "ann_pct": 84.9,
+        "r_dd": 16.3
+      },
+      "metrics_expected": {
+        "wr_pct": 76.43,
+        "pf": 10.11,
+        "max_cl": 3,
+        "dd_pct": 5.2,
+        "ann_pct": 83.5,
+        "r_dd": 16.1
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 76.68,
+          "expected": 76.43,
+          "diff": 0.25,
+          "tol": 1.0,
+          "passed": true
+        },
+        "pf": {
+          "actual": 10.31,
+          "expected": 10.11,
+          "diff": 0.2,
+          "tol": 0.5,
+          "passed": true
+        },
+        "max_cl": {
+          "actual": 3,
+          "expected": 3,
+          "diff": 0,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 5.2,
+          "expected": 5.2,
+          "diff": 0.0,
+          "tol": 1.5,
+          "passed": true
+        },
+        "ann_pct": {
+          "actual": 84.9,
+          "expected": 83.5,
+          "diff": 1.4,
+          "tol": 50.0,
+          "passed": true
+        },
+        "r_dd": {
+          "actual": 16.3,
+          "expected": 16.1,
+          "diff": 0.2,
+          "tol": 8.0,
+          "passed": true
+        }
+      },
+      "all_passed": true,
+      "seconds": 31.2
+    },
+    {
+      "tier": "B2",
+      "coin": "XRP",
+      "n_trades": 1280,
+      "metrics_actual": {
+        "wr_pct": 77.27000000000001,
+        "pf": 8.27,
+        "max_cl": 4,
+        "dd_pct": 6.5,
+        "ann_pct": 246.6,
+        "r_dd": 37.8
+      },
+      "metrics_expected": {
+        "wr_pct": 77.2,
+        "pf": 8.33,
+        "max_cl": 4,
+        "dd_pct": 6.5,
+        "ann_pct": 246.6,
+        "r_dd": 37.8
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 77.27,
+          "expected": 77.2,
+          "diff": 0.07,
+          "tol": 1.0,
+          "passed": true
+        },
+        "pf": {
+          "actual": 8.27,
+          "expected": 8.33,
+          "diff": -0.06,
+          "tol": 0.5,
+          "passed": true
+        },
+        "max_cl": {
+          "actual": 4,
+          "expected": 4,
+          "diff": 0,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 6.5,
+          "expected": 6.5,
+          "diff": 0.0,
+          "tol": 1.5,
+          "passed": true
+        },
+        "ann_pct": {
+          "actual": 246.6,
+          "expected": 246.6,
+          "diff": 0.0,
+          "tol": 50.0,
+          "passed": true
+        },
+        "r_dd": {
+          "actual": 37.8,
+          "expected": 37.8,
+          "diff": 0.0,
+          "tol": 8.0,
+          "passed": true
+        }
+      },
+      "all_passed": true,
+      "seconds": 44.3
+    },
+    {
+      "tier": "B2",
+      "coin": "LTC",
+      "n_trades": 1321,
+      "metrics_actual": {
+        "wr_pct": 80.24,
+        "pf": 7.08,
+        "max_cl": 3,
+        "dd_pct": 5.1,
+        "ann_pct": 200.6,
+        "r_dd": 39.6
+      },
+      "metrics_expected": {
+        "wr_pct": 80.11,
+        "pf": 7.04,
+        "max_cl": 3,
+        "dd_pct": 5.1,
+        "ann_pct": 200.2,
+        "r_dd": 39.5
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 80.24,
+          "expected": 80.11,
+          "diff": 0.13,
+          "tol": 1.0,
+          "passed": true
+        },
+        "pf": {
+          "actual": 7.08,
+          "expected": 7.04,
+          "diff": 0.04,
+          "tol": 0.5,
+          "passed": true
+        },
+        "max_cl": {
+          "actual": 3,
+          "expected": 3,
+          "diff": 0,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 5.1,
+          "expected": 5.1,
+          "diff": 0.0,
+          "tol": 1.5,
+          "passed": true
+        },
+        "ann_pct": {
+          "actual": 200.6,
+          "expected": 200.2,
+          "diff": 0.4,
+          "tol": 50.0,
+          "passed": true
+        },
+        "r_dd": {
+          "actual": 39.6,
+          "expected": 39.5,
+          "diff": 0.1,
+          "tol": 8.0,
+          "passed": true
+        }
+      },
+      "all_passed": true,
+      "seconds": 42.1
+    },
+    {
+      "tier": "C1",
+      "coin": "AVAX",
+      "n_trades": 1869,
+      "metrics_actual": {
+        "wr_pct": 75.12,
+        "pf": 11.98,
+        "max_cl": 4,
+        "dd_pct": 7.1,
+        "ann_pct": 376.5,
+        "r_dd": 53.2
+      },
+      "metrics_expected": {
+        "wr_pct": 77.66,
+        "pf": 7.59,
+        "max_cl": 4,
+        "dd_pct": 9.4,
+        "ann_pct": 317.8,
+        "r_dd": 33.7
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 75.12,
+          "expected": 77.66,
+          "diff": -2.54,
+          "tol": 1.0,
+          "passed": false
+        },
+        "pf": {
+          "actual": 11.98,
+          "expected": 7.59,
+          "diff": 4.39,
+          "tol": 0.5,
+          "passed": false
+        },
+        "max_cl": {
+          "actual": 4,
+          "expected": 4,
+          "diff": 0,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 7.1,
+          "expected": 9.4,
+          "diff": -2.3,
+          "tol": 1.5,
+          "passed": false
+        },
+        "ann_pct": {
+          "actual": 376.5,
+          "expected": 317.8,
+          "diff": 58.7,
+          "tol": 50.0,
+          "passed": false
+        },
+        "r_dd": {
+          "actual": 53.2,
+          "expected": 33.7,
+          "diff": 19.5,
+          "tol": 8.0,
+          "passed": false
+        }
+      },
+      "all_passed": false,
+      "seconds": 36.1
+    },
+    {
+      "tier": "C1",
+      "coin": "WLD",
+      "n_trades": 2867,
+      "metrics_actual": {
+        "wr_pct": 77.96,
+        "pf": 8.34,
+        "max_cl": 5,
+        "dd_pct": 6.4,
+        "ann_pct": 599.1,
+        "r_dd": 92.9
+      },
+      "metrics_expected": {
+        "wr_pct": 76.73,
+        "pf": 8.14,
+        "max_cl": 5,
+        "dd_pct": 8.2,
+        "ann_pct": 291.4,
+        "r_dd": 35.5
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 77.96,
+          "expected": 76.73,
+          "diff": 1.23,
+          "tol": 1.0,
+          "passed": false
+        },
+        "pf": {
+          "actual": 8.34,
+          "expected": 8.14,
+          "diff": 0.2,
+          "tol": 0.5,
+          "passed": true
+        },
+        "max_cl": {
+          "actual": 5,
+          "expected": 5,
+          "diff": 0,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 6.4,
+          "expected": 8.2,
+          "diff": -1.8,
+          "tol": 1.5,
+          "passed": false
+        },
+        "ann_pct": {
+          "actual": 599.1,
+          "expected": 291.4,
+          "diff": 307.7,
+          "tol": 50.0,
+          "passed": false
+        },
+        "r_dd": {
+          "actual": 92.9,
+          "expected": 35.5,
+          "diff": 57.4,
+          "tol": 8.0,
+          "passed": false
+        }
+      },
+      "all_passed": false,
+      "seconds": 24.7
+    },
+    {
+      "tier": "C1",
+      "coin": "BNB",
+      "n_trades": 1548,
+      "metrics_actual": {
+        "wr_pct": 74.61,
+        "pf": 5.02,
+        "max_cl": 6,
+        "dd_pct": 8.4,
+        "ann_pct": 242.0,
+        "r_dd": 29.0
+      },
+      "metrics_expected": {
+        "wr_pct": 75.7,
+        "pf": 6.08,
+        "max_cl": 4,
+        "dd_pct": 6.7,
+        "ann_pct": 291.9,
+        "r_dd": 43.8
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 74.61,
+          "expected": 75.7,
+          "diff": -1.09,
+          "tol": 1.0,
+          "passed": false
+        },
+        "pf": {
+          "actual": 5.02,
+          "expected": 6.08,
+          "diff": -1.06,
+          "tol": 0.5,
+          "passed": false
+        },
+        "max_cl": {
+          "actual": 6,
+          "expected": 4,
+          "diff": 2,
+          "tol": 1,
+          "passed": false
+        },
+        "dd_pct": {
+          "actual": 8.4,
+          "expected": 6.7,
+          "diff": 1.7,
+          "tol": 1.5,
+          "passed": false
+        },
+        "ann_pct": {
+          "actual": 242.0,
+          "expected": 291.9,
+          "diff": -49.9,
+          "tol": 50.0,
+          "passed": true
+        },
+        "r_dd": {
+          "actual": 29.0,
+          "expected": 43.8,
+          "diff": -14.8,
+          "tol": 8.0,
+          "passed": false
+        }
+      },
+      "all_passed": false,
+      "seconds": 55.9
+    },
+    {
+      "tier": "C1",
+      "coin": "OP",
+      "n_trades": 918,
+      "metrics_actual": {
+        "wr_pct": 80.61,
+        "pf": 8.37,
+        "max_cl": 4,
+        "dd_pct": 5.8,
+        "ann_pct": 162.9,
+        "r_dd": 28.3
+      },
+      "metrics_expected": {
+        "wr_pct": 79.6,
+        "pf": 5.2,
+        "max_cl": 4,
+        "dd_pct": 10.0,
+        "ann_pct": 480.0,
+        "r_dd": 48.0
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 80.61,
+          "expected": 79.6,
+          "diff": 1.01,
+          "tol": 1.0,
+          "passed": false
+        },
+        "pf": {
+          "actual": 8.37,
+          "expected": 5.2,
+          "diff": 3.17,
+          "tol": 0.5,
+          "passed": false
+        },
+        "max_cl": {
+          "actual": 4,
+          "expected": 4,
+          "diff": 0,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 5.8,
+          "expected": 10.0,
+          "diff": -4.2,
+          "tol": 1.5,
+          "passed": false
+        },
+        "ann_pct": {
+          "actual": 162.9,
+          "expected": 480.0,
+          "diff": -317.1,
+          "tol": 50.0,
+          "passed": false
+        },
+        "r_dd": {
+          "actual": 28.3,
+          "expected": 48.0,
+          "diff": -19.7,
+          "tol": 8.0,
+          "passed": false
+        }
+      },
+      "all_passed": false,
+      "seconds": 67.4
+    },
+    {
+      "tier": "C2",
+      "coin": "TIA",
+      "n_trades": 2478,
+      "metrics_actual": {
+        "wr_pct": 79.25999999999999,
+        "pf": 5.88,
+        "max_cl": 4,
+        "dd_pct": 10.2,
+        "ann_pct": 527.6,
+        "r_dd": 51.8
+      },
+      "metrics_expected": {
+        "wr_pct": 80.0,
+        "pf": 5.97,
+        "max_cl": 5,
+        "dd_pct": 9.2,
+        "ann_pct": 437.4,
+        "r_dd": 47.3
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 79.26,
+          "expected": 80.0,
+          "diff": -0.74,
+          "tol": 1.0,
+          "passed": true
+        },
+        "pf": {
+          "actual": 5.88,
+          "expected": 5.97,
+          "diff": -0.09,
+          "tol": 0.5,
+          "passed": true
+        },
+        "max_cl": {
+          "actual": 4,
+          "expected": 5,
+          "diff": -1,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 10.2,
+          "expected": 9.2,
+          "diff": 1.0,
+          "tol": 1.5,
+          "passed": true
+        },
+        "ann_pct": {
+          "actual": 527.6,
+          "expected": 437.4,
+          "diff": 90.2,
+          "tol": 50.0,
+          "passed": false
+        },
+        "r_dd": {
+          "actual": 51.8,
+          "expected": 47.3,
+          "diff": 4.5,
+          "tol": 8.0,
+          "passed": true
+        }
+      },
+      "all_passed": false,
+      "seconds": 39.6
+    },
+    {
+      "tier": "C2",
+      "coin": "RENDER",
+      "n_trades": 1036,
+      "metrics_actual": {
+        "wr_pct": 80.21000000000001,
+        "pf": 6.73,
+        "max_cl": 3,
+        "dd_pct": 5.2,
+        "ann_pct": 264.0,
+        "r_dd": 51.1
+      },
+      "metrics_expected": {
+        "wr_pct": 78.0,
+        "pf": 5.28,
+        "max_cl": 4,
+        "dd_pct": 6.5,
+        "ann_pct": 235.1,
+        "r_dd": 36.0
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 80.21,
+          "expected": 78.0,
+          "diff": 2.21,
+          "tol": 1.0,
+          "passed": false
+        },
+        "pf": {
+          "actual": 6.73,
+          "expected": 5.28,
+          "diff": 1.45,
+          "tol": 0.5,
+          "passed": false
+        },
+        "max_cl": {
+          "actual": 3,
+          "expected": 4,
+          "diff": -1,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 5.2,
+          "expected": 6.5,
+          "diff": -1.3,
+          "tol": 1.5,
+          "passed": true
+        },
+        "ann_pct": {
+          "actual": 264.0,
+          "expected": 235.1,
+          "diff": 28.9,
+          "tol": 50.0,
+          "passed": true
+        },
+        "r_dd": {
+          "actual": 51.1,
+          "expected": 36.0,
+          "diff": 15.1,
+          "tol": 8.0,
+          "passed": false
+        }
+      },
+      "all_passed": false,
+      "seconds": 21.4
+    },
+    {
+      "tier": "C2",
+      "coin": "BTC",
+      "n_trades": 843,
+      "metrics_actual": {
+        "wr_pct": 73.78,
+        "pf": 5.93,
+        "max_cl": 5,
+        "dd_pct": 7.4,
+        "ann_pct": 189.2,
+        "r_dd": 25.7
+      },
+      "metrics_expected": {
+        "wr_pct": 75.71,
+        "pf": 5.18,
+        "max_cl": 3,
+        "dd_pct": 7.4,
+        "ann_pct": 144.6,
+        "r_dd": 19.6
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 73.78,
+          "expected": 75.71,
+          "diff": -1.93,
+          "tol": 1.0,
+          "passed": false
+        },
+        "pf": {
+          "actual": 5.93,
+          "expected": 5.18,
+          "diff": 0.75,
+          "tol": 0.5,
+          "passed": false
+        },
+        "max_cl": {
+          "actual": 5,
+          "expected": 3,
+          "diff": 2,
+          "tol": 1,
+          "passed": false
+        },
+        "dd_pct": {
+          "actual": 7.4,
+          "expected": 7.4,
+          "diff": 0.0,
+          "tol": 1.5,
+          "passed": true
+        },
+        "ann_pct": {
+          "actual": 189.2,
+          "expected": 144.6,
+          "diff": 44.6,
+          "tol": 50.0,
+          "passed": true
+        },
+        "r_dd": {
+          "actual": 25.7,
+          "expected": 19.6,
+          "diff": 6.1,
+          "tol": 8.0,
+          "passed": true
+        }
+      },
+      "all_passed": false,
+      "seconds": 58.7
+    },
+    {
+      "tier": "C2",
+      "coin": "BCH",
+      "n_trades": 1023,
+      "metrics_actual": {
+        "wr_pct": 77.13,
+        "pf": 7.21,
+        "max_cl": 4,
+        "dd_pct": 6.0,
+        "ann_pct": 196.0,
+        "r_dd": 32.5
+      },
+      "metrics_expected": {
+        "wr_pct": 75.38,
+        "pf": 5.46,
+        "max_cl": 5,
+        "dd_pct": 9.0,
+        "ann_pct": 257.9,
+        "r_dd": 28.6
+      },
+      "checks": {
+        "wr_pct": {
+          "actual": 77.13,
+          "expected": 75.38,
+          "diff": 1.75,
+          "tol": 1.0,
+          "passed": false
+        },
+        "pf": {
+          "actual": 7.21,
+          "expected": 5.46,
+          "diff": 1.75,
+          "tol": 0.5,
+          "passed": false
+        },
+        "max_cl": {
+          "actual": 4,
+          "expected": 5,
+          "diff": -1,
+          "tol": 1,
+          "passed": true
+        },
+        "dd_pct": {
+          "actual": 6.0,
+          "expected": 9.0,
+          "diff": -3.0,
+          "tol": 1.5,
+          "passed": false
+        },
+        "ann_pct": {
+          "actual": 196.0,
+          "expected": 257.9,
+          "diff": -61.9,
+          "tol": 50.0,
+          "passed": false
+        },
+        "r_dd": {
+          "actual": 32.5,
+          "expected": 28.6,
+          "diff": 3.9,
+          "tol": 8.0,
+          "passed": true
+        }
+      },
+      "all_passed": false,
+      "seconds": 48.9
+    }
+  ],
+  "baseline_version": "v1",
+  "n_coins": 24,
+  "note": "Locked as v1 reference for full 24 coins. Classification via rule-based scripts/summarize_4y_baseline_grading.py. Whitelist recommendations: conservative (12) = strict_pass + all_better; loose (21) = + mixed_direction; excluded (3) = fail_all_worse.",
+  "v1_classification": {
+    "strict_pass_7": [
+      "ADA",
+      "DOGE",
+      "ETH",
+      "FET",
+      "LTC",
+      "SOL",
+      "XRP"
+    ],
+    "fail_all_directions_better_5": [
+      "RENDER",
+      "SUI",
+      "TIA",
+      "WLD",
+      "XMR"
+    ],
+    "fail_exactly_one_check_3": [
+      "SUI",
+      "TIA",
+      "XMR"
+    ],
+    "fail_mixed_directions_9": [
+      "AVAX",
+      "BCH",
+      "BTC",
+      "ENA",
+      "LINK",
+      "NEAR",
+      "OP",
+      "ORDI",
+      "TAO"
+    ],
+    "fail_all_directions_worse_3": [
+      "AAVE",
+      "BNB",
+      "HYPE"
+    ],
+    "classification_script": "scripts/summarize_4y_baseline_grading.py",
+    "direction_rule": "PF/Ann/R_DD/WR higher=better; DD/max_cl lower=better",
+    "whitelist_conservative_12": [
+      "ADA",
+      "DOGE",
+      "ETH",
+      "FET",
+      "LTC",
+      "SOL",
+      "XRP",
+      "RENDER",
+      "SUI",
+      "TIA",
+      "WLD",
+      "XMR"
+    ],
+    "whitelist_loose_21": [
+      "ADA",
+      "AVAX",
+      "BCH",
+      "BTC",
+      "DOGE",
+      "ENA",
+      "ETH",
+      "FET",
+      "LINK",
+      "LTC",
+      "NEAR",
+      "OP",
+      "ORDI",
+      "RENDER",
+      "SOL",
+      "SUI",
+      "TAO",
+      "TIA",
+      "WLD",
+      "XMR",
+      "XRP"
+    ]
+  }
+}

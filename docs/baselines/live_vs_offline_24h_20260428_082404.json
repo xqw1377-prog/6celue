@@ -1,0 +1,870 @@
+{
+  "generated_at_utc": "2026-04-28T08:24:04.612765+00:00",
+  "window_hours": 24.0,
+  "window_mode": "rolling_now_minus_hours",
+  "window_start_utc": "2026-04-27T08:24:04.534149+00:00",
+  "window_end_utc": "2026-04-28T08:24:04.534149+00:00",
+  "summary": {
+    "symbols": 12,
+    "offline_data_source": "parquet",
+    "replay_feed_path": "",
+    "live_v5_trades": 0,
+    "live_v5_wr_pct": 0.0,
+    "live_exchange_trades": 15,
+    "live_exchange_wr_pct": 66.67,
+    "offline_trades": 0,
+    "offline_wr_pct": 0.0,
+    "wr_gap_pp_offline_minus_exchange": -66.67,
+    "strict_linked_matched": 0,
+    "exchange_trades_missing_strict_link": 0,
+    "strict_unmatched_exchange_trades": 0,
+    "time_window_paired_trades_diagnostic": 0,
+    "matched_trades": 0,
+    "unmatched_exchange_trades": 0,
+    "unmatched_offline_trades": 0,
+    "strict_comparable_only": false,
+    "exchange_truth_total_in_window": 0,
+    "exchange_trades_opened_before_window": 0,
+    "exchange_trades_filtered_non_comparable": 0,
+    "duplicate_open_rejects": 0,
+    "execution_event_bar_link_entries": 112
+  },
+  "rows": [
+    {
+      "symbol": "ADAUSDT",
+      "coin": "ADA",
+      "live": {
+        "trades": 1,
+        "wins": 0,
+        "losses": 1,
+        "wr": 0.0,
+        "pnl_usd": -1.42,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 1,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": -1.42,
+        "executed_signals": 1,
+        "rejected_signals": 4,
+        "filtered_signals": 340,
+        "pending_signals": 5,
+        "top_reject_reasons": [
+          [
+            "BlockedByEventMode:REDUCE_ONLY",
+            4
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 1.000)",
+            56
+          ],
+          [
+            "Volume_Ratio_Too_High (0.36 >= 0.2)",
+            8
+          ],
+          [
+            "Volume_Ratio_Too_High (0.42 >= 0.2)",
+            7
+          ],
+          [
+            "Volume_Ratio_Too_High (0.31 >= 0.2)",
+            6
+          ],
+          [
+            "Volume_Ratio_Too_High (0.43 >= 0.2)",
+            5
+          ],
+          [
+            "Volume_Ratio_Too_High (0.33 >= 0.2)",
+            5
+          ],
+          [
+            "Volume_Ratio_Too_High (0.56 >= 0.2)",
+            5
+          ],
+          [
+            "Omega_Below_Threshold (0.80 <= 1.000)",
+            4
+          ]
+        ]
+      },
+      "offline": null,
+      "exchange_trades": null,
+      "offline_trades": null,
+      "match_stats": null,
+      "matches": null,
+      "strict_matches": null,
+      "diff": null
+    },
+    {
+      "symbol": "AVAXUSDT",
+      "coin": "AVAX",
+      "live": {
+        "trades": 2,
+        "wins": 1,
+        "losses": 1,
+        "wr": 50.0,
+        "pnl_usd": -0.32,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 2,
+        "exchange_wr": 50.0,
+        "exchange_pnl_usd": -0.32,
+        "executed_signals": 3,
+        "rejected_signals": 36,
+        "filtered_signals": 191,
+        "pending_signals": 37,
+        "top_reject_reasons": [
+          [
+            "BlockedByEventMode:REDUCE_ONLY",
+            31
+          ],
+          [
+            "BlockedByConfig:OPEN_ALLOW_TIERS:SA:tier=B",
+            5
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 1.000)",
+            18
+          ],
+          [
+            "No_Edge_Trigger",
+            15
+          ],
+          [
+            "Volume_Ratio_Too_High (0.53 >= 0.45)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.49 <= 1.000)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.59 <= 1.000)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.27 <= 1.000)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.85 <= 1.000)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.62 <= 1.000)",
+            3
+          ]
+        ]
+      },
+      "offline": null,
+      "exchange_trades": null,
+      "offline_trades": null,
+      "match_stats": null,
+      "matches": null,
+      "strict_matches": null,
+      "diff": null
+    },
+    {
+      "symbol": "DOGEUSDT",
+      "coin": "DOGE",
+      "live": {
+        "trades": 1,
+        "wins": 1,
+        "losses": 0,
+        "wr": 100.0,
+        "pnl_usd": 0.92,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 1,
+        "exchange_wr": 100.0,
+        "exchange_pnl_usd": 0.92,
+        "executed_signals": 3,
+        "rejected_signals": 9,
+        "filtered_signals": 298,
+        "pending_signals": 10,
+        "top_reject_reasons": [
+          [
+            "BlockedByEventMode:REDUCE_ONLY",
+            8
+          ],
+          [
+            "BlockedByConfig:OPEN_ALLOW_TIERS:SA:tier=B",
+            1
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 1.425)",
+            10
+          ],
+          [
+            "Kappa_Filter_Rejected (kappa_mom5=0.000000 > 0)",
+            9
+          ],
+          [
+            "No_Edge_Trigger",
+            7
+          ],
+          [
+            "RVR_Event_Detected",
+            5
+          ],
+          [
+            "Omega_Below_Threshold (0.31 <= 1.425)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.12 <= 1.425)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.49 <= 1.425)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.60 <= 1.425)",
+            4
+          ]
+        ]
+      },
+      "offline": null,
+      "exchange_trades": null,
+      "offline_trades": null,
+      "match_stats": null,
+      "matches": null,
+      "strict_matches": null,
+      "diff": null
+    },
+    {
+      "symbol": "ETHUSDT",
+      "coin": "ETH",
+      "live": {
+        "trades": 1,
+        "wins": 1,
+        "losses": 0,
+        "wr": 100.0,
+        "pnl_usd": 0.41,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 1,
+        "exchange_wr": 100.0,
+        "exchange_pnl_usd": 0.41,
+        "executed_signals": 1,
+        "rejected_signals": 5,
+        "filtered_signals": 349,
+        "pending_signals": 6,
+        "top_reject_reasons": [
+          [
+            "BlockedByEventMode:REDUCE_ONLY",
+            5
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Volume_Ratio_Too_High (0.29 >= 0.15)",
+            6
+          ],
+          [
+            "Volume_Ratio_Too_High (0.22 >= 0.15)",
+            5
+          ],
+          [
+            "Omega_Below_Threshold (0.76 <= 1.000)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.32 <= 1.000)",
+            4
+          ],
+          [
+            "Volume_Ratio_Too_High (0.56 >= 0.15)",
+            4
+          ],
+          [
+            "Volume_Ratio_Too_High (0.18 >= 0.15)",
+            4
+          ],
+          [
+            "Volume_Ratio_Too_High (0.24 >= 0.15)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.49 <= 1.000)",
+            4
+          ]
+        ]
+      },
+      "offline": null,
+      "exchange_trades": null,
+      "offline_trades": null,
+      "match_stats": null,
+      "matches": null,
+      "strict_matches": null,
+      "diff": null
+    },
+    {
+      "symbol": "FETUSDT",
+      "coin": "FET",
+      "live": {
+        "trades": 3,
+        "wins": 3,
+        "losses": 0,
+        "wr": 100.0,
+        "pnl_usd": 2.88,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 3,
+        "exchange_wr": 100.0,
+        "exchange_pnl_usd": 2.88,
+        "executed_signals": 4,
+        "rejected_signals": 35,
+        "filtered_signals": 85,
+        "pending_signals": 37,
+        "top_reject_reasons": [
+          [
+            "BlockedByEventMode:REDUCE_ONLY",
+            34
+          ],
+          [
+            "BlockedByConfig:OPEN_ALLOW_TIERS:SA:tier=B",
+            1
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 0.900)",
+            21
+          ],
+          [
+            "No_Edge_Trigger",
+            16
+          ],
+          [
+            "Volume_Ratio_Too_High (0.71 >= 0.7)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.73 <= 0.900)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.63 <= 0.900)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.67 <= 0.900)",
+            2
+          ],
+          [
+            "Volume_Ratio_Too_High (1.40 >= 0.7)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.28 <= 0.900)",
+            1
+          ]
+        ]
+      },
+      "offline": null,
+      "exchange_trades": null,
+      "offline_trades": null,
+      "match_stats": null,
+      "matches": null,
+      "strict_matches": null,
+      "diff": null
+    },
+    {
+      "symbol": "HYPEUSDT",
+      "coin": "HYPE",
+      "live": {
+        "trades": 1,
+        "wins": 0,
+        "losses": 1,
+        "wr": 0.0,
+        "pnl_usd": -0.08,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 1,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": -0.08,
+        "executed_signals": 2,
+        "rejected_signals": 29,
+        "filtered_signals": 225,
+        "pending_signals": 30,
+        "top_reject_reasons": [
+          [
+            "BlockedByEventMode:REDUCE_ONLY",
+            25
+          ],
+          [
+            "BlockedByConfig:OPEN_ALLOW_TIERS:SA:tier=B",
+            4
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.69 <= 2.240)",
+            5
+          ],
+          [
+            "RVR_Event_Detected",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.71 <= 2.240)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.98 <= 2.240)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.12 <= 2.240)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.51 <= 2.240)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.86 <= 2.240)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (1.29 <= 2.240)",
+            3
+          ]
+        ]
+      },
+      "offline": null,
+      "exchange_trades": null,
+      "offline_trades": null,
+      "match_stats": null,
+      "matches": null,
+      "strict_matches": null,
+      "diff": null
+    },
+    {
+      "symbol": "LTCUSDT",
+      "coin": "LTC",
+      "live": {
+        "trades": 1,
+        "wins": 1,
+        "losses": 0,
+        "wr": 100.0,
+        "pnl_usd": 0.45,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 1,
+        "exchange_wr": 100.0,
+        "exchange_pnl_usd": 0.45,
+        "executed_signals": 5,
+        "rejected_signals": 4,
+        "filtered_signals": 31,
+        "pending_signals": 5,
+        "top_reject_reasons": [
+          [
+            "BlockedByEventMode:REDUCE_ONLY",
+            3
+          ],
+          [
+            "BlockedByConfig:OPEN_ALLOW_TIERS:SA:tier=B",
+            1
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 1.200)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (1.09 >= 0.4)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.78 <= 1.200)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.70 <= 1.200)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.73 <= 1.200)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.28 <= 1.200)",
+            1
+          ],
+          [
+            "Omega_Below_Threshold (0.42 <= 1.200)",
+            1
+          ],
+          [
+            "Volume_Ratio_Too_High (1.66 >= 0.4)",
+            1
+          ]
+        ]
+      },
+      "offline": null,
+      "exchange_trades": null,
+      "offline_trades": null,
+      "match_stats": null,
+      "matches": null,
+      "strict_matches": null,
+      "diff": null
+    },
+    {
+      "symbol": "RENDERUSDT",
+      "coin": "RENDER",
+      "live": {
+        "trades": 0,
+        "wins": 0,
+        "losses": 0,
+        "wr": 0.0,
+        "pnl_usd": 0.0,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 0,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": 0.0,
+        "executed_signals": 2,
+        "rejected_signals": 36,
+        "filtered_signals": 207,
+        "pending_signals": 37,
+        "top_reject_reasons": [
+          [
+            "BlockedByEventMode:REDUCE_ONLY",
+            36
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 1.100)",
+            43
+          ],
+          [
+            "No_Edge_Trigger",
+            37
+          ],
+          [
+            "RVR_Event_Detected",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.88 <= 1.100)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.32 <= 1.100)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.85 <= 1.100)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.36 <= 1.100)",
+            2
+          ],
+          [
+            "Omega_Below_Threshold (0.89 <= 1.100)",
+            2
+          ]
+        ]
+      },
+      "offline": null,
+      "exchange_trades": null,
+      "offline_trades": null,
+      "match_stats": null,
+      "matches": null,
+      "strict_matches": null,
+      "diff": null
+    },
+    {
+      "symbol": "SOLUSDT",
+      "coin": "SOL",
+      "live": {
+        "trades": 0,
+        "wins": 0,
+        "losses": 0,
+        "wr": 0.0,
+        "pnl_usd": 0.0,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 0,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": 0.0,
+        "executed_signals": 0,
+        "rejected_signals": 5,
+        "filtered_signals": 420,
+        "pending_signals": 5,
+        "top_reject_reasons": [
+          [
+            "BlockedByEventMode:REDUCE_ONLY",
+            4
+          ],
+          [
+            "BlockedByConfig:OPEN_ALLOW_TIERS:SA:tier=B",
+            1
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.00 <= 1.200)",
+            25
+          ],
+          [
+            "RVR_Event_Detected",
+            7
+          ],
+          [
+            "Omega_Below_Threshold (0.58 <= 1.200)",
+            7
+          ],
+          [
+            "No_Edge_Trigger",
+            7
+          ],
+          [
+            "Omega_Below_Threshold (1.15 <= 1.200)",
+            6
+          ],
+          [
+            "Omega_Below_Threshold (0.41 <= 1.200)",
+            6
+          ],
+          [
+            "Omega_Below_Threshold (0.44 <= 1.200)",
+            6
+          ],
+          [
+            "Omega_Below_Threshold (0.43 <= 1.200)",
+            5
+          ]
+        ]
+      },
+      "offline": null,
+      "exchange_trades": null,
+      "offline_trades": null,
+      "match_stats": null,
+      "matches": null,
+      "strict_matches": null,
+      "diff": null
+    },
+    {
+      "symbol": "SUIUSDT",
+      "coin": "SUI",
+      "live": {
+        "trades": 1,
+        "wins": 0,
+        "losses": 1,
+        "wr": 0.0,
+        "pnl_usd": -4.84,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 1,
+        "exchange_wr": 0.0,
+        "exchange_pnl_usd": -4.84,
+        "executed_signals": 2,
+        "rejected_signals": 51,
+        "filtered_signals": 179,
+        "pending_signals": 52,
+        "top_reject_reasons": [
+          [
+            "BlockedByEventMode:REDUCE_ONLY",
+            51
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "No_Edge_Trigger",
+            13
+          ],
+          [
+            "Omega_Below_Threshold (0.00 <= 1.200)",
+            9
+          ],
+          [
+            "Volume_Ratio_Too_High (0.69 >= 0.6)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.45 <= 1.200)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.99 <= 1.200)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.78 <= 1.200)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.68 >= 0.6)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.55 <= 1.200)",
+            3
+          ]
+        ]
+      },
+      "offline": null,
+      "exchange_trades": null,
+      "offline_trades": null,
+      "match_stats": null,
+      "matches": null,
+      "strict_matches": null,
+      "diff": null
+    },
+    {
+      "symbol": "XMRUSDT",
+      "coin": "XMR",
+      "live": {
+        "trades": 3,
+        "wins": 2,
+        "losses": 1,
+        "wr": 66.67,
+        "pnl_usd": 1.78,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 3,
+        "exchange_wr": 66.67,
+        "exchange_pnl_usd": 1.78,
+        "executed_signals": 3,
+        "rejected_signals": 33,
+        "filtered_signals": 245,
+        "pending_signals": 35,
+        "top_reject_reasons": [
+          [
+            "BlockedByEventMode:REDUCE_ONLY",
+            31
+          ],
+          [
+            "BlockedByConfig:OPEN_ALLOW_TIERS:SA:tier=B",
+            2
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "No_Edge_Trigger",
+            57
+          ],
+          [
+            "Omega_Below_Threshold (0.06 <= 0.900)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.00 <= 0.900)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.21 <= 0.900)",
+            4
+          ],
+          [
+            "Omega_Below_Threshold (0.29 <= 0.900)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.49 <= 0.900)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.79 <= 0.900)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.24 <= 0.900)",
+            3
+          ]
+        ]
+      },
+      "offline": null,
+      "exchange_trades": null,
+      "offline_trades": null,
+      "match_stats": null,
+      "matches": null,
+      "strict_matches": null,
+      "diff": null
+    },
+    {
+      "symbol": "XRPUSDT",
+      "coin": "XRP",
+      "live": {
+        "trades": 1,
+        "wins": 1,
+        "losses": 0,
+        "wr": 100.0,
+        "pnl_usd": 5.23,
+        "v5_trades": 0,
+        "v5_wr": 0.0,
+        "exchange_trades": 1,
+        "exchange_wr": 100.0,
+        "exchange_pnl_usd": 5.23,
+        "executed_signals": 5,
+        "rejected_signals": 11,
+        "filtered_signals": 88,
+        "pending_signals": 12,
+        "top_reject_reasons": [
+          [
+            "BlockedByEventMode:REDUCE_ONLY",
+            9
+          ],
+          [
+            "BlockedByConfig:OPEN_ALLOW_TIERS:SA:tier=B",
+            2
+          ]
+        ],
+        "top_filter_reasons": [
+          [
+            "Omega_Below_Threshold (0.87 <= 0.900)",
+            4
+          ],
+          [
+            "Volume_Ratio_Too_High (0.31 >= 0.3)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.00 <= 0.900)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.57 >= 0.3)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.61 <= 0.900)",
+            3
+          ],
+          [
+            "Omega_Below_Threshold (0.28 <= 0.900)",
+            3
+          ],
+          [
+            "Volume_Ratio_Too_High (0.67 >= 0.3)",
+            2
+          ],
+          [
+            "Volume_Ratio_Too_High (0.79 >= 0.3)",
+            2
+          ]
+        ]
+      },
+      "offline": null,
+      "exchange_trades": null,
+      "offline_trades": null,
+      "match_stats": null,
+      "matches": null,
+      "strict_matches": null,
+      "diff": null
+    }
+  ]
+}

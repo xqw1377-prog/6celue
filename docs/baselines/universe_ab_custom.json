@@ -1,0 +1,107 @@
+{
+  "generated_at_utc": "2026-04-25T03:41:10.339548+00:00",
+  "window": {
+    "start_utc": "2026-02-24T00:00:00+00:00",
+    "end_utc_excl": "2026-04-25T00:00:00+00:00",
+    "days": 60
+  },
+  "coins_requested": [
+    "BTC",
+    "ETH",
+    "SOL"
+  ],
+  "coins_eligible": [
+    "BTC",
+    "ETH",
+    "SOL"
+  ],
+  "top_n": 15,
+  "summary": {
+    "baseline": {
+      "coins": 3,
+      "n_trades": 91,
+      "wr_pct_weighted": 81.32,
+      "avg_pf": 33.9,
+      "avg_dd_pct": 2.567,
+      "avg_ann_pct": 176.47,
+      "avg_rdd": 517.233,
+      "avg_max_cl": 1.333
+    },
+    "top_n": {
+      "coins": 3,
+      "n_trades": 91,
+      "wr_pct_weighted": 81.32,
+      "avg_pf": 33.927,
+      "avg_dd_pct": 2.567,
+      "avg_ann_pct": 176.93,
+      "avg_rdd": 517.433,
+      "avg_max_cl": 1.333
+    }
+  },
+  "elapsed_sec": 23.53,
+  "rows": [
+    {
+      "coin": "BTC",
+      "baseline": {
+        "n_trades": 33,
+        "wr_pct": 81.82,
+        "pf": 19.97,
+        "dd_pct": 2.5,
+        "ann_pct": 311.5,
+        "r_dd": 127.0,
+        "max_cl": 2
+      },
+      "top_n": {
+        "n_trades": 33,
+        "wr_pct": 81.82,
+        "pf": 20.05,
+        "dd_pct": 2.5,
+        "ann_pct": 312.9,
+        "r_dd": 127.6,
+        "max_cl": 2
+      }
+    },
+    {
+      "coin": "ETH",
+      "baseline": {
+        "n_trades": 29,
+        "wr_pct": 82.76,
+        "pf": 78.93,
+        "dd_pct": 0.1,
+        "ann_pct": 137.3,
+        "r_dd": 1408.8,
+        "max_cl": 1
+      },
+      "top_n": {
+        "n_trades": 29,
+        "wr_pct": 82.76,
+        "pf": 78.93,
+        "dd_pct": 0.1,
+        "ann_pct": 137.3,
+        "r_dd": 1408.8,
+        "max_cl": 1
+      }
+    },
+    {
+      "coin": "SOL",
+      "baseline": {
+        "n_trades": 29,
+        "wr_pct": 79.31,
+        "pf": 2.8,
+        "dd_pct": 5.1,
+        "ann_pct": 80.6,
+        "r_dd": 15.9,
+        "max_cl": 1
+      },
+      "top_n": {
+        "n_trades": 29,
+        "wr_pct": 79.31,
+        "pf": 2.8,
+        "dd_pct": 5.1,
+        "ann_pct": 80.6,
+        "r_dd": 15.9,
+        "max_cl": 1
+      }
+    }
+  ]
+}

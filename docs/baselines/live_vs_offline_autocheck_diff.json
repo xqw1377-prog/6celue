@@ -1,0 +1,333 @@
+{
+  "exec_report": "docs\\baselines\\live_vs_offline_autocheck_exec.json",
+  "replay_report": "docs\\baselines\\live_vs_offline_autocheck_v4.json",
+  "summary": {
+    "symbols": 15,
+    "aligned_with_exec": 6,
+    "replay_zero_match": 5,
+    "replay_partial_match": 4,
+    "other": 0
+  },
+  "rows": [
+    {
+      "symbol": "AAVEUSDT",
+      "strict_exec": 6,
+      "strict_replay": 1,
+      "strict_gap": 5,
+      "exec_exchange_trades": 6,
+      "exec_offline_trades": 6,
+      "replay_offline_trades": 2,
+      "exec_link_gap_count": 0,
+      "replay_link_gap_count": 4,
+      "replay_missing_lifecycle_sample": [
+        "V5O_AAVE_1777056606399",
+        "V5O_AAVE_1777071057165",
+        "V5O_AAVE_1777094294085",
+        "V5O_AAVE_1777102926174"
+      ],
+      "exchange_side_set": [
+        "LONG",
+        "SHORT"
+      ],
+      "replay_side_set": [
+        "LONG"
+      ],
+      "root_cause": "replay_lifecycle_mismatch",
+      "bucket": "replay_partial_match"
+    },
+    {
+      "symbol": "ADAUSDT",
+      "strict_exec": 0,
+      "strict_replay": 0,
+      "strict_gap": 0,
+      "exec_exchange_trades": 0,
+      "exec_offline_trades": 0,
+      "replay_offline_trades": 0,
+      "exec_link_gap_count": 0,
+      "replay_link_gap_count": 0,
+      "replay_missing_lifecycle_sample": [],
+      "exchange_side_set": [],
+      "replay_side_set": [],
+      "root_cause": "aligned_or_no_comparable_trade",
+      "bucket": "aligned_with_exec"
+    },
+    {
+      "symbol": "BTCUSDT",
+      "strict_exec": 2,
+      "strict_replay": 1,
+      "strict_gap": 1,
+      "exec_exchange_trades": 2,
+      "exec_offline_trades": 2,
+      "replay_offline_trades": 1,
+      "exec_link_gap_count": 0,
+      "replay_link_gap_count": 1,
+      "replay_missing_lifecycle_sample": [
+        "V5O_BTC_1777046059614"
+      ],
+      "exchange_side_set": [
+        "LONG",
+        "SHORT"
+      ],
+      "replay_side_set": [
+        "LONG"
+      ],
+      "root_cause": "replay_lifecycle_mismatch",
+      "bucket": "replay_partial_match"
+    },
+    {
+      "symbol": "DOGEUSDT",
+      "strict_exec": 1,
+      "strict_replay": 0,
+      "strict_gap": 1,
+      "exec_exchange_trades": 1,
+      "exec_offline_trades": 1,
+      "replay_offline_trades": 3,
+      "exec_link_gap_count": 0,
+      "replay_link_gap_count": 1,
+      "replay_missing_lifecycle_sample": [
+        "V5O_DOGE_1777045544993"
+      ],
+      "exchange_side_set": [
+        "SHORT"
+      ],
+      "replay_side_set": [
+        "LONG",
+        "SHORT"
+      ],
+      "root_cause": "replay_lifecycle_mismatch",
+      "bucket": "replay_zero_match"
+    },
+    {
+      "symbol": "ENAUSDT",
+      "strict_exec": 3,
+      "strict_replay": 2,
+      "strict_gap": 1,
+      "exec_exchange_trades": 3,
+      "exec_offline_trades": 3,
+      "replay_offline_trades": 2,
+      "exec_link_gap_count": 0,
+      "replay_link_gap_count": 1,
+      "replay_missing_lifecycle_sample": [
+        "V5O_ENA_1777063054259"
+      ],
+      "exchange_side_set": [
+        "LONG",
+        "SHORT"
+      ],
+      "replay_side_set": [
+        "LONG",
+        "SHORT"
+      ],
+      "root_cause": "replay_lifecycle_mismatch",
+      "bucket": "replay_partial_match"
+    },
+    {
+      "symbol": "ETHUSDT",
+      "strict_exec": 0,
+      "strict_replay": 0,
+      "strict_gap": 0,
+      "exec_exchange_trades": 0,
+      "exec_offline_trades": 0,
+      "replay_offline_trades": 2,
+      "exec_link_gap_count": 0,
+      "replay_link_gap_count": 0,
+      "replay_missing_lifecycle_sample": [],
+      "exchange_side_set": [],
+      "replay_side_set": [
+        "LONG",
+        "SHORT"
+      ],
+      "root_cause": "aligned_or_no_comparable_trade",
+      "bucket": "aligned_with_exec"
+    },
+    {
+      "symbol": "FETUSDT",
+      "strict_exec": 1,
+      "strict_replay": 1,
+      "strict_gap": 0,
+      "exec_exchange_trades": 1,
+      "exec_offline_trades": 1,
+      "replay_offline_trades": 3,
+      "exec_link_gap_count": 0,
+      "replay_link_gap_count": 0,
+      "replay_missing_lifecycle_sample": [],
+      "exchange_side_set": [
+        "LONG"
+      ],
+      "replay_side_set": [
+        "LONG",
+        "SHORT"
+      ],
+      "root_cause": "aligned_or_no_comparable_trade",
+      "bucket": "aligned_with_exec"
+    },
+    {
+      "symbol": "HYPEUSDT",
+      "strict_exec": 3,
+      "strict_replay": 0,
+      "strict_gap": 3,
+      "exec_exchange_trades": 3,
+      "exec_offline_trades": 3,
+      "replay_offline_trades": 3,
+      "exec_link_gap_count": 0,
+      "replay_link_gap_count": 2,
+      "replay_missing_lifecycle_sample": [
+        "V5O_HYPE_1777038712210",
+        "V5O_HYPE_1777075319302"
+      ],
+      "exchange_side_set": [
+        "LONG",
+        "SHORT"
+      ],
+      "replay_side_set": [
+        "SHORT"
+      ],
+      "root_cause": "replay_lifecycle_mismatch",
+      "bucket": "replay_zero_match"
+    },
+    {
+      "symbol": "LINKUSDT",
+      "strict_exec": 0,
+      "strict_replay": 0,
+      "strict_gap": 0,
+      "exec_exchange_trades": 0,
+      "exec_offline_trades": 0,
+      "replay_offline_trades": 1,
+      "exec_link_gap_count": 0,
+      "replay_link_gap_count": 0,
+      "replay_missing_lifecycle_sample": [],
+      "exchange_side_set": [],
+      "replay_side_set": [
+        "SHORT"
+      ],
+      "root_cause": "aligned_or_no_comparable_trade",
+      "bucket": "aligned_with_exec"
+    },
+    {
+      "symbol": "LTCUSDT",
+      "strict_exec": 0,
+      "strict_replay": 0,
+      "strict_gap": 0,
+      "exec_exchange_trades": 0,
+      "exec_offline_trades": 0,
+      "replay_offline_trades": 0,
+      "exec_link_gap_count": 0,
+      "replay_link_gap_count": 0,
+      "replay_missing_lifecycle_sample": [],
+      "exchange_side_set": [],
+      "replay_side_set": [],
+      "root_cause": "aligned_or_no_comparable_trade",
+      "bucket": "aligned_with_exec"
+    },
+    {
+      "symbol": "ORDIUSDT",
+      "strict_exec": 0,
+      "strict_replay": 0,
+      "strict_gap": 0,
+      "exec_exchange_trades": 0,
+      "exec_offline_trades": 0,
+      "replay_offline_trades": 0,
+      "exec_link_gap_count": 0,
+      "replay_link_gap_count": 0,
+      "replay_missing_lifecycle_sample": [],
+      "exchange_side_set": [],
+      "replay_side_set": [],
+      "root_cause": "aligned_or_no_comparable_trade",
+      "bucket": "aligned_with_exec"
+    },
+    {
+      "symbol": "SOLUSDT",
+      "strict_exec": 2,
+      "strict_replay": 0,
+      "strict_gap": 2,
+      "exec_exchange_trades": 2,
+      "exec_offline_trades": 2,
+      "replay_offline_trades": 1,
+      "exec_link_gap_count": 0,
+      "replay_link_gap_count": 2,
+      "replay_missing_lifecycle_sample": [
+        "V5O_SOL_1777072933664",
+        "V5O_SOL_1777095602363"
+      ],
+      "exchange_side_set": [
+        "SHORT"
+      ],
+      "replay_side_set": [
+        "LONG"
+      ],
+      "root_cause": "replay_side_mismatch",
+      "bucket": "replay_zero_match"
+    },
+    {
+      "symbol": "SUIUSDT",
+      "strict_exec": 4,
+      "strict_replay": 1,
+      "strict_gap": 3,
+      "exec_exchange_trades": 4,
+      "exec_offline_trades": 4,
+      "replay_offline_trades": 2,
+      "exec_link_gap_count": 0,
+      "replay_link_gap_count": 2,
+      "replay_missing_lifecycle_sample": [
+        "V5O_SUI_1777093028699",
+        "V5O_SUI_1777122013678"
+      ],
+      "exchange_side_set": [
+        "LONG",
+        "SHORT"
+      ],
+      "replay_side_set": [
+        "SHORT"
+      ],
+      "root_cause": "replay_lifecycle_mismatch",
+      "bucket": "replay_partial_match"
+    },
+    {
+      "symbol": "XMRUSDT",
+      "strict_exec": 6,
+      "strict_replay": 0,
+      "strict_gap": 6,
+      "exec_exchange_trades": 6,
+      "exec_offline_trades": 6,
+      "replay_offline_trades": 1,
+      "exec_link_gap_count": 0,
+      "replay_link_gap_count": 5,
+      "replay_missing_lifecycle_sample": [
+        "V5O_XMR_1777041853952",
+        "V5O_XMR_1777048055807",
+        "V5O_XMR_1777061529777",
+        "V5O_XMR_1777073532187",
+        "V5O_XMR_1777091993122"
+      ],
+      "exchange_side_set": [
+        "LONG",
+        "SHORT"
+      ],
+      "replay_side_set": [
+        "LONG"
+      ],
+      "root_cause": "replay_lifecycle_mismatch",
+      "bucket": "replay_zero_match"
+    },
+    {
+      "symbol": "XRPUSDT",
+      "strict_exec": 1,
+      "strict_replay": 0,
+      "strict_gap": 1,
+      "exec_exchange_trades": 1,
+      "exec_offline_trades": 1,
+      "replay_offline_trades": 1,
+      "exec_link_gap_count": 0,
+      "replay_link_gap_count": 0,
+      "replay_missing_lifecycle_sample": [],
+      "exchange_side_set": [
+        "SHORT"
+      ],
+      "replay_side_set": [
+        "LONG"
+      ],
+      "root_cause": "replay_side_mismatch",
+      "bucket": "replay_zero_match"
+    }
+  ]
+}

@@ -1,0 +1,586 @@
+{
+  "generated_at_utc": "2026-04-25T15:33:50.779963+00:00",
+  "cutoff_baseline_json": "C:/Users/xqw13/6celue_v5/docs/baselines/run24_baseline_20260424_014733.json",
+  "coins": [
+    "FET",
+    "LINK"
+  ],
+  "windows_days": [
+    30,
+    60,
+    90,
+    120,
+    150,
+    180,
+    210,
+    240,
+    270,
+    300,
+    330,
+    365,
+    450,
+    540,
+    730
+  ],
+  "elapsed_sec": 782.46,
+  "rows": [
+    {
+      "coin": "FET",
+      "tier": "B1",
+      "cutoff_data_max_utc": "2026-04-18T13:30:00+00:00",
+      "baseline_thresholds": {
+        "wr_pct": 78.08,
+        "pf": 8.74,
+        "max_cl": 4,
+        "dd_pct": 6.8,
+        "ann_pct": 397.6,
+        "r_dd": 58.3
+      },
+      "actual": {
+        "n_trades": 2062,
+        "wr_pct": 78.9,
+        "pf": 8.92,
+        "max_cl": 4,
+        "dd_pct": 6.0,
+        "ann_pct": 390.8,
+        "r_dd": 64.7,
+        "years": 3.251089436459046
+      },
+      "delta_vs_thresholds": {
+        "wr_pct": 0.82,
+        "pf": 0.18,
+        "max_cl": 0,
+        "dd_pct": -0.8,
+        "ann_pct": -6.8,
+        "r_dd": 6.4
+      },
+      "gate_strict": {
+        "ok": false,
+        "rigorous_ok": true,
+        "profit_ok": false,
+        "rigorous_fails": [],
+        "profit_fails": [
+          "年化% 390.8 < 397.6 (eps=0.00)"
+        ],
+        "near_miss": [],
+        "eps_profit": {
+          "wr": 0.0,
+          "pf": 0.0,
+          "ann": 0.0,
+          "r_dd": 0.0
+        }
+      },
+      "gate_relaxed_rdd_0p1": {
+        "ok": false,
+        "rigorous_ok": true,
+        "profit_ok": false,
+        "rigorous_fails": [],
+        "profit_fails": [
+          "年化% 390.8 < 397.6 (eps=0.00)"
+        ],
+        "near_miss": [],
+        "eps_profit": {
+          "wr": 0.0,
+          "pf": 0.0,
+          "ann": 0.0,
+          "r_dd": 0.1
+        }
+      },
+      "windows": [
+        {
+          "days": 30,
+          "metrics": {
+            "n_trades": 55,
+            "wr_pct": 81.82,
+            "pf": 4.95,
+            "max_cl": 2,
+            "dd_pct": 4.7,
+            "ann_pct": 376.2,
+            "r_dd": 80.3,
+            "years": 0.08214122746976957
+          }
+        },
+        {
+          "days": 60,
+          "metrics": {
+            "n_trades": 109,
+            "wr_pct": 76.15,
+            "pf": 7.95,
+            "max_cl": 3,
+            "dd_pct": 4.7,
+            "ann_pct": 393.4,
+            "r_dd": 83.9,
+            "years": 0.1642767510837326
+          }
+        },
+        {
+          "days": 90,
+          "metrics": {
+            "n_trades": 154,
+            "wr_pct": 75.32,
+            "pf": 7.19,
+            "max_cl": 3,
+            "dd_pct": 4.7,
+            "ann_pct": 344.8,
+            "r_dd": 73.6,
+            "years": 0.24641227469769564
+          }
+        },
+        {
+          "days": 120,
+          "metrics": {
+            "n_trades": 214,
+            "wr_pct": 78.04,
+            "pf": 6.62,
+            "max_cl": 3,
+            "dd_pct": 5.2,
+            "ann_pct": 359.6,
+            "r_dd": 69.4,
+            "years": 0.3285477983116587
+          }
+        },
+        {
+          "days": 150,
+          "metrics": {
+            "n_trades": 256,
+            "wr_pct": 77.73,
+            "pf": 6.15,
+            "max_cl": 3,
+            "dd_pct": 5.2,
+            "ann_pct": 351.2,
+            "r_dd": 67.3,
+            "years": 0.41068332192562174
+          }
+        },
+        {
+          "days": 180,
+          "metrics": {
+            "n_trades": 307,
+            "wr_pct": 77.85,
+            "pf": 7.42,
+            "max_cl": 4,
+            "dd_pct": 5.2,
+            "ann_pct": 369.3,
+            "r_dd": 70.8,
+            "years": 0.49281884553958477
+          }
+        },
+        {
+          "days": 210,
+          "metrics": {
+            "n_trades": 353,
+            "wr_pct": 76.2,
+            "pf": 7.32,
+            "max_cl": 4,
+            "dd_pct": 5.2,
+            "ann_pct": 355.4,
+            "r_dd": 68.1,
+            "years": 0.5749543691535478
+          }
+        },
+        {
+          "days": 240,
+          "metrics": {
+            "n_trades": 395,
+            "wr_pct": 77.72,
+            "pf": 8.26,
+            "max_cl": 4,
+            "dd_pct": 5.2,
+            "ann_pct": 366.2,
+            "r_dd": 70.2,
+            "years": 0.6570898927675108
+          }
+        },
+        {
+          "days": 270,
+          "metrics": {
+            "n_trades": 445,
+            "wr_pct": 78.65,
+            "pf": 9.25,
+            "max_cl": 4,
+            "dd_pct": 5.2,
+            "ann_pct": 373.5,
+            "r_dd": 71.6,
+            "years": 0.7392254163814739
+          }
+        },
+        {
+          "days": 300,
+          "metrics": {
+            "n_trades": 497,
+            "wr_pct": 79.28,
+            "pf": 10.04,
+            "max_cl": 4,
+            "dd_pct": 5.2,
+            "ann_pct": 382.3,
+            "r_dd": 73.3,
+            "years": 0.8213609399954369
+          }
+        },
+        {
+          "days": 330,
+          "metrics": {
+            "n_trades": 554,
+            "wr_pct": 79.6,
+            "pf": 11.03,
+            "max_cl": 4,
+            "dd_pct": 5.2,
+            "ann_pct": 389.3,
+            "r_dd": 74.6,
+            "years": 0.9034964636094
+          }
+        },
+        {
+          "days": 365,
+          "metrics": {
+            "n_trades": 620,
+            "wr_pct": 80.0,
+            "pf": 11.04,
+            "max_cl": 4,
+            "dd_pct": 5.2,
+            "ann_pct": 406.4,
+            "r_dd": 77.9,
+            "years": 0.9993212411590235
+          }
+        },
+        {
+          "days": 450,
+          "metrics": {
+            "n_trades": 774,
+            "wr_pct": 79.2,
+            "pf": 10.0,
+            "max_cl": 4,
+            "dd_pct": 5.2,
+            "ann_pct": 396.0,
+            "r_dd": 75.9,
+            "years": 1.2320385580652522
+          }
+        },
+        {
+          "days": 540,
+          "metrics": {
+            "n_trades": 935,
+            "wr_pct": 79.47,
+            "pf": 9.75,
+            "max_cl": 4,
+            "dd_pct": 5.3,
+            "ann_pct": 389.2,
+            "r_dd": 73.8,
+            "years": 1.4784451289071412
+          }
+        },
+        {
+          "days": 730,
+          "metrics": {
+            "n_trades": 1224,
+            "wr_pct": 78.84,
+            "pf": 9.27,
+            "max_cl": 4,
+            "dd_pct": 6.0,
+            "ann_pct": 367.9,
+            "r_dd": 60.9,
+            "years": 1.9986367784622405
+          }
+        }
+      ],
+      "vpe_diag_brief": {
+        "input_signals": 301138,
+        "kept_signals": 269262,
+        "wall_hit_keep": 65456,
+        "trend_push_block": 31876,
+        "vacuum_wait_block": 0,
+        "fallback_keep": 203770,
+        "recheck_block": 0
+      },
+      "universe_diag": {
+        "enabled": 0,
+        "input_signals": 88308,
+        "kept_signals": 88308,
+        "universe_filtered": 0
+      }
+    },
+    {
+      "coin": "LINK",
+      "tier": "A2",
+      "cutoff_data_max_utc": "2026-04-23T18:57:00+00:00",
+      "baseline_thresholds": {
+        "wr_pct": 76.65,
+        "pf": 12.4,
+        "max_cl": 4,
+        "dd_pct": 6.8,
+        "ann_pct": 346.7,
+        "r_dd": 51.2
+      },
+      "actual": {
+        "n_trades": 1189,
+        "wr_pct": 73.34,
+        "pf": 10.89,
+        "max_cl": 5,
+        "dd_pct": 5.1,
+        "ann_pct": 286.2,
+        "r_dd": 55.8,
+        "years": 4.018012776637007
+      },
+      "delta_vs_thresholds": {
+        "wr_pct": -3.31,
+        "pf": -1.51,
+        "max_cl": 1,
+        "dd_pct": -1.7,
+        "ann_pct": -60.5,
+        "r_dd": 4.6
+      },
+      "gate_strict": {
+        "ok": false,
+        "rigorous_ok": false,
+        "profit_ok": false,
+        "rigorous_fails": [
+          "CL 5 > 4"
+        ],
+        "profit_fails": [
+          "WR 73.34% < 76.65% (eps=0.00)",
+          "PF 10.89 < 12.40 (eps=0.00)",
+          "年化% 286.2 < 346.7 (eps=0.00)"
+        ],
+        "near_miss": [],
+        "eps_profit": {
+          "wr": 0.0,
+          "pf": 0.0,
+          "ann": 0.0,
+          "r_dd": 0.0
+        }
+      },
+      "gate_relaxed_rdd_0p1": {
+        "ok": false,
+        "rigorous_ok": false,
+        "profit_ok": false,
+        "rigorous_fails": [
+          "CL 5 > 4"
+        ],
+        "profit_fails": [
+          "WR 73.34% < 76.65% (eps=0.00)",
+          "PF 10.89 < 12.40 (eps=0.00)",
+          "年化% 286.2 < 346.7 (eps=0.00)"
+        ],
+        "near_miss": [],
+        "eps_profit": {
+          "wr": 0.0,
+          "pf": 0.0,
+          "ann": 0.0,
+          "r_dd": 0.1
+        }
+      },
+      "windows": [
+        {
+          "days": 30,
+          "metrics": {
+            "n_trades": 28,
+            "wr_pct": 75.0,
+            "pf": 71.46,
+            "max_cl": 2,
+            "dd_pct": 0.2,
+            "ann_pct": 426.9,
+            "r_dd": 2797.4,
+            "years": 0.08214122746976957
+          }
+        },
+        {
+          "days": 60,
+          "metrics": {
+            "n_trades": 55,
+            "wr_pct": 80.0,
+            "pf": 47.94,
+            "max_cl": 2,
+            "dd_pct": 0.8,
+            "ann_pct": 426.1,
+            "r_dd": 539.3,
+            "years": 0.1642767510837326
+          }
+        },
+        {
+          "days": 90,
+          "metrics": {
+            "n_trades": 76,
+            "wr_pct": 81.58,
+            "pf": 58.01,
+            "max_cl": 2,
+            "dd_pct": 0.8,
+            "ann_pct": 402.5,
+            "r_dd": 509.4,
+            "years": 0.24641227469769564
+          }
+        },
+        {
+          "days": 120,
+          "metrics": {
+            "n_trades": 98,
+            "wr_pct": 77.55,
+            "pf": 17.6,
+            "max_cl": 4,
+            "dd_pct": 4.7,
+            "ann_pct": 337.7,
+            "r_dd": 72.4,
+            "years": 0.3285477983116587
+          }
+        },
+        {
+          "days": 150,
+          "metrics": {
+            "n_trades": 122,
+            "wr_pct": 77.05,
+            "pf": 11.95,
+            "max_cl": 4,
+            "dd_pct": 5.1,
+            "ann_pct": 320.4,
+            "r_dd": 62.5,
+            "years": 0.41068332192562174
+          }
+        },
+        {
+          "days": 180,
+          "metrics": {
+            "n_trades": 149,
+            "wr_pct": 78.52,
+            "pf": 14.36,
+            "max_cl": 4,
+            "dd_pct": 5.1,
+            "ann_pct": 329.2,
+            "r_dd": 64.2,
+            "years": 0.49281884553958477
+          }
+        },
+        {
+          "days": 210,
+          "metrics": {
+            "n_trades": 172,
+            "wr_pct": 77.33,
+            "pf": 16.34,
+            "max_cl": 4,
+            "dd_pct": 5.1,
+            "ann_pct": 335.4,
+            "r_dd": 65.4,
+            "years": 0.5749543691535478
+          }
+        },
+        {
+          "days": 240,
+          "metrics": {
+            "n_trades": 186,
+            "wr_pct": 75.27,
+            "pf": 12.51,
+            "max_cl": 4,
+            "dd_pct": 5.1,
+            "ann_pct": 304.9,
+            "r_dd": 59.5,
+            "years": 0.6570898927675108
+          }
+        },
+        {
+          "days": 270,
+          "metrics": {
+            "n_trades": 210,
+            "wr_pct": 75.24,
+            "pf": 13.87,
+            "max_cl": 4,
+            "dd_pct": 5.1,
+            "ann_pct": 306.9,
+            "r_dd": 59.9,
+            "years": 0.7392254163814739
+          }
+        },
+        {
+          "days": 300,
+          "metrics": {
+            "n_trades": 236,
+            "wr_pct": 73.73,
+            "pf": 11.64,
+            "max_cl": 4,
+            "dd_pct": 5.1,
+            "ann_pct": 300.4,
+            "r_dd": 58.6,
+            "years": 0.8213609399954369
+          }
+        },
+        {
+          "days": 330,
+          "metrics": {
+            "n_trades": 260,
+            "wr_pct": 73.46,
+            "pf": 11.21,
+            "max_cl": 4,
+            "dd_pct": 5.1,
+            "ann_pct": 300.8,
+            "r_dd": 58.7,
+            "years": 0.9034964636094
+          }
+        },
+        {
+          "days": 365,
+          "metrics": {
+            "n_trades": 289,
+            "wr_pct": 74.74,
+            "pf": 10.88,
+            "max_cl": 4,
+            "dd_pct": 5.1,
+            "ann_pct": 314.7,
+            "r_dd": 61.4,
+            "years": 0.9993212411590235
+          }
+        },
+        {
+          "days": 450,
+          "metrics": {
+            "n_trades": 347,
+            "wr_pct": 74.35,
+            "pf": 10.44,
+            "max_cl": 4,
+            "dd_pct": 5.1,
+            "ann_pct": 306.9,
+            "r_dd": 59.9,
+            "years": 1.2320385580652522
+          }
+        },
+        {
+          "days": 540,
+          "metrics": {
+            "n_trades": 415,
+            "wr_pct": 73.98,
+            "pf": 10.69,
+            "max_cl": 4,
+            "dd_pct": 5.1,
+            "ann_pct": 289.5,
+            "r_dd": 56.5,
+            "years": 1.4784451289071412
+          }
+        },
+        {
+          "days": 730,
+          "metrics": {
+            "n_trades": 560,
+            "wr_pct": 72.86,
+            "pf": 9.06,
+            "max_cl": 4,
+            "dd_pct": 5.1,
+            "ann_pct": 278.0,
+            "r_dd": 54.2,
+            "years": 1.9986367784622405
+          }
+        }
+      ],
+      "vpe_diag_brief": {
+        "input_signals": 334627,
+        "kept_signals": 302099,
+        "wall_hit_keep": 66694,
+        "trend_push_block": 29506,
+        "vacuum_wait_block": 3022,
+        "fallback_keep": 235199,
+        "recheck_block": 0
+      },
+      "universe_diag": {
+        "enabled": 0,
+        "input_signals": 33284,
+        "kept_signals": 33284,
+        "universe_filtered": 0
+      }
+    }
+  ]
+}

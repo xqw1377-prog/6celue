@@ -1,0 +1,79 @@
+{
+  "strategy_id": "render_02_golden",
+  "display_name": "RENDER02 Golden",
+  "version": 5,
+  "status": "seed_for_optimization",
+  "description": "RENDER02 Golden (offline refresh). WR=78.3%, PF=8.41, CL=4, DD=5.2%, Ann=346.5%. atr=19.0+trail=0.15+max_rr=2.5+cd=8+cf=1, omega=[1.1, 7.0], vol_max=0.7, edge=0.00486.",
+  "lineage": {
+    "base": "seed_template",
+    "optimization_method": "Seed config for optimize_v5.py",
+    "data_range": "max_available"
+  },
+  "cost_model": {
+    "fee_per_side": 0.0004,
+    "slippage_per_side": 0.0002,
+    "total_per_side": 0.0006,
+    "round_trip": 0.0012,
+    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)"
+  },
+  "signal": {
+    "omega_range": [
+      1.1,
+      7.21
+    ],
+    "volume_ratio_max": 0.805,
+    "edge_threshold": 0.005589,
+    "kappa_direction_filter": false,
+    "adx_filter": true,
+    "adx_threshold": 25.0
+  },
+  "exit_rules": {
+    "atr_sl_multiplier": 22.0,
+    "atr_period": 60,
+    "trailing_step": 0.1275,
+    "max_rr": 3.0,
+    "cooldown_bars": 35,
+    "confirm_bars": 2,
+    "max_hold_bars": 2880,
+    "risk_pct": 0.05,
+    "profit_protect": {
+      "mode": "gear_lock_profit",
+      "iso_gain_pct": 20.0,
+      "start_lock_gain_pct": 30.0,
+      "step_gain_pct": 10.0,
+      "step_lock_pct": 10.0,
+      "timeout_hold_bars": 300,
+      "timeout_step_gain_pct": 5.0,
+      "deadzone_shrink_per_hour_pct": 1.0
+    }
+  },
+  "backtest_metrics_rmultiple": {
+    "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
+    "win_rate": 0.78,
+    "profit_factor": 5.28,
+    "max_consec_loss": 4,
+    "risk_scaling_table": {
+      "risk_5pct": {
+        "ann_ret_pct": 235.1,
+        "max_dd_pct": 6.5,
+        "ret_dd": 66.7
+      }
+    },
+    "trades_per_year": 692.8,
+    "years": 1.7348676705452886,
+    "total_R": 120.21,
+    "avg_R": 0.1
+  },
+  "vs_previous": {
+    "v5_new": {
+      "atr": 19.0,
+      "trail": 0.15,
+      "n_yr": 692.8,
+      "ann_pct": 346.5,
+      "dd_pct": 5.2,
+      "r_dd": 66.7,
+      "wr": 0.7829,
+      "max_cl": 4
+    }
+  }
+}

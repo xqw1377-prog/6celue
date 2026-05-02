@@ -1,0 +1,734 @@
+[
+  {
+    "coin": "AAVE",
+    "tier": "A2",
+    "tier_rank": 1,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "DD% 7.10 > 5.70",
+      "WR 72.19% < 76.53% (eps=0.00)",
+      "PF 9.36 < 10.68 (eps=0.00)",
+      "年化% 368.1 < 384.5 (eps=0.00)",
+      "R/DD 51.6 < 67.3 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "A2",
+      "wr": 76.53,
+      "pf": 10.68,
+      "cl": 5,
+      "dd": 5.7,
+      "ann": 384.5,
+      "r_dd": 67.3
+    },
+    "actual": {
+      "wr_pct": 72.19,
+      "pf": 9.36,
+      "max_cl": 5,
+      "dd_pct": 7.1,
+      "ann_pct": 368.1,
+      "r_dd": 51.6,
+      "n_trades": 1485
+    }
+  },
+  {
+    "coin": "ADA",
+    "tier": "A2",
+    "tier_rank": 1,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "CL 4 > 3",
+      "DD% 9.80 > 5.20",
+      "WR 75.47% < 76.17% (eps=0.00)",
+      "PF 7.65 < 10.21 (eps=0.00)",
+      "R/DD 27.5 < 38.7 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "A2",
+      "wr": 76.17,
+      "pf": 10.21,
+      "cl": 3,
+      "dd": 5.2,
+      "ann": 200.4,
+      "r_dd": 38.7
+    },
+    "actual": {
+      "wr_pct": 75.47,
+      "pf": 7.65,
+      "max_cl": 4,
+      "dd_pct": 9.8,
+      "ann_pct": 268.7,
+      "r_dd": 27.5,
+      "n_trades": 1272
+    }
+  },
+  {
+    "coin": "AVAX",
+    "tier": "C1",
+    "tier_rank": 4,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "CL 6 > 4",
+      "DD% 10.20 > 9.40"
+    ],
+    "baseline": {
+      "tier": "C1",
+      "wr": 77.66,
+      "pf": 7.59,
+      "cl": 4,
+      "dd": 9.4,
+      "ann": 317.8,
+      "r_dd": 33.7
+    },
+    "actual": {
+      "wr_pct": 78.03,
+      "pf": 10.57,
+      "max_cl": 6,
+      "dd_pct": 10.2,
+      "ann_pct": 451.5,
+      "r_dd": 44.2,
+      "n_trades": 2230
+    }
+  },
+  {
+    "coin": "BCH",
+    "tier": "C2",
+    "tier_rank": 5,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "WR 75.27% < 75.38% (eps=0.00)",
+      "PF 5.35 < 5.46 (eps=0.00)",
+      "年化% 196.1 < 257.9 (eps=0.00)",
+      "R/DD 27.0 < 28.6 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "C2",
+      "wr": 75.38,
+      "pf": 5.46,
+      "cl": 5,
+      "dd": 9.0,
+      "ann": 257.9,
+      "r_dd": 28.6
+    },
+    "actual": {
+      "wr_pct": 75.27,
+      "pf": 5.35,
+      "max_cl": 5,
+      "dd_pct": 7.2,
+      "ann_pct": 196.1,
+      "r_dd": 27.0,
+      "n_trades": 1104
+    }
+  },
+  {
+    "coin": "BNB",
+    "tier": "C1",
+    "tier_rank": 4,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "DD% 16.70 > 6.70",
+      "WR 74.74% < 75.70% (eps=0.00)",
+      "PF 4.61 < 6.08 (eps=0.00)",
+      "R/DD 19.7 < 43.8 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "C1",
+      "wr": 75.7,
+      "pf": 6.08,
+      "cl": 4,
+      "dd": 6.7,
+      "ann": 291.9,
+      "r_dd": 43.8
+    },
+    "actual": {
+      "wr_pct": 74.74,
+      "pf": 4.61,
+      "max_cl": 4,
+      "dd_pct": 16.7,
+      "ann_pct": 329.7,
+      "r_dd": 19.7,
+      "n_trades": 2308
+    }
+  },
+  {
+    "coin": "BTC",
+    "tier": "C2",
+    "tier_rank": 5,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "CL 6 > 3",
+      "DD% 12.50 > 7.40",
+      "WR 69.38% < 75.71% (eps=0.00)",
+      "PF 4.46 < 5.18 (eps=0.00)",
+      "R/DD 15.0 < 19.6 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "C2",
+      "wr": 75.71,
+      "pf": 5.18,
+      "cl": 3,
+      "dd": 7.4,
+      "ann": 144.6,
+      "r_dd": 19.6
+    },
+    "actual": {
+      "wr_pct": 69.38,
+      "pf": 4.46,
+      "max_cl": 6,
+      "dd_pct": 12.5,
+      "ann_pct": 187.6,
+      "r_dd": 15.0,
+      "n_trades": 970
+    }
+  },
+  {
+    "coin": "DOGE",
+    "tier": "A2",
+    "tier_rank": 1,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "CL 5 > 4",
+      "DD% 10.10 > 5.30",
+      "PF 6.33 < 11.28 (eps=0.00)",
+      "R/DD 30.5 < 39.0 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "A2",
+      "wr": 77.0,
+      "pf": 11.28,
+      "cl": 4,
+      "dd": 5.3,
+      "ann": 207.6,
+      "r_dd": 39.0
+    },
+    "actual": {
+      "wr_pct": 77.86,
+      "pf": 6.33,
+      "max_cl": 5,
+      "dd_pct": 10.1,
+      "ann_pct": 309.1,
+      "r_dd": 30.5,
+      "n_trades": 1834
+    }
+  },
+  {
+    "coin": "ENA",
+    "tier": "A1",
+    "tier_rank": 0,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "CL 5 > 4",
+      "DD% 5.40 > 5.20",
+      "PF 17.16 < 17.32 (eps=0.00)"
+    ],
+    "baseline": {
+      "tier": "A1",
+      "wr": 73.99,
+      "pf": 17.32,
+      "cl": 4,
+      "dd": 5.2,
+      "ann": 632.4,
+      "r_dd": 120.3
+    },
+    "actual": {
+      "wr_pct": 76.4,
+      "pf": 17.16,
+      "max_cl": 5,
+      "dd_pct": 5.4,
+      "ann_pct": 740.8,
+      "r_dd": 138.2,
+      "n_trades": 1517
+    }
+  },
+  {
+    "coin": "ETH",
+    "tier": "B2",
+    "tier_rank": 3,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "CL 4 > 3",
+      "DD% 11.60 > 5.20",
+      "PF 3.74 < 10.11 (eps=0.00)",
+      "R/DD 11.2 < 16.1 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "B2",
+      "wr": 76.43,
+      "pf": 10.11,
+      "cl": 3,
+      "dd": 5.2,
+      "ann": 83.5,
+      "r_dd": 16.1
+    },
+    "actual": {
+      "wr_pct": 78.47,
+      "pf": 3.74,
+      "max_cl": 4,
+      "dd_pct": 11.6,
+      "ann_pct": 129.9,
+      "r_dd": 11.2,
+      "n_trades": 1240
+    }
+  },
+  {
+    "coin": "FET",
+    "tier": "B1",
+    "tier_rank": 2,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "CL 5 > 4",
+      "DD% 14.90 > 6.80",
+      "R/DD 29.1 < 58.3 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "B1",
+      "wr": 78.08,
+      "pf": 8.74,
+      "cl": 4,
+      "dd": 6.8,
+      "ann": 397.6,
+      "r_dd": 58.3
+    },
+    "actual": {
+      "wr_pct": 79.63,
+      "pf": 8.84,
+      "max_cl": 5,
+      "dd_pct": 14.9,
+      "ann_pct": 434.3,
+      "r_dd": 29.1,
+      "n_trades": 2244
+    }
+  },
+  {
+    "coin": "HYPE",
+    "tier": "A1",
+    "tier_rank": 0,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "CL 4 > 3",
+      "DD% 11.20 > 5.10",
+      "WR 76.02% < 79.30% (eps=0.00)",
+      "PF 8.27 < 12.46 (eps=0.00)",
+      "年化% 360.2 < 680.5 (eps=0.00)",
+      "R/DD 32.3 < 132.2 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "A1",
+      "wr": 79.3,
+      "pf": 12.46,
+      "cl": 3,
+      "dd": 5.1,
+      "ann": 680.5,
+      "r_dd": 132.2
+    },
+    "actual": {
+      "wr_pct": 76.02,
+      "pf": 8.27,
+      "max_cl": 4,
+      "dd_pct": 11.2,
+      "ann_pct": 360.2,
+      "r_dd": 32.3,
+      "n_trades": 492
+    }
+  },
+  {
+    "coin": "LINK",
+    "tier": "A2",
+    "tier_rank": 1,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "CL 6 > 4",
+      "DD% 9.70 > 6.80",
+      "WR 74.27% < 76.65% (eps=0.00)",
+      "PF 7.35 < 12.40 (eps=0.00)",
+      "年化% 324.4 < 346.7 (eps=0.00)",
+      "R/DD 33.3 < 51.2 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "A2",
+      "wr": 76.65,
+      "pf": 12.4,
+      "cl": 4,
+      "dd": 6.8,
+      "ann": 346.7,
+      "r_dd": 51.2
+    },
+    "actual": {
+      "wr_pct": 74.27,
+      "pf": 7.35,
+      "max_cl": 6,
+      "dd_pct": 9.7,
+      "ann_pct": 324.4,
+      "r_dd": 33.3,
+      "n_trades": 1469
+    }
+  },
+  {
+    "coin": "LTC",
+    "tier": "B2",
+    "tier_rank": 3,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "CL 4 > 3",
+      "DD% 12.20 > 5.10",
+      "WR 77.74% < 80.11% (eps=0.00)",
+      "PF 3.86 < 7.04 (eps=0.00)",
+      "年化% 177.3 < 200.2 (eps=0.00)",
+      "R/DD 14.6 < 39.5 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "B2",
+      "wr": 80.11,
+      "pf": 7.04,
+      "cl": 3,
+      "dd": 5.1,
+      "ann": 200.2,
+      "r_dd": 39.5
+    },
+    "actual": {
+      "wr_pct": 77.74,
+      "pf": 3.86,
+      "max_cl": 4,
+      "dd_pct": 12.2,
+      "ann_pct": 177.3,
+      "r_dd": 14.6,
+      "n_trades": 1325
+    }
+  },
+  {
+    "coin": "NEAR",
+    "tier": "A1",
+    "tier_rank": 0,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "DD% 8.90 > 5.20",
+      "PF 10.83 < 13.49 (eps=0.00)",
+      "R/DD 71.1 < 80.6 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "A1",
+      "wr": 76.01,
+      "pf": 13.49,
+      "cl": 4,
+      "dd": 5.2,
+      "ann": 418.3,
+      "r_dd": 80.6
+    },
+    "actual": {
+      "wr_pct": 80.5,
+      "pf": 10.83,
+      "max_cl": 4,
+      "dd_pct": 8.9,
+      "ann_pct": 631.6,
+      "r_dd": 71.1,
+      "n_trades": 3883
+    }
+  },
+  {
+    "coin": "OP",
+    "tier": "C1",
+    "tier_rank": 4,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "年化% 185.8 < 480.0 (eps=0.00)",
+      "R/DD 27.1 < 48.0 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "C1",
+      "wr": 79.6,
+      "pf": 5.2,
+      "cl": 4,
+      "dd": 10.0,
+      "ann": 480.0,
+      "r_dd": 48.0
+    },
+    "actual": {
+      "wr_pct": 82.44,
+      "pf": 9.8,
+      "max_cl": 4,
+      "dd_pct": 6.9,
+      "ann_pct": 185.8,
+      "r_dd": 27.1,
+      "n_trades": 1059
+    }
+  },
+  {
+    "coin": "ORDI",
+    "tier": "B1",
+    "tier_rank": 2,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "CL 6 > 4",
+      "WR 76.46% < 79.30% (eps=0.00)"
+    ],
+    "baseline": {
+      "tier": "B1",
+      "wr": 79.3,
+      "pf": 8.74,
+      "cl": 4,
+      "dd": 10.0,
+      "ann": 427.8,
+      "r_dd": 42.7
+    },
+    "actual": {
+      "wr_pct": 76.46,
+      "pf": 11.2,
+      "max_cl": 6,
+      "dd_pct": 9.8,
+      "ann_pct": 496.3,
+      "r_dd": 50.6,
+      "n_trades": 1368
+    }
+  },
+  {
+    "coin": "RENDER",
+    "tier": "C2",
+    "tier_rank": 5,
+    "engine": "dc",
+    "ok": true,
+    "fails": [],
+    "baseline": {
+      "tier": "C2",
+      "wr": 78.0,
+      "pf": 5.28,
+      "cl": 4,
+      "dd": 6.5,
+      "ann": 235.1,
+      "r_dd": 36.0
+    },
+    "actual": {
+      "wr_pct": 83.37,
+      "pf": 10.28,
+      "max_cl": 4,
+      "dd_pct": 5.1,
+      "ann_pct": 339.0,
+      "r_dd": 66.6,
+      "n_trades": 1227
+    }
+  },
+  {
+    "coin": "SOL",
+    "tier": "B2",
+    "tier_rank": 3,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "CL 4 > 3",
+      "DD% 7.60 > 5.20",
+      "WR 76.30% < 77.31% (eps=0.00)",
+      "PF 5.98 < 9.61 (eps=0.00)"
+    ],
+    "baseline": {
+      "tier": "B2",
+      "wr": 77.31,
+      "pf": 9.61,
+      "cl": 3,
+      "dd": 5.2,
+      "ann": 111.8,
+      "r_dd": 21.6
+    },
+    "actual": {
+      "wr_pct": 76.3,
+      "pf": 5.98,
+      "max_cl": 4,
+      "dd_pct": 7.6,
+      "ann_pct": 207.9,
+      "r_dd": 27.4,
+      "n_trades": 1270
+    }
+  },
+  {
+    "coin": "SUI",
+    "tier": "B1",
+    "tier_rank": 2,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "CL 5 > 4",
+      "PF 8.76 < 10.92 (eps=0.00)"
+    ],
+    "baseline": {
+      "tier": "B1",
+      "wr": 75.81,
+      "pf": 10.92,
+      "cl": 4,
+      "dd": 8.5,
+      "ann": 303.5,
+      "r_dd": 35.7
+    },
+    "actual": {
+      "wr_pct": 76.65,
+      "pf": 8.76,
+      "max_cl": 5,
+      "dd_pct": 6.8,
+      "ann_pct": 324.4,
+      "r_dd": 47.7,
+      "n_trades": 1135
+    }
+  },
+  {
+    "coin": "TAO",
+    "tier": "A1",
+    "tier_rank": 0,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "WR 77.19% < 78.29% (eps=0.00)",
+      "年化% 430.4 < 625.7 (eps=0.00)",
+      "R/DD 70.2 < 99.5 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "A1",
+      "wr": 78.29,
+      "pf": 11.56,
+      "cl": 4,
+      "dd": 6.3,
+      "ann": 625.7,
+      "r_dd": 99.5
+    },
+    "actual": {
+      "wr_pct": 77.19,
+      "pf": 14.13,
+      "max_cl": 4,
+      "dd_pct": 6.1,
+      "ann_pct": 430.4,
+      "r_dd": 70.2,
+      "n_trades": 877
+    }
+  },
+  {
+    "coin": "TIA",
+    "tier": "C2",
+    "tier_rank": 5,
+    "engine": "dc",
+    "ok": true,
+    "fails": [],
+    "baseline": {
+      "tier": "C2",
+      "wr": 80.0,
+      "pf": 5.97,
+      "cl": 5,
+      "dd": 9.2,
+      "ann": 437.4,
+      "r_dd": 47.3
+    },
+    "actual": {
+      "wr_pct": 83.57,
+      "pf": 6.07,
+      "max_cl": 4,
+      "dd_pct": 8.9,
+      "ann_pct": 491.5,
+      "r_dd": 55.2,
+      "n_trades": 2563
+    }
+  },
+  {
+    "coin": "WLD",
+    "tier": "C1",
+    "tier_rank": 4,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "DD% 10.10 > 8.20",
+      "PF 7.60 < 8.14 (eps=0.00)"
+    ],
+    "baseline": {
+      "tier": "C1",
+      "wr": 76.73,
+      "pf": 8.14,
+      "cl": 5,
+      "dd": 8.2,
+      "ann": 291.4,
+      "r_dd": 35.5
+    },
+    "actual": {
+      "wr_pct": 80.3,
+      "pf": 7.6,
+      "max_cl": 5,
+      "dd_pct": 10.1,
+      "ann_pct": 705.1,
+      "r_dd": 69.5,
+      "n_trades": 3305
+    }
+  },
+  {
+    "coin": "XMR",
+    "tier": "B1",
+    "tier_rank": 2,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "CL 6 > 4",
+      "DD% 10.10 > 6.80",
+      "WR 73.33% < 77.62% (eps=0.00)",
+      "PF 6.15 < 9.31 (eps=0.00)",
+      "年化% 345.7 < 390.9 (eps=0.00)",
+      "R/DD 34.1 < 57.3 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "B1",
+      "wr": 77.62,
+      "pf": 9.31,
+      "cl": 4,
+      "dd": 6.8,
+      "ann": 390.9,
+      "r_dd": 57.3
+    },
+    "actual": {
+      "wr_pct": 73.33,
+      "pf": 6.15,
+      "max_cl": 6,
+      "dd_pct": 10.1,
+      "ann_pct": 345.7,
+      "r_dd": 34.1,
+      "n_trades": 1957
+    }
+  },
+  {
+    "coin": "XRP",
+    "tier": "B2",
+    "tier_rank": 3,
+    "engine": "dc",
+    "ok": false,
+    "fails": [
+      "CL 5 > 4",
+      "DD% 7.70 > 6.50",
+      "WR 75.88% < 77.20% (eps=0.00)",
+      "PF 5.70 < 8.33 (eps=0.00)",
+      "R/DD 34.8 < 37.8 (eps=0.10)"
+    ],
+    "baseline": {
+      "tier": "B2",
+      "wr": 77.2,
+      "pf": 8.33,
+      "cl": 4,
+      "dd": 6.5,
+      "ann": 246.6,
+      "r_dd": 37.8
+    },
+    "actual": {
+      "wr_pct": 75.88,
+      "pf": 5.7,
+      "max_cl": 5,
+      "dd_pct": 7.7,
+      "ann_pct": 267.2,
+      "r_dd": 34.8,
+      "n_trades": 1509
+    }
+  }
+]

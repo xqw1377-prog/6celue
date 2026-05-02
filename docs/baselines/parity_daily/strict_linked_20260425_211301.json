@@ -1,0 +1,15 @@
+{
+  "generated_at_utc": "2026-04-25T13:13:12.862267+00:00",
+  "state_path": "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\parity_daily\\state_snapshot_20260425_211301_migrated.json",
+  "window_start_utc": "2026-04-25T12:13:01+00:00",
+  "window_end_utc": "2026-04-25T13:13:01+00:00",
+  "summary": {
+    "exchange_truth_trades": 0,
+    "strict_linked_trades": 0,
+    "strict_linked_rate_pct": 0.0,
+    "invalid_or_missing_trades": 0,
+    "duplicate_lifecycle_rows": 0
+  },
+  "missing_key_counts": [],
+  "rows": []
+}

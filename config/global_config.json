@@ -1,0 +1,33 @@
+{
+  "version": 5,
+  "description": "6celue v5 全局配置 - 抽取硬编码参数",
+  "leverage": {
+    "default_leverage": 60,
+    "min_leverage": 10,
+    "max_leverage": 60,
+    "note": "默认60X杠杆，用于所有币种"
+  },
+  "margin": {
+    "margin_cap_usd": 10.0,
+    "max_notional_usd": 100.0,
+    "risk_usd_per_trade": 10.0,
+    "note": "保证金上限 $10，保证名义价值 <= $100"
+  },
+  "position": {
+    "default_confirm_bars": 1,
+    "default_max_hold_bars": 720,
+    "default_cooldown_bars": 5
+  },
+  "omega_thresholds": {
+    "trigger_threshold": 2.8,
+    "warmup_threshold": 2.0,
+    "normal_threshold": 1.0,
+    "silent_threshold": 0.0
+  },
+  "signal_levels": {
+    "omega_trigger": {"emoji": "🔴", "label": "触发", "border_color": "#ff00ff"},
+    "omega_warmup": {"emoji": "🟡", "label": "预热", "border_color": "#3498db"},
+    "omega_normal": {"emoji": "⚪", "label": "正常", "border_color": "#f39c12"},
+    "omega_silent": {"emoji": "—", "label": "静默", "border_color": "#8a8580"}
+  }
+}

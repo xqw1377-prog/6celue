@@ -1,0 +1,83 @@
+{
+  "generated_at_utc": "2026-04-25T07:27:55.819617+00:00",
+  "window_hours": 24.0,
+  "window_start_utc": "2026-04-25T07:00:00+00:00",
+  "window_end_utc": "2026-04-25T07:30:00+00:00",
+  "summary": {
+    "executed_signals_with_client_order_id": 17,
+    "exchange_trades": 3,
+    "linked_exchange_trades": 3,
+    "unlinked_exchange_trades": 0
+  },
+  "per_symbol": [
+    {
+      "symbol": "SUIUSDT",
+      "linked": 1,
+      "linked_wr": 100.0,
+      "unlinked": 0,
+      "unlinked_wr": 0.0
+    },
+    {
+      "symbol": "WLDUSDT",
+      "linked": 1,
+      "linked_wr": 100.0,
+      "unlinked": 0,
+      "unlinked_wr": 0.0
+    },
+    {
+      "symbol": "XMRUSDT",
+      "linked": 1,
+      "linked_wr": 0.0,
+      "unlinked": 0,
+      "unlinked_wr": 0.0
+    }
+  ],
+  "linked_sample": [
+    {
+      "symbol": "WLDUSDT",
+      "closed_at": 1777100596.524,
+      "outcome": "tp",
+      "pnl_usd": 0.0304,
+      "order_id": 21299072291,
+      "client_order_id": "V5C_WLD_1777100594910",
+      "open_client_order_id": "V5O_WLD_1777097577696",
+      "signal": {
+        "symbol": "WLDUSDT",
+        "timestamp": 1777097579.7333546,
+        "side": "SHORT",
+        "order_id": 21298958346
+      }
+    },
+    {
+      "symbol": "SUIUSDT",
+      "closed_at": 1777100602.954,
+      "outcome": "tp",
+      "pnl_usd": 0.02205,
+      "order_id": 38561727937,
+      "client_order_id": "V5C_SUI_1777100601330",
+      "open_client_order_id": "V5O_SUI_1777093028699",
+      "signal": {
+        "symbol": "SUIUSDT",
+        "timestamp": 1777093038.3478563,
+        "side": "SHORT",
+        "order_id": 38560289722
+      }
+    },
+    {
+      "symbol": "XMRUSDT",
+      "closed_at": 1777100612.763,
+      "outcome": "sl",
+      "pnl_usd": -0.05373,
+      "order_id": 14717931358,
+      "client_order_id": "V5C_XMR_1777100611153",
+      "open_client_order_id": "V5O_XMR_1777091993122",
+      "signal": {
+        "symbol": "XMRUSDT",
+        "timestamp": 1777091998.6507905,
+        "side": "SHORT",
+        "order_id": 14717718118
+      }
+    }
+  ],
+  "unlinked_sample": []
+}

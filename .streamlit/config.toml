@@ -1,0 +1,11 @@
+# 固定暗色主题，减少脚本重跑时 Streamlit 默认浅色壳层「亮一下」的闪烁。
+[theme]
+base = "dark"
+primaryColor = "#d4af37"
+backgroundColor = "#000000"
+secondaryBackgroundColor = "#0a0a0a"
+textColor = "#e8e4dc"
+font = "sans serif"
+
+[browser]
+gatherUsageStats = false

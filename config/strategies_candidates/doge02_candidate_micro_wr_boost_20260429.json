@@ -1,0 +1,75 @@
+{
+  "strategy_id": "doge02_candidate_micro_wr_boost_20260429",
+  "display_name": "DOGE02 Candidate Micro WR Boost 20260429",
+  "version": 5,
+  "status": "candidate_micro_tune",
+  "description": "DOGE02 micro-tuned candidate from 2026-04-29 scan. Best micro result improved WR to 77.08% with edge=0.006 and vol_max=0.36, but PF fell to 10.57 and did not pass baseline gate.",
+  "lineage": {
+    "base": "doge02_golden",
+    "optimization_method": "Two-parameter micro grid on edge_threshold and volume_ratio_max after DOGE near-miss review.",
+    "data_range": "2022-04-07 -> 2026-04-06 (4年, inherited from golden)",
+    "selection_criterion": "Preserve original near-miss structure while testing XRP-style minimal signal tweaks.",
+    "source_grid": "outputs/doge_micro_grid.json",
+    "selected_reason": "Best WR/DD/Ann trade-off under minimal signal-only tweak; useful as stored candidate even though PF remained below baseline.",
+    "selected_metrics": {
+      "wr_pct": 77.08,
+      "pf": 10.57,
+      "max_cl": 4,
+      "dd_pct": 5.2,
+      "ann_pct": 211.1,
+      "r_dd": 40.3
+    },
+    "gate_result": {
+      "ok": false,
+      "profit_fails": [
+        "PF 10.57 < 11.28 (eps=0.00)"
+      ]
+    }
+  },
+  "cost_model": {
+    "fee_per_side": 0.0004,
+    "slippage_per_side": 0.0002,
+    "total_per_side": 0.0006,
+    "round_trip": 0.0012,
+    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)",
+    "note": "fee=0.04% (Binance USDT-M taker) + slip=0.02% (conservative for 3M bars)"
+  },
+  "signal": {
+    "omega_range": [
+      1.425,
+      3.325
+    ],
+    "edge_threshold": 0.006,
+    "kappa_direction_filter": true,
+    "adx_filter": true,
+    "adx_threshold": 25.0,
+    "volume_ratio_max": 0.36
+  },
+  "exit_rules": {
+    "atr_sl_multiplier": 23.0,
+    "atr_period": 60,
+    "trailing_step": 0.2,
+    "max_rr": 4.0,
+    "cooldown_bars": 35,
+    "confirm_bars": 2,
+    "max_hold_bars": 1920,
+    "risk_pct": 0.05
+  },
+  "backtest_metrics_rmultiple": {
+    "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
+    "trades_per_year": 273.3,
+    "years": 4.028964179785535,
+    "total_R": null,
+    "avg_R": null,
+    "win_rate": 0.7708,
+    "profit_factor": 10.57,
+    "max_consec_loss": 4,
+    "risk_scaling_table": {
+      "risk_5pct": {
+        "ann_ret_pct": 211.1,
+        "max_dd_pct": 5.2,
+        "ret_dd": 40.3
+      }
+    }
+  }
+}

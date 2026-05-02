@@ -1,0 +1,19 @@
+﻿{
+    "generated_at_local":  "2026-04-25T17:42:14",
+    "hours":  0.01,
+    "window_start_utc":  "2026-04-25T09:41:30+00:00",
+    "window_end_utc":  "2026-04-25T09:42:06+00:00",
+    "state_path":  ".\\state_live\\state.json",
+    "state_snapshot":  "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\parity_daily\\state_snapshot_20260425_174206.json",
+    "state_snapshot_migrated":  "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\parity_daily\\state_snapshot_20260425_174206_migrated.json",
+    "linked_rate_pct":  0,
+    "invalid_rate_pct":  0,
+    "strict_linked_rate_pct":  0,
+    "duplicate_lifecycle_rows":  0,
+    "linked_rate_threshold":  0,
+    "invalid_rate_threshold":  100,
+    "strict_linked_rate_threshold":  0,
+    "match_lookback_seconds":  259200,
+    "coverage_report":  "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\parity_daily\\coverage_20260425_174206.json",
+    "strict_report":  "C:\\Users\\xqw13\\6celue_v5\\docs\\baselines\\parity_daily\\strict_linked_20260425_174206.json"
+}

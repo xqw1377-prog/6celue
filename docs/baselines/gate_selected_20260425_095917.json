@@ -1,0 +1,30 @@
+{
+  "cutoff_baseline": "C:/Users/xqw13/6celue_v5/docs/baselines/run24_baseline_20260424_014733.json",
+  "summary": {
+    "ok": 0,
+    "total": 2
+  },
+  "rows": [
+    {
+      "coin": "LINK",
+      "tier": "A2",
+      "tier_rank": 1,
+      "ok": false,
+      "fails": [
+        "WR 73.34% < 76.65%",
+        "PF 10.89 < 12.40",
+        "CL 5 > 4",
+        "年化% 286.2 < 346.7"
+      ]
+    },
+    {
+      "coin": "FET",
+      "tier": "B1",
+      "tier_rank": 2,
+      "ok": false,
+      "fails": [
+        "年化% 390.8 < 397.6"
+      ]
+    }
+  ]
+}

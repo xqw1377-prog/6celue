@@ -1,0 +1,124 @@
+{
+  "params": {
+    "omega_range": [
+      1.25,
+      2.5
+    ],
+    "edge_threshold": 0.0035,
+    "volume_ratio_max": 0.15,
+    "atr_sl_multiplier": 35.0,
+    "trailing_step": 0.15,
+    "max_rr": 1.8,
+    "cooldown_bars": 30,
+    "confirm_bars": 5,
+    "max_hold_bars": 2880
+  },
+  "metrics": {
+    "n_trades": 592,
+    "n_yr": 146.9,
+    "total_R": 64.23,
+    "avg_R": 0.1085,
+    "wr": 0.777,
+    "pf": 11.58,
+    "max_dd_R": 1.04,
+    "max_cl": 3,
+    "ann_pct": 79.7,
+    "dd_pct": 5.2,
+    "r_dd": 15.3
+  },
+  "config": {
+    "strategy_id": "eth02_golden",
+    "display_name": "ETH02 Golden",
+    "version": 5,
+    "status": "fully_optimized",
+    "description": "ETH v5 承载型精调。WR 60.8->73.5%(+12.7%), PF 3.9->8.37, CL 5->3, DD 12.0->5.2%。低频高质量：omega=[1.2,3.0], edge=0.003, vol_max=0.2, atr=30, trail=0.2, cd=20, cf=3。",
+    "lineage": {
+      "base": "eth02_v4",
+      "optimization_method": "V5 ETH 承载型精调: 在高胜率基础上定向提升PF并压低DD",
+      "data_range": "2022-04-07 -> 2026-04-06 (4年, 701,105 bars)",
+      "search_space": "围绕承载候选做PF定向微调: ol [1.0-1.4], oh [2.5-5.0], vol [0.15-0.3], atr [15-30], trail [0.2-0.3], max_rr [2.0-4.0], cd [15-30], cf [2-4]",
+      "selection_criterion": "大资金承载优先: 保持高WR/低CL，同时提升PF并压低DD"
+    },
+    "cost_model": {
+      "fee_per_side": 0.0004,
+      "slippage_per_side": 0.0002,
+      "total_per_side": 0.0006,
+      "round_trip": 0.0012,
+      "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)",
+      "note": "fee=0.04% (Binance USDT-M taker) + slip=0.02% (conservative for 3M bars)"
+    },
+    "signal": {
+      "omega_range": [
+        1.25,
+        2.5
+      ],
+      "edge_threshold": 0.0035,
+      "kappa_direction_filter": false,
+      "adx_filter": false,
+      "adx_threshold": 20.0,
+      "volume_ratio_max": 0.15
+    },
+    "exit_rules": {
+      "atr_sl_multiplier": 35.0,
+      "atr_period": 60,
+      "trailing_step": 0.15,
+      "max_rr": 1.8,
+      "cooldown_bars": 30,
+      "confirm_bars": 5,
+      "max_hold_bars": 2880,
+      "risk_pct": 0.05
+    },
+    "backtest_metrics_rmultiple": {
+      "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
+      "trades_per_year": 223.6,
+      "years": 4.0,
+      "total_R": 136.5,
+      "avg_R": 0.1526,
+      "win_rate": 0.7347,
+      "profit_factor": 8.37,
+      "max_consec_loss": 3,
+      "risk_scaling_table": {
+        "risk_5pct": {
+          "ann_ret_pct": 344.8,
+          "max_dd_pct": 5.2,
+          "ret_dd": 66.0
+        }
+      }
+    },
+    "vs_previous": {
+      "v4_with_cost": {
+        "atr": 12.0,
+        "trail": 0.5,
+        "n_yr": 597,
+        "ann_pct": 637,
+        "dd_pct": 16.2,
+        "r_dd": 39.5,
+        "wr": 0.572,
+        "max_cl": 8,
+        "note": "V4基线"
+      },
+      "v5_old": {
+        "atr": 12.0,
+        "trail": 0.5,
+        "n_yr": 533,
+        "ann_pct": 676,
+        "dd_pct": 13.0,
+        "r_dd": 51.9,
+        "wr": 0.608,
+        "max_cl": 7,
+        "note": "V5旧版"
+      },
+      "v5_new": {
+        "atr": 30.0,
+        "trail": 0.2,
+        "n_yr": 223.6,
+        "ann_pct": 344.8,
+        "dd_pct": 5.2,
+        "r_dd": 66.0,
+        "wr": 0.7347,
+        "max_cl": 3,
+        "note": "V5承载版, PF显著提升且DD明显下降"
+      }
+    }
+  }
+}

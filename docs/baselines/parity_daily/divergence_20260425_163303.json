@@ -1,0 +1,1314 @@
+{
+  "generated_at_utc": "2026-04-25T08:33:56.888986+00:00",
+  "window_hours": 1.0,
+  "window_start_utc": "2026-04-25T07:33:35.870445+00:00",
+  "window_end_utc": "2026-04-25T08:33:35.870445+00:00",
+  "rows": [
+    {
+      "coin": "BTC",
+      "symbol": "BTCUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 0.500)",
+          479
+        ],
+        [
+          "Omega_Below_Threshold (0.21 <= 0.500)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.50 <= 0.500)",
+          1
+        ],
+        [
+          "Kappa_Filter_Rejected (kappa_mom5=0.059634 > 0)",
+          1
+        ],
+        [
+          "Kappa_Filter_Rejected (kappa_mom5=0.029691 > 0)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "HYPE",
+      "symbol": "HYPEUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 2.000)",
+          479
+        ],
+        [
+          "No_Edge_Trigger",
+          8
+        ],
+        [
+          "Omega_Below_Threshold (0.12 <= 2.000)",
+          2
+        ],
+        [
+          "Omega_Below_Threshold (0.32 <= 2.000)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (1.03 <= 2.000)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.63 <= 2.000)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.31 <= 2.000)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (1.20 <= 2.000)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.79 <= 2.000)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (1.04 <= 2.000)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (1.59 <= 2.000)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.74 <= 2.000)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "ENA",
+      "symbol": "ENAUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 1.600)",
+          479
+        ],
+        [
+          "Omega_Below_Threshold (0.72 <= 1.600)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "LINK",
+      "symbol": "LINKUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "pending",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [
+        [
+          "(empty)",
+          1
+        ]
+      ],
+      "top_live_filter_reasons": [],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 1.300)",
+          479
+        ],
+        [
+          "Omega_Below_Threshold (0.78 <= 1.300)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.73 <= 1.300)",
+          1
+        ],
+        [
+          "Volume_Ratio_Too_High (0.76 >= 0.4)",
+          1
+        ],
+        [
+          "Volume_Ratio_Too_High (0.72 >= 0.4)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.63 <= 1.300)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.34 <= 1.300)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (1.09 <= 1.300)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.00 <= 1.300)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.28 <= 1.300)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.38 <= 1.300)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.35 <= 1.300)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "AAVE",
+      "symbol": "AAVEUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "executed",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 1.600)",
+          479
+        ],
+        [
+          "No_Edge_Trigger",
+          2
+        ],
+        [
+          "Omega_Below_Threshold (1.03 <= 1.600)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (1.04 <= 1.600)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.35 <= 1.600)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.76 <= 1.600)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.79 <= 1.600)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.45 <= 1.600)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (1.36 <= 1.600)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (1.32 <= 1.600)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "DOGE",
+      "symbol": "DOGEUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 1.425)",
+          479
+        ],
+        [
+          "Omega_Below_Threshold (0.00 <= 1.425)",
+          9
+        ],
+        [
+          "RVR_Event_Detected",
+          4
+        ],
+        [
+          "Omega_Below_Threshold (0.41 <= 1.425)",
+          3
+        ],
+        [
+          "Omega_Below_Threshold (0.27 <= 1.425)",
+          3
+        ],
+        [
+          "Omega_Below_Threshold (0.32 <= 1.425)",
+          3
+        ],
+        [
+          "Omega_Below_Threshold (0.66 <= 1.425)",
+          3
+        ],
+        [
+          "Volume_Ratio_Too_High (0.43 >= 0.35)",
+          2
+        ],
+        [
+          "Omega_Below_Threshold (0.39 <= 1.425)",
+          2
+        ],
+        [
+          "Volume_Ratio_Too_High (1.38 >= 0.35)",
+          2
+        ],
+        [
+          "Omega_Below_Threshold (0.81 <= 1.425)",
+          2
+        ],
+        [
+          "Omega_Below_Threshold (0.53 <= 1.425)",
+          2
+        ]
+      ]
+    },
+    {
+      "coin": "ADA",
+      "symbol": "ADAUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "filtered",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [
+        [
+          "(empty)",
+          18
+        ]
+      ],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 1.000)",
+          479
+        ],
+        [
+          "Omega_Below_Threshold (0.00 <= 1.000)",
+          25
+        ],
+        [
+          "Volume_Ratio_Too_High (0.50 >= 0.2)",
+          3
+        ],
+        [
+          "Omega_Below_Threshold (0.88 <= 1.000)",
+          3
+        ],
+        [
+          "Volume_Ratio_Too_High (1.03 >= 0.2)",
+          2
+        ],
+        [
+          "Omega_Below_Threshold (0.48 <= 1.000)",
+          2
+        ],
+        [
+          "Volume_Ratio_Too_High (0.36 >= 0.2)",
+          2
+        ],
+        [
+          "Volume_Ratio_Too_High (0.75 >= 0.2)",
+          2
+        ],
+        [
+          "Omega_Below_Threshold (0.60 <= 1.000)",
+          2
+        ],
+        [
+          "Volume_Ratio_Too_High (1.10 >= 0.2)",
+          2
+        ],
+        [
+          "Volume_Ratio_Too_High (0.54 >= 0.2)",
+          2
+        ],
+        [
+          "Volume_Ratio_Too_High (0.47 >= 0.2)",
+          2
+        ]
+      ]
+    },
+    {
+      "coin": "XMR",
+      "symbol": "XMRUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "filtered",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [
+        [
+          "(empty)",
+          5
+        ]
+      ],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 0.900)",
+          479
+        ],
+        [
+          "Omega_Below_Threshold (0.33 <= 0.900)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.49 <= 0.900)",
+          1
+        ],
+        [
+          "Volume_Ratio_Too_High (1.16 >= 0.55)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.58 <= 0.900)",
+          1
+        ],
+        [
+          "Volume_Ratio_Too_High (0.57 >= 0.55)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.30 <= 0.900)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.20 <= 0.900)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "SUI",
+      "symbol": "SUIUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "pending",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [
+        [
+          "(empty)",
+          3
+        ]
+      ],
+      "top_live_filter_reasons": [
+        [
+          "(empty)",
+          1
+        ]
+      ],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 1.200)",
+          479
+        ]
+      ]
+    },
+    {
+      "coin": "FET",
+      "symbol": "FETUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 0.900)",
+          479
+        ],
+        [
+          "No_Edge_Trigger",
+          15
+        ],
+        [
+          "Omega_Below_Threshold (0.00 <= 0.900)",
+          7
+        ],
+        [
+          "Omega_Below_Threshold (0.74 <= 0.900)",
+          2
+        ],
+        [
+          "Volume_Ratio_Too_High (0.72 >= 0.7)",
+          2
+        ],
+        [
+          "Volume_Ratio_Too_High (0.91 >= 0.7)",
+          1
+        ],
+        [
+          "Volume_Ratio_Too_High (0.71 >= 0.7)",
+          1
+        ],
+        [
+          "Volume_Ratio_Too_High (0.79 >= 0.7)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.90 <= 0.900)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.66 <= 0.900)",
+          1
+        ],
+        [
+          "VPE_TREND_EXPANSION: SHORT blocked (v=0.48 k=1.83 e=2.64 rr20=0.85 consec=0)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.19 <= 0.900)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "ORDI",
+      "symbol": "ORDIUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "filtered",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [
+        [
+          "(empty)",
+          2
+        ]
+      ],
+      "top_live_filter_reasons": [
+        [
+          "(empty)",
+          9
+        ]
+      ],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 0.800)",
+          479
+        ],
+        [
+          "Omega_Below_Threshold (0.30 <= 0.800)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "SOL",
+      "symbol": "SOLUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "filtered",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [
+        [
+          "(empty)",
+          1
+        ]
+      ],
+      "top_live_filter_reasons": [
+        [
+          "(empty)",
+          14
+        ]
+      ],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 1.200)",
+          479
+        ],
+        [
+          "Omega_Below_Threshold (0.00 <= 1.200)",
+          19
+        ],
+        [
+          "Omega_Below_Threshold (0.41 <= 1.200)",
+          8
+        ],
+        [
+          "Omega_Below_Threshold (0.12 <= 1.200)",
+          6
+        ],
+        [
+          "No_Edge_Trigger",
+          6
+        ],
+        [
+          "Volume_Ratio_Too_High (0.46 >= 0.2)",
+          5
+        ],
+        [
+          "Omega_Below_Threshold (0.77 <= 1.200)",
+          5
+        ],
+        [
+          "Omega_Below_Threshold (0.31 <= 1.200)",
+          5
+        ],
+        [
+          "Omega_Below_Threshold (0.34 <= 1.200)",
+          4
+        ],
+        [
+          "Omega_Below_Threshold (0.83 <= 1.200)",
+          4
+        ],
+        [
+          "Omega_Below_Threshold (0.92 <= 1.200)",
+          4
+        ],
+        [
+          "Omega_Below_Threshold (1.17 <= 1.200)",
+          4
+        ]
+      ]
+    },
+    {
+      "coin": "ETH",
+      "symbol": "ETHUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "filtered",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [
+        [
+          "(empty)",
+          12
+        ]
+      ],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 1.000)",
+          479
+        ],
+        [
+          "Volume_Ratio_Too_High (0.33 >= 0.15)",
+          4
+        ],
+        [
+          "Volume_Ratio_Too_High (0.29 >= 0.15)",
+          3
+        ],
+        [
+          "Volume_Ratio_Too_High (0.41 >= 0.15)",
+          3
+        ],
+        [
+          "Volume_Ratio_Too_High (0.23 >= 0.15)",
+          3
+        ],
+        [
+          "RVR_Event_Detected",
+          3
+        ],
+        [
+          "Omega_Below_Threshold (0.94 <= 1.000)",
+          3
+        ],
+        [
+          "Omega_Below_Threshold (0.39 <= 1.000)",
+          2
+        ],
+        [
+          "Omega_Below_Threshold (0.81 <= 1.000)",
+          2
+        ],
+        [
+          "Volume_Ratio_Too_High (0.42 >= 0.15)",
+          2
+        ],
+        [
+          "Volume_Ratio_Too_High (0.22 >= 0.15)",
+          2
+        ],
+        [
+          "Omega_Below_Threshold (0.05 <= 1.000)",
+          2
+        ]
+      ]
+    },
+    {
+      "coin": "XRP",
+      "symbol": "XRPUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 0.900)",
+          479
+        ],
+        [
+          "Omega_Below_Threshold (0.00 <= 0.900)",
+          2
+        ],
+        [
+          "Omega_Below_Threshold (0.51 <= 0.900)",
+          2
+        ],
+        [
+          "No_Edge_Trigger",
+          2
+        ],
+        [
+          "Omega_Below_Threshold (0.60 <= 0.900)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.36 <= 0.900)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.26 <= 0.900)",
+          1
+        ],
+        [
+          "Volume_Ratio_Too_High (0.73 >= 0.3)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.62 <= 0.900)",
+          1
+        ],
+        [
+          "Volume_Ratio_Too_High (0.65 >= 0.3)",
+          1
+        ],
+        [
+          "Volume_Ratio_Too_High (0.54 >= 0.3)",
+          1
+        ],
+        [
+          "Volume_Ratio_Too_High (0.72 >= 0.3)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "LTC",
+      "symbol": "LTCUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "filtered",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [
+        [
+          "(empty)",
+          1
+        ]
+      ],
+      "top_live_filter_reasons": [
+        [
+          "(empty)",
+          16
+        ]
+      ],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 1.200)",
+          479
+        ],
+        [
+          "Omega_Below_Threshold (0.00 <= 1.200)",
+          3
+        ],
+        [
+          "Omega_Below_Threshold (0.93 <= 1.200)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.71 <= 1.200)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "BCH",
+      "symbol": "BCHUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "filtered",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [
+        [
+          "(empty)",
+          2
+        ]
+      ],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 1.400)",
+          479
+        ],
+        [
+          "Omega_Below_Threshold (0.50 <= 1.400)",
+          2
+        ],
+        [
+          "Omega_Below_Threshold (0.13 <= 1.400)",
+          2
+        ],
+        [
+          "Volume_Ratio_Too_High (1.07 >= 0.8)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.41 <= 1.400)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.48 <= 1.400)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.84 <= 1.400)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (1.32 <= 1.400)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.43 <= 1.400)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.09 <= 1.400)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.35 <= 1.400)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.26 <= 1.400)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "NEAR",
+      "symbol": "NEARUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 0.700)",
+          479
+        ],
+        [
+          "Omega_Below_Threshold (0.00 <= 0.700)",
+          3
+        ],
+        [
+          "Volume_Ratio_Too_High (1.32 >= 0.8)",
+          1
+        ],
+        [
+          "Kappa_Filter_Rejected (kappa_mom5=0.000000 > 0)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.46 <= 0.700)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "TAO",
+      "symbol": "TAOUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 1.600)",
+          479
+        ],
+        [
+          "No_Edge_Trigger",
+          1
+        ],
+        [
+          "VPE_TREND_EXPANSION: SHORT blocked (v=0.54 k=1.67 e=2.15 rr20=0.47 consec=0)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.11 <= 1.600)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.20 <= 1.600)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (1.55 <= 1.600)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.27 <= 1.600)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "AVAX",
+      "symbol": "AVAXUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 1.000)",
+          479
+        ],
+        [
+          "No_Edge_Trigger",
+          12
+        ],
+        [
+          "Omega_Below_Threshold (0.47 <= 1.000)",
+          2
+        ],
+        [
+          "Volume_Ratio_Too_High (1.73 >= 0.45)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.96 <= 1.000)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.33 <= 1.000)",
+          1
+        ],
+        [
+          "Volume_Ratio_Too_High (0.49 >= 0.45)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.84 <= 1.000)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.75 <= 1.000)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.35 <= 1.000)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.86 <= 1.000)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.50 <= 1.000)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "WLD",
+      "symbol": "WLDUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "executed",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [
+        [
+          "(empty)",
+          1
+        ]
+      ],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 0.700)",
+          479
+        ],
+        [
+          "No_Edge_Trigger",
+          4
+        ],
+        [
+          "Omega_Below_Threshold (0.00 <= 0.700)",
+          2
+        ],
+        [
+          "Omega_Below_Threshold (0.64 <= 0.700)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.55 <= 0.700)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.15 <= 0.700)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "BNB",
+      "symbol": "BNBUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 0.800)",
+          479
+        ],
+        [
+          "Volume_Ratio_Too_High (0.73 >= 0.3)",
+          1
+        ],
+        [
+          "Volume_Ratio_Too_High (0.60 >= 0.3)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.35 <= 0.800)",
+          1
+        ],
+        [
+          "Volume_Ratio_Too_High (0.75 >= 0.3)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.13 <= 0.800)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.44 <= 0.800)",
+          1
+        ],
+        [
+          "Volume_Ratio_Too_High (0.34 >= 0.3)",
+          1
+        ]
+      ]
+    },
+    {
+      "coin": "OP",
+      "symbol": "OPUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "pending",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [
+        [
+          "(empty)",
+          1
+        ]
+      ],
+      "top_live_filter_reasons": [
+        [
+          "(empty)",
+          4
+        ]
+      ],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 1.000)",
+          479
+        ]
+      ]
+    },
+    {
+      "coin": "TIA",
+      "symbol": "TIAUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "pending",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [
+        [
+          "(empty)",
+          6
+        ]
+      ],
+      "top_live_filter_reasons": [],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 0.800)",
+          479
+        ]
+      ]
+    },
+    {
+      "coin": "RENDER",
+      "symbol": "RENDERUSDT",
+      "live_v5_trades": 0,
+      "live_v5_wr_pct": 0.0,
+      "offline_trades": 0,
+      "offline_wr_pct": 0.0,
+      "replay_open_count": 0,
+      "only_offline_entries": 0,
+      "only_replay_entries": 0,
+      "first_offline_only_utc": "",
+      "first_replay_only_utc": "",
+      "live_first_action": "filtered",
+      "live_first_reason": "",
+      "top_live_reject_reasons": [],
+      "top_live_filter_reasons": [
+        [
+          "(empty)",
+          1
+        ]
+      ],
+      "top_replay_reject_reasons": [
+        [
+          "Omega_Below_Threshold (nan <= 1.100)",
+          479
+        ],
+        [
+          "Omega_Below_Threshold (0.00 <= 1.100)",
+          4
+        ],
+        [
+          "No_Edge_Trigger",
+          3
+        ],
+        [
+          "Omega_Below_Threshold (0.97 <= 1.100)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.39 <= 1.100)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.94 <= 1.100)",
+          1
+        ],
+        [
+          "VPE_TREND_EXPANSION: SHORT blocked (v=0.37 k=1.47 e=2.68 rr20=0.37 consec=0)",
+          1
+        ],
+        [
+          "Volume_Ratio_Too_High (1.28 >= 0.805)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.77 <= 1.100)",
+          1
+        ],
+        [
+          "Omega_Below_Threshold (0.45 <= 1.100)",
+          1
+        ]
+      ]
+    }
+  ]
+}
