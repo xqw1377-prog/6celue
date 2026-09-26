@@ -1,0 +1,79 @@
+version: '3.8'
+
+services:
+
+  spes:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: spes-live
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - MODE=LIVE
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ../state_live:/app/state_live
+      - ../outputs:/app/outputs
+      - ../logs:/app/logs
+      - ../config:/app/config
+      - ../data:/app/data
+    ports:
+      - "8501:8501"  # Dashboard
+    networks:
+      - spes-net
+
+  spes-shadow:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: spes-shadow
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - MODE=SHADOW
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ../state_live:/app/state_live
+      - ../outputs:/app/outputs
+      - ../logs:/app/logs
+      - ../config:/app/config
+      - ../data:/app/data
+    networks:
+      - spes-net
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: spes-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitor/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    networks:
+      - spes-net
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: spes-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitor/grafana-dashboards:/etc/grafana/provisioning/dashboards
+    depends_on:
+      - prometheus
+    networks:
+      - spes-net
+
+volumes:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  spes-net:
+    driver: bridge

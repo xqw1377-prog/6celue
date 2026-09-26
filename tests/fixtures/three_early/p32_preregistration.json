@@ -1,0 +1,62 @@
+{
+  "diagnostic_version": "three-early-p32-shadow-v1-20260911",
+  "parent_baseline": "three-early-p3-diagnostic-v1-20260911",
+  "p3_archive": "analysis/three_early_p3_20260911/p3_archive_manifest.json",
+  "status": "SHADOW_REVISION",
+  "extension_replacement": "HOLD",
+  "formal_oos_evaluation": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED",
+  "revision_flags": {
+    "arm_multistep_same_transaction": true,
+    "early_prearm_registration": true,
+    "idempotent_same_asof_reevaluation": true,
+    "strength_from_persistence_axis": true,
+    "acceleration_gates_new_starter_opportunities": true,
+    "propagation_split_coverage_hold_vs_expanding": true,
+    "reload_bypasses_acceleration_gate": true
+  },
+  "data": {
+    "pressure_dataset": "tests/fixtures/three_early/incident_20260910_2054_market.jsonl.gz",
+    "cross_market_dataset": "tests/fixtures/three_early/p3_cross_market_20260907_11.jsonl.gz",
+    "incident_fixture": "tests/fixtures/three_early/incident_20260910_2054.json",
+    "arrival_mode": "DELAY_ASSUMPTION_REPLAY",
+    "assumed_arrival_delay_ms": 1000
+  },
+  "windows": {
+    "incident_arm_window_start_utc": "2026-09-10T12:30:00Z",
+    "incident_arm_window_end_utc": "2026-09-10T13:15:00Z",
+    "legacy_fast_probe_ms": 1789044844466,
+    "checkpoint_minutes": 15
+  },
+  "diagnostic_thresholds": {
+    "building_score": 55.0,
+    "early_confirmed_score": 70.0,
+    "clear_score": 78.0,
+    "extension_candidate_score": 70.0,
+    "minimum_evidence_families": ["structure", "propagation_hold", "behavior"],
+    "evidence_persistence_checkpoints": 2,
+    "operational_breakout_atr": 0.15,
+    "fresh_breakout_checkpoints": 2,
+    "effective_atr_median_floor": 0.6,
+    "squeeze_release_first_checkpoints": 2,
+    "squeeze_release_extension_factor": 0.65,
+    "acceleration_gate_score": 22.0,
+    "prearm_min_persistence_score": 55.0,
+    "prearm_requires_structure": true
+  },
+  "experiments": [
+    "P3_BASELINE",
+    "P32_ARM_ONLY",
+    "P32_STRENGTH_ONLY",
+    "P32_COMBINED"
+  ],
+  "isolated_2054": {
+    "purpose": "Extension and symbol position blocking without prior arm consumption",
+    "arm_start": "DISARMED",
+    "no_prior_checkpoint_history": true
+  },
+  "sample_role": {
+    "incident_20260910": "REGRESSION_ONLY"
+  }
+}

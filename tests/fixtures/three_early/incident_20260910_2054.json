@@ -1,0 +1,45 @@
+{
+  "incident_id": "20260910T2051_2054_FAST_PROBE_SHORT",
+  "display_timezone": "UTC+8",
+  "impulse_bar_ts_ms": 1789044660000,
+  "window_start_utc": "2026-09-10T12:51:00Z",
+  "window_end_utc": "2026-09-10T12:55:00Z",
+  "events": [
+    {
+      "ts": 1789044844.4664845,
+      "stage": "signal",
+      "event": "INTENT_CREATED",
+      "symbol": "RENDERUSDT",
+      "side": "SHORT",
+      "reason": "RENDERUSDT|TREND|FAST_PROBE|RENDERUSDT|SHORT|1789044660000|SHORT|major-trend-fast-v1",
+      "client_order_id": "V5Oc0739a72dc471332593ef9d67fca7ea",
+      "order_id": 0,
+      "position_lifecycle_id": "V5Oc0739a72dc471332593ef9d67fca7ea",
+      "bar_ts_ms": 1789044660000
+    },
+    {
+      "ts": 1789044851.7468078,
+      "stage": "signal",
+      "event": "INTENT_CREATED",
+      "symbol": "LTCUSDT",
+      "side": "SHORT",
+      "reason": "LTCUSDT|TREND|FAST_PROBE|LTCUSDT|SHORT|1789044660000|SHORT|major-trend-fast-v1",
+      "client_order_id": "V5O42608529f3ed1817238c80ff96fc29f",
+      "order_id": 0,
+      "position_lifecycle_id": "V5O42608529f3ed1817238c80ff96fc29f",
+      "bar_ts_ms": 1789044660000
+    },
+    {
+      "ts": 1789044853.844165,
+      "stage": "signal",
+      "event": "INTENT_CREATED",
+      "symbol": "OPUSDT",
+      "side": "SHORT",
+      "reason": "OPUSDT|TREND|FAST_PROBE|OPUSDT|SHORT|1789044660000|SHORT|major-trend-fast-v1",
+      "client_order_id": "V5O8977c2234bce63ee9ec5f50a65ec7d4",
+      "order_id": 0,
+      "position_lifecycle_id": "V5O8977c2234bce63ee9ec5f50a65ec7d4",
+      "bar_ts_ms": 1789044660000
+    }
+  ]
+}

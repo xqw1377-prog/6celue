@@ -11,6 +11,7 @@ Usage:
 import argparse
 import asyncio
 import json
+import os
 import time
 import traceback
 from pathlib import Path
@@ -22,18 +23,16 @@ import pyarrow.parquet as pq
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 SYNC_STATUS_PATH = DATA_DIR / "sync_status.json"
+try:
+    from dotenv import load_dotenv
 
-DEFAULT_SYMBOLS = [
-    "ADAUSDT",
-    "LINKUSDT",
-    "LTCUSDT",
-    "AVAXUSDT",
-    "HYPEUSDT",
-    "ORDIUSDT",
-    "TIAUSDT",
-    "ENAUSDT",
-    "RENDERUSDT",
-]
+    load_dotenv(ROOT / ".env")
+except Exception:
+    pass
+
+from engine.coin_registry import sync_default_symbols
+
+DEFAULT_SYMBOLS = sync_default_symbols()
 
 KLINE_SCHEMA = pa.schema([
     ("timestamp", pa.int64()),

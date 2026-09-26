@@ -1,0 +1,35 @@
+{
+  "diagnostic_version": "three-early-p36-canonical-corpus-v1-20260911",
+  "parent_p35": "three-early-p35-reachability-v1-20260911",
+  "status": "CANONICAL_EVENT_CORPUS",
+  "parameter_changes": "HOLD",
+  "arm_selection": "HOLD",
+  "extension_selection": "HOLD",
+  "extension_replacement": "HOLD",
+  "formal_oos_evaluation": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED",
+  "label_order": [
+    "register_structure",
+    "same_side_runtime_breakout",
+    "future_window_continuation_or_false_break"
+  ],
+  "rules": {
+    "no_trend_without_same_side_runtime_breakout": true,
+    "one_observation_window_one_authority": true,
+    "warmup_does_not_create_a_second_event": true,
+    "do_not_change_build_persistence_arm_extension": true
+  },
+  "coverage_gates": {
+    "TREND_UP": 10,
+    "TREND_DOWN": 10,
+    "FALSE_BREAK": 10,
+    "CHOP_OR_UNTRIGGERED": 10,
+    "SIPHON": 5,
+    "PULLBACK_CONTINUATION_UP": 5,
+    "PULLBACK_CONTINUATION_DOWN": 5
+  },
+  "if_gates_fail": "CORPUS_INSUFFICIENT",
+  "persistence_clocks": "RECORD_ONLY",
+  "sample_role": "DEV_AND_VALIDATION_NOT_OOS"
+}

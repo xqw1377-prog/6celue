@@ -1,0 +1,62 @@
+{
+  "diagnostic_version": "three-early-p36b-hierarchy-v1-20260911",
+  "parent_p36a": "three-early-p36a-independence-v1-20260911",
+  "status": "HIERARCHY_AND_HISTORY_EXTENSION",
+  "parameter_changes": "HOLD",
+  "strength_persistence": "HOLD",
+  "extension": "HOLD",
+  "formal_oos_evaluation": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED",
+  "rules": {
+    "two_level_hierarchy": true,
+    "macro_trend_regime_for_coverage_gate": true,
+    "entry_episode_reported_separately": true,
+    "do_not_use_entry_episodes_for_macro_gate": true,
+    "do_not_loosen_structure_registration_to_hit_gates": true,
+    "reset_events_for_entry_episode": [
+      "confirmed_pullback",
+      "confirmed_compression",
+      "confirmed_chop",
+      "new_registered_structure"
+    ],
+    "new_high_low_not_reset": true,
+    "same_level_recross_not_reset": true,
+    "same_macro_regime_same_split": true,
+    "dynamic_universe_no_survivor_backfill": true
+  },
+  "universe": {
+    "version": "p36b-dynamic-v1-20260911",
+    "core_pool": ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT"],
+    "min_history_days": 90,
+    "liquidity_window_days": 30,
+    "min_median_notional": 5000000.0,
+    "outputs": [
+      "core_pool_sync",
+      "dynamic_market_breadth",
+      "eligible_symbol_count",
+      "universe_version"
+    ]
+  },
+  "span": {
+    "mode": "extended_btc_longest_available",
+    "do_not_use_fixed_24coin_intersection_for_history": true
+  },
+  "macro_coverage_gates": {
+    "TREND_UP": 10,
+    "TREND_DOWN": 10
+  },
+  "split": {
+    "kind": "DEV_TRAIN_VAL_NOT_OOS",
+    "train_fraction": 0.70,
+    "max_evaluation_window_ms": 14400000,
+    "group_by": ["macro_regime_id", "event_cluster_id"]
+  },
+  "p36a_regression_set": {
+    "n_selected": 50,
+    "independent_trend_clusters": 6,
+    "not_valid_for_strength_model": true,
+    "false_candidate_denominator": "full_continuous_monitoring_days"
+  },
+  "p37": "HOLD_UNTIL_MACRO_COVERAGE_PASS_AND_ZERO_LEAKAGE"
+}

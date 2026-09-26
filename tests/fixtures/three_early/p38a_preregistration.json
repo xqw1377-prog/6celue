@@ -1,0 +1,51 @@
+{
+  "diagnostic_version": "three-early-p38a-asof-data-metric-repair-v1-20260911",
+  "parent_p38": "three-early-p38-coverage-lateness-v1-20260911",
+  "status": "AS_OF_DATA_AND_METRIC_REPAIR",
+  "parameter_changes": "HOLD",
+  "no_v0_v3_parameter_changes": true,
+  "preserve_p38_artifact_hash": true,
+  "eligibility_statuses": [
+    "NOT_LISTED_AS_OF",
+    "LISTED_HISTORY_INSUFFICIENT",
+    "SOURCE_HISTORY_MISSING",
+    "SOURCE_GAP",
+    "ELIGIBLE"
+  ],
+  "pool_gates": {
+    "target_btc_complete": "BTCUSDT alone",
+    "core_confirmation_pool_complete": ["ETHUSDT", "SOLUSDT", "BNBUSDT"],
+    "dynamic_breadth_pool_complete": {
+      "min_alts": 4,
+      "do_not_lower_gate": true
+    }
+  },
+  "timing_convention": {
+    "formula": "confirmation_lead_minutes = operational_breakout_time - confirmation_time",
+    "positive": "confirmation before breakout",
+    "negative": "confirmation after breakout",
+    "pre_repair_v2_v3_timing": "TIMING_METRIC_UNVERIFIED"
+  },
+  "late_attribution": {
+    "primary_late_cause": "one per macro",
+    "contributing_late_causes": "multi-label allowed",
+    "update_cadence_max_marginal_minutes": 15
+  },
+  "full_macro_coverage_gates": {
+    "TREND_UP": 10,
+    "TREND_DOWN": 10
+  },
+  "p38a_split_labels": [
+    "DEV_TRAIN",
+    "DEV_VALIDATION_NEW",
+    "PURGED",
+    "EMBARGOED",
+    "DEV_VALIDATION_LEGACY_P37"
+  ],
+  "v4_selection_rule": "new validation fold readable once after V4 rules frozen",
+  "arm_policy": "HOLD",
+  "extension": "HOLD",
+  "formal_oos": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED"
+}

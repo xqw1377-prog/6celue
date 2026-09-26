@@ -36,25 +36,101 @@ def _is_writable_dir(p: Path) -> bool:
         return False
 
 
-_REPO_ROOT = Path(__file__).resolve().parents[1]
+from engine.v5_state_dir import resolve_v5_state_dir
 
-_state_dir_env = (os.environ.get("V5_STATE_DIR") or "").strip()
-if _state_dir_env:
-    STATE_DIR = Path(_state_dir_env)
-    if not STATE_DIR.is_absolute():
-        STATE_DIR = (_REPO_ROOT / STATE_DIR).resolve()
-else:
-    _repo_state_live = _REPO_ROOT / "state_live"
-    if _repo_state_live.is_dir():
-        STATE_DIR = _repo_state_live.resolve()
-    else:
-        _local_appdata = os.environ.get("LOCALAPPDATA")
-        if _local_appdata:
-            STATE_DIR = Path(_local_appdata) / "6celue" / "dashboard_state"
-        else:
-            STATE_DIR = Path.home() / "AppData" / "Local" / "6celue" / "dashboard_state"
+STATE_DIR = resolve_v5_state_dir()
 STATE_DIR.mkdir(parents=True, exist_ok=True)
 EVENT_STATE_PATH = STATE_DIR / "event_state.json"
+STATE_FORMAT_SPLIT_V1 = "split_v1"
+
+
+def _split_state_enabled() -> bool:
+    return str(os.environ.get("V5_SPLIT_STATE", "1") or "1").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _state_sidecar_paths(state_dir: Path) -> dict[str, Path]:
+    d = Path(state_dir)
+    return {
+        "state": d / "state.json",
+        "trades": d / "trades.jsonl",
+        "signals": d / "signals.jsonl",
+        "execution_events": d / "execution_events.jsonl",
+    }
+
+
+def _append_jsonl(path: Path, record: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _read_jsonl_tail(path: Path, max_lines: int) -> list[dict[str, Any]]:
+    if max_lines <= 0 or not path.exists():
+        return []
+    # Seek from EOF. execution_events.jsonl can exceed 100MB; a full scan
+    # on every dashboard refresh freezes Streamlit / drops the websocket.
+    tail_bytes = max(256_000, int(max_lines) * 2048)
+    try:
+        with open(path, "rb") as fb:
+            fb.seek(0, os.SEEK_END)
+            size = int(fb.tell() or 0)
+            start = max(0, size - int(tail_bytes))
+            fb.seek(start, os.SEEK_SET)
+            raw = fb.read()
+        txt = raw.decode("utf-8", errors="ignore")
+    except Exception:
+        return []
+    lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+    if start > 0 and lines:
+        lines = lines[1:]
+    out: list[dict[str, Any]] = []
+    for line in lines[-int(max_lines) :]:
+        try:
+            obj = json.loads(line)
+            if isinstance(obj, dict):
+                out.append(obj)
+        except json.JSONDecodeError:
+            continue
+    return out
+
+
+def _atomic_write_json(path: Path, data: dict[str, Any], *, lock_path: Path | None = None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = lock_path or (path.parent / f"{path.name}.lock")
+    last_err: Exception | None = None
+
+    def _write_replace() -> None:
+        tmp_path = path.parent / f"{path.name}.tmp.{os.getpid()}.{time.time_ns()}"
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, path)
+        except Exception:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+
+    for i in range(60):
+        try:
+            if HAS_FILELOCK:
+                lock.touch(exist_ok=True)
+                fl = filelock.FileLock(lock)
+                with fl.acquire(timeout=5.0):
+                    _write_replace()
+                    return
+            _write_replace()
+            return
+        except Exception as e:
+            last_err = e
+            time.sleep(min(1.0, 0.02 * (i + 1)))
+    if last_err is not None:
+        raise last_err
 
 
 @dataclass
@@ -82,7 +158,9 @@ class TradeRecord:
     exit_price: float = 0.0
     quantity: float = 0.0
     pnl_usd: float = 0.0
+    fee_usd: float = 0.0
     pnl_r: float = 0.0  # R-multiple profit/loss
+    pnl_known: bool = True  # False = exclude from win-rate denominator
     outcome: str = ""  # "tp" or "sl"
     opened_at: float = 0.0
     closed_at: float = 0.0
@@ -92,6 +170,21 @@ class TradeRecord:
     # Parity tracking
     invalid_for_parity: bool = False
     invalid_reason: str = ""
+
+
+def trade_pnl_known(t: Any) -> bool:
+    """Win-rate samples must drop UNKNOWN PnL (phantom flat with no fill/income)."""
+    if t is None:
+        return False
+    flag = getattr(t, "pnl_known", None)
+    if flag is False:
+        return False
+    if isinstance(t, dict) and t.get("pnl_known") is False:
+        return False
+    reason = str(getattr(t, "invalid_reason", "") or (t.get("invalid_reason") if isinstance(t, dict) else "") or "")
+    if reason.startswith("unknown_pnl"):
+        return False
+    return True
 
 
 @dataclass
@@ -152,6 +245,8 @@ class AccountBalance:
     margin_ratio: float = 0.0       # Margin ratio (0-1, >0.8 is dangerous)
     initial_balance: float = 0.0     # Initial balance when system started
     timestamp: float = 0.0
+    sync_ok: bool = False            # True only after a successful exchange account sync
+    sync_error: str = ""             # Last sync error (e.g. -2015); empty when ok
 
 
 @dataclass
@@ -266,9 +361,13 @@ class DashboardState:
     system_start_time: float = 0.0
     last_update: float = 0.0
     dry_run: bool = True
+    parity_window_start_ts: float = 0.0
+    parity_window_reason: str = ""
     # New: account balance
     balance: AccountBalance = field(default_factory=AccountBalance)
     exchange_positions: dict[str, ExchangePosition] = field(default_factory=dict)
+    positions_book_status: str = ""
+    positions_book_ts: float = 0.0
     # New: fund allocation per symbol
     allocations: dict[str, FundAllocation] = field(default_factory=dict)
     allocation_mode: str = "equal"   # "equal", "weighted", "dynamic"
@@ -302,8 +401,83 @@ class StateWriter:
                 self._state = DashboardState(system_start_time=time.time())
         else:
             self._state = DashboardState(system_start_time=time.time())
-        self._max_history = 2000  # Max points per symbol in history
-        self._max_execution_events = int(os.environ.get("V5_MAX_EXECUTION_EVENTS", "8000") or 8000)
+        self._max_history = int(os.environ.get("V5_MAX_HISTORY_POINTS", "1000") or 1000)
+        self._max_execution_events = int(os.environ.get("V5_MAX_EXECUTION_EVENTS", "4000") or 4000)
+        self._trim_loaded_state()
+        self._load_sidecar_records()
+        self._maybe_migrate_monolith_sidecars()
+
+    def _maybe_migrate_monolith_sidecars(self) -> None:
+        """One-time export of in-memory arrays to jsonl when upgrading from monolith state.json."""
+        if not _split_state_enabled():
+            return
+        paths = _state_sidecar_paths(self._dir)
+        if paths["trades"].exists() or paths["signals"].exists() or paths["execution_events"].exists():
+            return
+        if not self._state.trades and not self._state.signals and not self._state.execution_events:
+            return
+        try:
+            for t in self._state.trades:
+                _append_jsonl(paths["trades"], asdict(t))
+            for s in self._state.signals:
+                _append_jsonl(paths["signals"], asdict(s))
+            for ev in self._state.execution_events:
+                if isinstance(ev, dict):
+                    _append_jsonl(paths["execution_events"], ev)
+        except Exception:
+            pass
+
+    def _load_sidecar_records(self) -> None:
+        if not _split_state_enabled():
+            return
+        paths = _state_sidecar_paths(self._dir)
+        max_trades = int(os.environ.get("V5_MAX_TRADES_IN_STATE", "1000") or 1000)
+        max_signals = int(os.environ.get("V5_MAX_SIGNALS_IN_STATE", "3000") or 3000)
+        max_exec = max(100, int(self._max_execution_events))
+        trade_rows = _read_jsonl_tail(paths["trades"], max_trades)
+        signal_rows = _read_jsonl_tail(paths["signals"], max_signals)
+        exec_rows = _read_jsonl_tail(paths["execution_events"], max_exec)
+        try:
+            from engine.live.perf_epoch import load_perf_epoch, trade_in_epoch
+
+            ep = load_perf_epoch(self._dir)
+        except Exception:
+            ep = None
+        if trade_rows:
+            recs = [TradeRecord(**_trade_kwargs(t)) for t in trade_rows]
+            if ep:
+                recs = [t for t in recs if trade_in_epoch(float(getattr(t, "closed_at", 0.0) or 0.0), ep)]
+            self._state.trades = recs
+        elif ep:
+            self._state.trades = []
+        if ep and self._state.balance is not None:
+            try:
+                ini = float(ep.get("initial_balance") or 0.0)
+            except (TypeError, ValueError):
+                ini = 0.0
+            if ini > 0:
+                self._state.balance.initial_balance = ini
+        if signal_rows:
+            self._state.signals = [SignalRecord(**s) for s in signal_rows]
+        if exec_rows:
+            self._state.execution_events = exec_rows
+
+    def _trim_loaded_state(self) -> None:
+        """Keep in-memory state bounded after reload (prevents multi-MB state.json)."""
+        max_trades = int(os.environ.get("V5_MAX_TRADES_IN_STATE", "1000") or 1000)
+        max_signals = int(os.environ.get("V5_MAX_SIGNALS_IN_STATE", "3000") or 3000)
+        max_exec = max(100, int(self._max_execution_events))
+        if len(self._state.trades) > max_trades:
+            self._state.trades = self._state.trades[-max_trades:]
+        if len(self._state.signals) > max_signals:
+            self._state.signals = self._state.signals[-max_signals:]
+        if len(self._state.execution_events) > max_exec:
+            self._state.execution_events = self._state.execution_events[-max_exec:]
+        for sym in list(self._state.omega_history.keys()):
+            pts = self._state.omega_history.get(sym) or []
+            if len(pts) > self._max_history:
+                self._state.omega_history[sym] = pts[-self._max_history :]
+                self._state.price_history[sym] = (self._state.price_history.get(sym) or [])[-self._max_history :]
 
     def record_execution_event(self, rec: dict[str, Any]) -> None:
         """Append one execution audit event (live gate/order/fill/close semantics)."""
@@ -343,29 +517,49 @@ class StateWriter:
                 ev["payload"] = txt
             except Exception:
                 pass
+        try:
+            from engine.live.fill_ledger import is_duplicate_execution_event
+
+            if is_duplicate_execution_event(self._state.execution_events, ev):
+                return
+        except Exception:
+            pass
         self._state.execution_events.append(ev)
         cap = max(100, int(self._max_execution_events))
         if len(self._state.execution_events) > cap:
             self._state.execution_events = self._state.execution_events[-cap:]
+        if _split_state_enabled():
+            try:
+                _append_jsonl(_state_sidecar_paths(self._dir)["execution_events"], ev)
+            except Exception:
+                pass
 
     def _is_duplicate_trade(self, trade: TradeRecord) -> bool:
-        for existing in reversed(self._state.trades):
-            if existing.signal_id == trade.signal_id:
+        # Cheap path: dedup by strong identity keys first (orderId / client_order_id).
+        # Only fall back to the fuzzy (symbol+side+180s+qty+pnl) match against the
+        # most recent window to avoid O(N) scans over the full trade history.
+        in_oid = int(trade.order_id or 0)
+        in_coid = str(trade.client_order_id or "").strip()
+        in_sig = str(trade.signal_id or "").strip()
+        in_closed = float(trade.closed_at or 0.0)
+        # Scan at most the last N recent trades; older ones cannot reasonably
+        # collide with a fresh close under the 180s fuzzy window anyway.
+        recent = self._state.trades[-800:] if len(self._state.trades) > 800 else self._state.trades
+        for existing in reversed(recent):
+            if in_sig and str(existing.signal_id or "").strip() == in_sig:
                 return True
             if existing.symbol != trade.symbol:
                 continue
             # Strong identity keys from exchange: same symbol + same order/client order
             ex_oid = int(existing.order_id or 0)
-            in_oid = int(trade.order_id or 0)
             if ex_oid > 0 and in_oid > 0 and ex_oid == in_oid:
                 return True
             ex_coid = str(existing.client_order_id or "").strip()
-            in_coid = str(trade.client_order_id or "").strip()
             if ex_coid and in_coid and ex_coid == in_coid:
                 return True
             if str(existing.side).upper() != str(trade.side).upper():
                 continue
-            if abs(float(existing.closed_at or 0.0) - float(trade.closed_at or 0.0)) > 180.0:
+            if abs(float(existing.closed_at or 0.0) - in_closed) > 180.0:
                 continue
             if abs(float(existing.quantity or 0.0) - float(trade.quantity or 0.0)) > 1e-9:
                 continue
@@ -392,50 +586,36 @@ class StateWriter:
         if self._is_duplicate_trade(trade):
             return
         self._state.trades.append(trade)
-        if len(self._state.trades) > 2000:
-            self._state.trades = self._state.trades[-2000:]
+        max_trades = int(os.environ.get("V5_MAX_TRADES_IN_STATE", "1000") or 1000)
+        if len(self._state.trades) > max_trades:
+            self._state.trades = self._state.trades[-max_trades:]
+        if _split_state_enabled():
+            try:
+                _append_jsonl(_state_sidecar_paths(self._dir)["trades"], asdict(trade))
+            except Exception:
+                pass
 
     def record_signal(self, signal: SignalRecord) -> None:
         self._state.signals.append(signal)
-        if len(self._state.signals) > 10000:
-            self._state.signals = self._state.signals[-10000:]
+        max_signals = int(os.environ.get("V5_MAX_SIGNALS_IN_STATE", "3000") or 3000)
+        if len(self._state.signals) > max_signals:
+            self._state.signals = self._state.signals[-max_signals:]
+        if _split_state_enabled():
+            try:
+                _append_jsonl(_state_sidecar_paths(self._dir)["signals"], asdict(signal))
+            except Exception:
+                pass
 
     def flush(self) -> None:
         """Write state to disk."""
         with self._flush_lock:
             self._state.last_update = time.time()
-            data = _serialize(self._state)
-            self._dir.mkdir(parents=True, exist_ok=True)
-            path = self._dir / "state.json"
-            tmp_path = self._dir / "state.json.tmp"
-            lock_path = self._dir / "state.json.lock"
-            last_err: Exception | None = None
-            for i in range(20):
-                try:
-                    if HAS_FILELOCK:
-                        try:
-                            lock_path.touch(exist_ok=True)
-                            lock = filelock.FileLock(lock_path)
-                            with lock.acquire(timeout=1.0):
-                                with open(tmp_path, "w", encoding="utf-8") as f:
-                                    json.dump(data, f)
-                                    f.flush()
-                                    os.fsync(f.fileno())
-                                os.replace(tmp_path, path)
-                            return
-                        except Exception:
-                            pass
-                    with open(tmp_path, "w", encoding="utf-8") as f:
-                        json.dump(data, f)
-                        f.flush()
-                        os.fsync(f.fileno())
-                    os.replace(tmp_path, path)
-                    return
-                except Exception as e:
-                    last_err = e
-                    time.sleep(0.05 * (i + 1))
-            if last_err is not None:
-                raise last_err
+            if _split_state_enabled():
+                data = _serialize_hot(self._state)
+            else:
+                data = _serialize(self._state)
+            paths = _state_sidecar_paths(self._dir)
+            _atomic_write_json(paths["state"], data, lock_path=self._dir / "state.json.lock")
             return
 
 
@@ -446,7 +626,8 @@ class StateReader:
         self._dir = Path(state_dir)
 
     def read(self) -> DashboardState | None:
-        path = self._dir / "state.json"
+        paths = _state_sidecar_paths(self._dir)
+        path = paths["state"]
         lock_path = self._dir / "state.json.lock"
         if not path.exists():
             return None
@@ -471,7 +652,42 @@ class StateReader:
                 else:
                     with open(path, encoding="utf-8") as f:
                         data = json.load(f)
-                return _deserialize(data)
+                if isinstance(data, dict):
+                    last_update = data.get("last_update")
+                    if not last_update:
+                        max_ts = 0.0
+                        agents = data.get("agents") or {}
+                        if isinstance(agents, dict):
+                            for snap in agents.values():
+                                if not isinstance(snap, dict):
+                                    continue
+                                try:
+                                    max_ts = max(max_ts, float(snap.get("timestamp") or 0.0))
+                                except (TypeError, ValueError):
+                                    continue
+                        if max_ts <= 0.0:
+                            try:
+                                max_ts = float(path.stat().st_mtime)
+                            except Exception:
+                                max_ts = 0.0
+                        data["last_update"] = float(max_ts)
+                st = _deserialize(data)
+                if _split_state_enabled() or str(data.get("state_format") or "") == STATE_FORMAT_SPLIT_V1:
+                    max_trades = int(os.environ.get("V5_MAX_TRADES_IN_STATE", "1000") or 1000)
+                    max_signals = int(os.environ.get("V5_MAX_SIGNALS_IN_STATE", "3000") or 3000)
+                    max_exec = int(os.environ.get("V5_MAX_EXECUTION_EVENTS", "4000") or 4000)
+                    trade_rows = _read_jsonl_tail(paths["trades"], max_trades)
+                    signal_rows = _read_jsonl_tail(paths["signals"], max_signals)
+                    exec_rows = _read_jsonl_tail(paths["execution_events"], max(100, max_exec))
+                    if trade_rows:
+                        st.trades = [TradeRecord(**_trade_kwargs(t)) for t in trade_rows]
+                    elif not paths["trades"].exists() and data.get("trades"):
+                        pass
+                    if signal_rows:
+                        st.signals = [SignalRecord(**s) for s in signal_rows]
+                    if exec_rows:
+                        st.execution_events = exec_rows
+                return st
             except Exception as e:
                 last_err = e
                 time.sleep(0.03 * (i + 1))
@@ -510,6 +726,7 @@ def _trade_kwargs(t: dict[str, Any]) -> dict[str, Any]:
     }
     int_fields = {"order_id"}
     bool_fields = {"invalid_for_parity"}
+    # pnl_known missing on old rows must stay True (exclude only explicit False)
     float_fields = {
         "open_fill_ts",
         "open_fill_price",
@@ -521,6 +738,7 @@ def _trade_kwargs(t: dict[str, Any]) -> dict[str, Any]:
         "exit_price",
         "quantity",
         "pnl_usd",
+        "fee_usd",
         "pnl_r",
         "opened_at",
         "closed_at",
@@ -540,6 +758,8 @@ def _trade_kwargs(t: dict[str, Any]) -> dict[str, Any]:
     for k in bool_fields:
         v = d.get(k)
         out[k] = bool(v) if v is not None else False
+    pk = d.get("pnl_known")
+    out["pnl_known"] = True if pk is None else bool(pk)
     for k in float_fields:
         v = d.get(k)
         try:
@@ -550,7 +770,17 @@ def _trade_kwargs(t: dict[str, Any]) -> dict[str, Any]:
 
 
 def _serialize(state: DashboardState) -> dict[str, Any]:
+    data = _serialize_hot(state)
+    data["trades"] = [asdict(t) for t in state.trades]
+    data["signals"] = [asdict(s) for s in state.signals]
+    data["execution_events"] = list(state.execution_events or [])
+    data["state_format"] = "monolith"
+    return data
+
+
+def _serialize_hot(state: DashboardState) -> dict[str, Any]:
     return {
+        "state_format": STATE_FORMAT_SPLIT_V1,
         "exchange": state.exchange,
         "fee_rate": state.fee_rate,
         "slippage": state.slippage,
@@ -560,16 +790,18 @@ def _serialize(state: DashboardState) -> dict[str, Any]:
         "last_opt": state.last_opt,
         "runtime_version": state.runtime_version,
         "agents": {k: asdict(v) for k, v in state.agents.items()},
-        "trades": [asdict(t) for t in state.trades],
-        "signals": [asdict(s) for s in state.signals],
         "omega_history": state.omega_history,
         "price_history": state.price_history,
         "realtime_backtests": state.realtime_backtests,
         "system_start_time": state.system_start_time,
         "last_update": state.last_update,
         "dry_run": state.dry_run,
+        "parity_window_start_ts": state.parity_window_start_ts,
+        "parity_window_reason": state.parity_window_reason,
         "balance": asdict(state.balance),
         "exchange_positions": {k: asdict(v) for k, v in state.exchange_positions.items()},
+        "positions_book_status": str(getattr(state, "positions_book_status", "") or ""),
+        "positions_book_ts": float(getattr(state, "positions_book_ts", 0.0) or 0.0),
         "allocations": {k: asdict(v) for k, v in state.allocations.items()},
         "allocation_mode": state.allocation_mode,
         "reviews": [asdict(r) for r in state.reviews],
@@ -577,7 +809,6 @@ def _serialize(state: DashboardState) -> dict[str, Any]:
         "event_state": asdict(state.event_state),
         "global_risk": state.global_risk,
         "daily_universe": state.daily_universe,
-        "execution_events": list(state.execution_events or []),
     }
 
 
@@ -598,6 +829,11 @@ def _deserialize(data: dict[str, Any]) -> DashboardState:
     st.margin_mode = str(data.get("margin_mode") or "")
     st.catalog_id = str(data.get("catalog_id") or "")
     st.param_hash = str(data.get("param_hash") or "")
+    try:
+        st.parity_window_start_ts = float(data.get("parity_window_start_ts") or 0.0)
+    except (TypeError, ValueError):
+        st.parity_window_start_ts = 0.0
+    st.parity_window_reason = str(data.get("parity_window_reason") or "")
     try:
         st.last_opt = float(data.get("last_opt") or 0.0)
     except (TypeError, ValueError):
@@ -635,6 +871,11 @@ def _deserialize(data: dict[str, Any]) -> DashboardState:
         k: ExchangePosition(**v)
         for k, v in data.get("exchange_positions", {}).items()
     }
+    st.positions_book_status = str(data.get("positions_book_status") or "")
+    try:
+        st.positions_book_ts = float(data.get("positions_book_ts") or 0.0)
+    except (TypeError, ValueError):
+        st.positions_book_ts = 0.0
     st.allocations = {
         k: FundAllocation(**v)
         for k, v in data.get("allocations", {}).items()
@@ -654,21 +895,22 @@ def _deserialize(data: dict[str, Any]) -> DashboardState:
 
 
 def read_event_state(state_dir: Path | str = STATE_DIR) -> EventState:
+    """Read event_state.json. Missing/corrupt → UNKNOWN, never mint NORMAL.
+
+    UNKNOWN ≠ NORMAL. This function must not create the file.
+    """
+    from engine.live.boot_governance import REASON_MISSING, REASON_UNREADABLE, unknown_event_state
+
     base_dir = Path(state_dir)
     path = base_dir / EVENT_STATE_PATH.name
     lock_path = base_dir / f"{EVENT_STATE_PATH.name}.lock"
-    base_dir.mkdir(parents=True, exist_ok=True)
     if not path.exists():
-        try:
-            write_event_state(EventState(), state_dir=base_dir)
-        except Exception:
-            return EventState()
+        return unknown_event_state(reason=REASON_MISSING)
     last_err: Exception | None = None
     for i in range(10):
         try:
             if HAS_FILELOCK:
                 try:
-                    base_dir.mkdir(parents=True, exist_ok=True)
                     lock_path.touch(exist_ok=True)
                     lock = filelock.FileLock(lock_path)
                     with lock.acquire(timeout=1.0):
@@ -681,26 +923,52 @@ def read_event_state(state_dir: Path | str = STATE_DIR) -> EventState:
                 with open(path, encoding="utf-8") as f:
                     data = json.load(f)
             if isinstance(data, dict):
-                return EventState(**data)
-            return EventState()
+                try:
+                    es = EventState(**data)
+                except TypeError:
+                    return unknown_event_state(reason=REASON_UNREADABLE)
+                from engine.live.boot_governance import is_known_event_mode
+
+                mode = str(getattr(es, "mode", "") or "").upper().strip()
+                if not is_known_event_mode(mode):
+                    return unknown_event_state(reason="EVENT_STATE_UNKNOWN_MODE")
+                return es
+            return unknown_event_state(reason=REASON_UNREADABLE)
         except (json.JSONDecodeError, OSError, TypeError) as e:
             last_err = e
             time.sleep(0.03 * (i + 1))
     _ = last_err
-    return EventState()
+    return unknown_event_state(reason=REASON_UNREADABLE)
 
 
 def write_event_state(event_state: EventState, state_dir: Path | str = STATE_DIR) -> None:
     base_dir = Path(state_dir)
     base_dir.mkdir(parents=True, exist_ok=True)
     path = base_dir / EVENT_STATE_PATH.name
+    lock_path = base_dir / f"{EVENT_STATE_PATH.name}.lock"
     last_err: Exception | None = None
     for i in range(10):
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(asdict(event_state), f)
-                f.flush()
-                os.fsync(f.fileno())
+            if HAS_FILELOCK:
+                try:
+                    base_dir.mkdir(parents=True, exist_ok=True)
+                    lock_path.touch(exist_ok=True)
+                    lock = filelock.FileLock(lock_path)
+                    with lock.acquire(timeout=1.0):
+                        with open(path, "w", encoding="utf-8") as f:
+                            json.dump(asdict(event_state), f)
+                            f.flush()
+                            os.fsync(f.fileno())
+                except Exception:
+                    with open(path, "w", encoding="utf-8") as f:
+                        json.dump(asdict(event_state), f)
+                        f.flush()
+                        os.fsync(f.fileno())
+            else:
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(asdict(event_state), f)
+                    f.flush()
+                    os.fsync(f.fileno())
             return
         except Exception as e:
             last_err = e
@@ -733,6 +1001,7 @@ def verify_state_stability(state_dir: Path | str = STATE_DIR, duration_sec: int 
     checks: list[dict] = []
     last_update: float | None = None
     success_count = 0
+    reader = StateReader(state_dir=Path(state_dir))
 
     start_time = time.time()
     for idx in range(expected_checks):
@@ -742,9 +1011,8 @@ def verify_state_stability(state_dir: Path | str = STATE_DIR, duration_sec: int 
 
         while time.time() < window_deadline and (time.time() - start_time) <= duration_sec + window_grace_s:
             try:
-                with open(state_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                current_update = float(data.get("last_update", 0) or 0.0)
+                st = reader.read()
+                current_update = float(getattr(st, "last_update", 0.0) or 0.0) if st is not None else 0.0
 
                 if last_update is None:
                     last_update = current_update

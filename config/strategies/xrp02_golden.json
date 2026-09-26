@@ -24,20 +24,20 @@
       0.9,
       6.0
     ],
-    "edge_threshold": 0.003952,
+    "edge_threshold": 0.004347,
     "kappa_direction_filter": false,
     "adx_filter": false,
-    "adx_threshold": 25.0,
+    "adx_threshold": 35.0,
     "volume_ratio_max": 0.32
   },
   "exit_rules": {
-    "atr_sl_multiplier": 25.0,
+    "atr_sl_multiplier": 30,
     "atr_period": 60,
-    "trailing_step": 0.22,
+    "trailing_step": 0.15,
     "max_rr": 2.0,
-    "cooldown_bars": 35,
-    "confirm_bars": 6,
-    "max_hold_bars": 1800,
+    "cooldown_bars": 40,
+    "confirm_bars": 1,
+    "max_hold_bars": 1200,
     "risk_pct": 0.05
   },
   "backtest_metrics_rmultiple": {
@@ -90,6 +90,28 @@
       "wr": 0.7717,
       "max_cl": 4,
       "note": "4年回测：达标约束搜索，WR/PF/DD/CL同步提升"
+    }
+  },
+  "audit_fixes": {
+    "omega_range_restore": {
+      "old": [
+        0.0,
+        9999.0
+      ],
+      "new": [
+        0.9,
+        6.0
+      ],
+      "source": "description",
+      "date": "2026-08-11",
+      "reason": "omega_range was [0,9999] (ineffective); restored optimized threshold to fix live win-rate collapse"
+    },
+    "volume_ratio_max_restore": {
+      "old": 9999.0,
+      "new": 0.32,
+      "source": "strategies_demo_backup",
+      "date": "2026-08-13",
+      "reason": "volume_ratio_max was 9999 (ineffective); restored last optimized threshold to reject high-volume junk signals"
     }
   }
 }

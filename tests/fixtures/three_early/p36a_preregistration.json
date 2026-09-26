@@ -1,0 +1,69 @@
+{
+  "diagnostic_version": "three-early-p36a-independence-v1-20260911",
+  "parent_p36": "three-early-p36-canonical-corpus-v1-20260911",
+  "status": "INDEPENDENCE_AND_LEAKAGE_REPAIR",
+  "parameter_changes": "HOLD",
+  "arm_selection": "HOLD",
+  "extension_selection": "HOLD",
+  "strength_persistence": "HOLD_UNTIL_P36A",
+  "formal_oos_evaluation": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED",
+  "hold_oos_retired": "EXCLUDED_DEV_OVERLAP",
+  "rules": {
+    "keep_all_raw_events": true,
+    "coverage_unit": "event_cluster_id",
+    "one_cluster_one_split": true,
+    "max_one_sample_per_cluster": true,
+    "do_not_change_build_persistence_arm_extension": true,
+    "evaluation_window_participates_in_independence": true
+  },
+  "independence_edges": [
+    "observation_interval_overlap",
+    "observation_inside_other_evaluation",
+    "evaluation_interval_overlap_shared_path",
+    "same_registered_level_without_confirmed_reset",
+    "same_4h_directional_release"
+  ],
+  "reset_allows_new_parent": [
+    "confirmed_chop_or_compression",
+    "opposite_side_structure",
+    "new_registered_level"
+  ],
+  "split": {
+    "kind": "DEV_TRAIN_VAL_NOT_OOS",
+    "train_fraction": 0.70,
+    "max_evaluation_window_ms": 14400000,
+    "purge": "train_end_plus_max_evaluation_window",
+    "embargo": "val_start_after_purge"
+  },
+  "sample": {
+    "algorithm": "stratified_one_per_cluster_v1",
+    "seed": 20260911,
+    "buckets": [
+      "TREND_UP",
+      "TREND_DOWN",
+      "FALSE_BREAK_UP",
+      "FALSE_BREAK_DOWN",
+      "PULLBACK_CONTINUATION_UP",
+      "PULLBACK_CONTINUATION_DOWN",
+      "CHOP",
+      "SIPHON"
+    ],
+    "bucket_caps": {
+      "TREND_UP": 8,
+      "TREND_DOWN": 8,
+      "FALSE_BREAK_UP": 8,
+      "FALSE_BREAK_DOWN": 8,
+      "PULLBACK_CONTINUATION_UP": 8,
+      "PULLBACK_CONTINUATION_DOWN": 8,
+      "CHOP": 8,
+      "SIPHON": 5
+    },
+    "frozen_input_hash": "c626715a7c94c7c0e659884e85117898516d743cd99b146ac6d965e476b73730",
+    "frozen_n_selected": 50,
+    "ids_file": "analysis/three_early_p36a_20260911/p36a_independence_result.json"
+  },
+  "if_independence_gates_fail": "INDEPENDENCE_GATE_FAIL",
+  "p37": "HOLD_UNTIL_P36A"
+}

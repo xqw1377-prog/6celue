@@ -1,0 +1,73 @@
+{
+  "name": "MP1R_DIAGNOSTIC_CONTRACT",
+  "version": "mp1r-20260912",
+  "frozen_before_results": true,
+  "starts_after": "MP1C_CORPUS_FROZEN",
+  "status": "NOT-STARTED",
+  "primary_label": "PREMISE_BROKEN_vs_REVERSION_VALID",
+  "secondary_label": "native_HARMFUL_vs_BENEFICIAL",
+  "forward_regime": "OUTCOME_SIDE_DIAGNOSTIC_ONLY",
+  "forward_regime_may_be_feature": false,
+  "threshold_search": false,
+  "combination_search": false,
+  "score": false,
+  "feature_weighting": false,
+  "machine_learning": false,
+  "preregistered_combo_description_only": [
+    "boundary_migrating_AND_no_pre_signal_reclaim_AND_market_synchrony"
+  ],
+  "preregistered_combo": {
+    "boundary_migrating": "motion_state in DRIFTING_WITH_PRICE, DRIFTING_AGAINST_PRICE",
+    "no_pre_signal_reclaim": "inside_band_ratio_since_touch == 0",
+    "market_synchrony": "marketwide_edge_migration == true",
+    "role": "DESCRIPTION_ONLY_NOT_A_GATE"
+  },
+  "layers": ["R1_UNIVARIATE_SEPARATION", "R2_EARLINESS", "R3_STABILITY"],
+  "earliness_grid_ms": [-3600000, -1800000, -900000, 0],
+  "forbid_post_t0_as_early_evidence": true,
+  "burst_size_is_t0_index_not_early_feature": true,
+  "effect_size": {
+    "primary": "cliffs_delta",
+    "secondary": ["median_shift", "quantile_p25_p75", "cohens_d", "iqr_overlap"],
+    "negligible": 0.147,
+    "medium": 0.33,
+    "large": 0.474,
+    "weak_min": 0.147,
+    "repeatable_min": 0.33,
+    "categorical_rate_gap_min": 0.15
+  },
+  "min_n_arm": 200,
+  "min_n_arm_go": 500,
+  "hypothesized_broken_minus_valid": {
+    "comment": "positive means PREMISE_BROKEN is expected higher than REVERSION_VALID",
+    "boundary_motion_direction_normalized": -1,
+    "reclaim_fraction": -1,
+    "inside_band_ratio_since_touch": -1,
+    "failed_reclaim_count": 1,
+    "new_extreme_count": 1,
+    "same_direction_edge_ratio": 1,
+    "signed_market_return": -1,
+    "relative_residual_direction_normalized": -1
+  },
+  "mp2_go_requires": [
+    "at_least_one_mp1_domain_repeatable_pit_separation",
+    "effect_direction_stable_across_long_short_or_explainable_asymmetry",
+    "signal_present_by_t0_preferably_before",
+    "not_driven_by_one_symbol_one_period_or_missingness",
+    "premise_path_outcome_separation_is_primary"
+  ],
+  "otherwise": {
+    "mp1r": "COMPLETE",
+    "early_premise_information": "NO-EVIDENCE",
+    "mp2": "STOP"
+  },
+  "on_go": {
+    "mp1r": "COMPLETE",
+    "early_premise_information": "EVIDENCE",
+    "mp2": "GO",
+    "implement_abc_gate": false,
+    "live": "DENIED"
+  },
+  "grants_entry_permission": false,
+  "live": "DENIED"
+}

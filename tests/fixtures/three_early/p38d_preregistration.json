@@ -1,0 +1,73 @@
+{
+  "diagnostic_version": "three-early-p38d-eligibility-contract-v1-20260911",
+  "parent_p38c": "eligibility-audit-on-frozen-52",
+  "status": "ELIGIBILITY_CONTRACT_REVISION",
+  "parameter_changes": "HOLD",
+  "do_not_tune_until_coverage_hits_ten": true,
+  "coverage_gates_unchanged": {
+    "TREND_UP": 10,
+    "TREND_DOWN": 10,
+    "note": "minimum coverage for research, not statistical sufficiency"
+  },
+  "layers": {
+    "DATA": "listing, warmup history, continuity, units/time — can we compute features",
+    "EVIDENCE": "core sync + breadth membership — is direction evidence complete",
+    "EXECUTION": "notional, book, slippage, liquidation — can we place an order"
+  },
+  "rule_changes": [
+    {
+      "id": "R1_NOTIONAL_MOVED_TO_EXECUTION",
+      "old": "median 15m USDT notional >= 5e6 over rolling 30d is required for universe ELIGIBLE, including core BNB",
+      "new": "same 5e6 / 15m / 30d gate is EXECUTION layer only; does not fail DATA or EVIDENCE for BTC-direction samples",
+      "rationale": "P3.8C: BNB 45/52 failed this gate with complete history; using an execution-sized notional to veto BTC-direction macros misuses the gate"
+    },
+    {
+      "id": "R2_CORE_MIN_MEMBERS",
+      "old": "core_confirmation_pool_complete = ALL of ETH, SOL, BNB ELIGIBLE (one fail vetoes the pool)",
+      "new": "core_confirmation_pool_complete = at least 2 of {ETH, SOL, BNB} DATA-available; members listed in core_pool_symbols",
+      "rationale": "P3.8C: ETH and SOL were DATA+notional eligible 52/52; BNB liquidity veto should not erase BTC history. min_core_members=2 is pre-registered from that audit, not fitted to 10 macros"
+    },
+    {
+      "id": "R3_CORE_BREADTH_OVERLAP",
+      "old": "ETH/SOL/BNB excluded from alt count",
+      "new": "core symbols may also be breadth members; BTC never is. Score double-counting is HOLD for P3.9+ (do not add core twice into breadth_propagation weight)",
+      "rationale": "user correction after P3.8B: mutex is a contract design error; 4 frozen macros flipped pass→fail solely from this exclusion"
+    },
+    {
+      "id": "R4_BREADTH_COUNT_RETAINED",
+      "old": "alt >= 4 among 5e6-eligible non-BTC symbols, core excluded",
+      "new": "breadth_member_count >= 4 among DATA-available non-BTC symbols, core overlap allowed. Count gate 4 is retained",
+      "rationale": "count floor kept; numerator changes because notional left evidence and overlap is allowed. Not deleted."
+    },
+    {
+      "id": "R5_EXECUTION_BOOK_UNEVALUATED",
+      "old": "not modeled",
+      "new": "historical L2 book, slippage, and liquidation safety = EXECUTION_NOT_EVALUATED on every macro",
+      "rationale": "no historical order book in the parquet corpus; eligibility revision must not pretend execution is proven"
+    }
+  ],
+  "evidence_core": {
+    "core_pool_symbols": ["ETHUSDT", "SOLUSDT", "BNBUSDT"],
+    "min_core_members": 2,
+    "min_core_source": "p38c_symbol_fail_reasons: ETH=52/52, SOL=52/52, BNB_notional=7/52"
+  },
+  "evidence_breadth": {
+    "min_members": 4,
+    "exclude_from_count": ["BTCUSDT"],
+    "include_core_overlap": true,
+    "as_of_only": true,
+    "retain_delisted_exit_records": true
+  },
+  "execution_notional": {
+    "formula": "median(close*volume) on completed 15m bars",
+    "window_days": 30,
+    "threshold": 5000000.0,
+    "unit": "USDT per 15m bar",
+    "blocks_btc_direction_sample": false
+  },
+  "model_parameters": "HOLD",
+  "strength_persistence": "HOLD_UNTIL_EVIDENCE_COVERAGE_PASS",
+  "formal_oos": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED"
+}

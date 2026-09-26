@@ -1,0 +1,72 @@
+{
+  "constraints": {
+    "max_total": 7,
+    "max_same_direction": 4,
+    "allow_tiers": "SAB",
+    "funding_enabled": "1",
+    "slippage_model": "per_coin_golden_cost_model"
+  },
+  "summary": {
+    "executed_opens": 6281,
+    "rejected_opens": 6239,
+    "close_events": 6546,
+    "max_positions_open": 0,
+    "realized_pnl_usd_total": -1320.1234434860705,
+    "total_pnl_usd": 0.0,
+    "total_return_pct": 0.0,
+    "max_dd_pct": 0.0,
+    "portfolio_gate_rejects": {
+      "MaxSameDirection": 2852,
+      "MaxTotalPositions": 2632
+    },
+    "top_reject_reasons": [
+      [
+        "Other",
+        335014
+      ],
+      [
+        "MaxSameDirection",
+        2852
+      ],
+      [
+        "MaxTotalPositions",
+        2632
+      ],
+      [
+        "BTC_MASTER_ONLY",
+        755
+      ]
+    ]
+  },
+  "window": {
+    "start": "2026-07-23T07:20:14+00:00",
+    "end": "2026-08-22T07:20:14+00:00",
+    "hours": 720.0
+  },
+  "symbols": [
+    "HYPEUSDT",
+    "ENAUSDT",
+    "NEARUSDT",
+    "TAOUSDT",
+    "LINKUSDT",
+    "AAVEUSDT",
+    "DOGEUSDT",
+    "ADAUSDT",
+    "XMRUSDT",
+    "SUIUSDT",
+    "FETUSDT",
+    "ORDIUSDT",
+    "SOLUSDT",
+    "ETHUSDT",
+    "XRPUSDT",
+    "LTCUSDT",
+    "AVAXUSDT",
+    "WLDUSDT",
+    "BNBUSDT",
+    "OPUSDT",
+    "TIAUSDT",
+    "RENDERUSDT",
+    "BTCUSDT",
+    "BCHUSDT"
+  ]
+}

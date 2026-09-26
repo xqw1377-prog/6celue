@@ -1,0 +1,69 @@
+{
+  "strategy_id": "tao_02_golden",
+  "display_name": "TAO02 Golden",
+  "version": 5,
+  "status": "fully_optimized",
+  "description": "TAO v5 结构优化（DD=6.1% 达标）。WR=77.7%, PF=16.0, CL=4, DD=6.1%。atr=20+trail=0.25+max_rr=3.0+cd=15+cf=7, omega=[1.6,8.0], vol_max=0.6, edge=0.006。",
+  "cost_model": {
+    "fee_per_side": 0.0004,
+    "slippage_per_side": 0.0004,
+    "total_per_side": 0.0008,
+    "round_trip": 0.0016,
+    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)"
+  },
+  "signal": {
+    "omega_range": [
+      1.6,
+      8.0
+    ],
+    "volume_ratio_max": 0.6,
+    "edge_threshold": 0.006,
+    "kappa_direction_filter": false,
+    "adx_filter": false,
+    "adx_threshold": 25.0
+  },
+  "exit_rules": {
+    "atr_sl_multiplier": 20,
+    "atr_period": 60,
+    "trailing_step": 0.3,
+    "max_rr": 2.5,
+    "cooldown_bars": 15,
+    "confirm_bars": 5,
+    "max_hold_bars": 2160,
+    "risk_pct": 0.06
+  },
+  "backtest_metrics_rmultiple": {
+    "win_rate": 0.7829,
+    "profit_factor": 11.56,
+    "max_consec_loss": 4,
+    "risk_scaling_table": {
+      "risk_5pct": {
+        "ann_ret_pct": 625.7,
+        "max_dd_pct": 6.3,
+        "ret_dd": 78.4
+      }
+    }
+  },
+  "audit_fixes": {
+    "omega_range_restore": {
+      "old": [
+        0.0,
+        9999.0
+      ],
+      "new": [
+        1.6,
+        8.0
+      ],
+      "source": "description",
+      "date": "2026-08-11",
+      "reason": "omega_range was [0,9999] (ineffective); restored optimized threshold to fix live win-rate collapse"
+    },
+    "volume_ratio_max_restore": {
+      "old": 9999.0,
+      "new": 0.6,
+      "source": "strategies_demo_backup",
+      "date": "2026-08-13",
+      "reason": "volume_ratio_max was 9999 (ineffective); restored last optimized threshold to reject high-volume junk signals"
+    }
+  }
+}

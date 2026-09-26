@@ -24,6 +24,13 @@ import os
 
 logger = logging.getLogger("alpha_override")
 
+
+class MasterDirection:
+    """BTC Master Direction 类型化常量，替代裸字符串比较。"""
+    LONG = "MASTER_LONG"
+    SHORT = "MASTER_SHORT"
+    NEUTRAL = "MASTER_NEUTRAL"
+
 # Use same STATE_DIR as dashboard/state.py for cross-process communication
 _v5_state_dir = os.environ.get("V5_STATE_DIR")
 if _v5_state_dir:
@@ -71,6 +78,11 @@ class BTCDirectionState:
     l_min_4h: float = 0.0
     ema_200: float = 0.0  # 200周期EMA
     ema_50: float = 0.0   # 50周期EMA
+    ema50_4h: float = 0.0
+    ema200_4h: float = 0.0
+    ret_72h: float = 0.0
+    htf_structure: str = ""
+    htf_ready: bool = False
     conflict_count: int = 0
     override_count: int = 0
     timestamp: float = 0.0
@@ -118,9 +130,9 @@ class BTCDirectionManager:
         Get BTC Master Trend based on price momentum, NOT position.
         
         趋势判断逻辑:
-        - EMA50 > EMA200: 多头趋势 (MASTER_LONG)
-        - EMA50 < EMA200: 空头趋势 (MASTER_SHORT)
-        - 数据不足: 中性 (MASTER_NEUTRAL)
+        - EMA50 > EMA200: 多头趋势 (MasterDirection.LONG)
+        - EMA50 < EMA200: 空头趋势 (MasterDirection.SHORT)
+        - 数据不足: 中性 (MasterDirection.NEUTRAL)
         """
         state = cls.get_instance()
         bias_thr = float(os.environ.get("BTC_MASTER_BIAS_THR", "0.01") or 0.01)
@@ -133,31 +145,39 @@ class BTCDirectionManager:
 
             if state.ema_50 > state.ema_200:
                 if state.price > 0 and state.price < state.ema_50:
-                    return "MASTER_NEUTRAL"
+                    return MasterDirection.NEUTRAL
                 if bias_thr > 0 and price_bias < bias_thr:
-                    return "MASTER_NEUTRAL"
-                return "MASTER_LONG"  # 多头趋势
+                    return MasterDirection.NEUTRAL
+                return MasterDirection.LONG  # 多头趋势
             elif state.ema_50 < state.ema_200:
                 if state.price > 0 and state.price > state.ema_50:
-                    return "MASTER_NEUTRAL"
+                    return MasterDirection.NEUTRAL
                 if bias_thr > 0 and price_bias > -bias_thr:
-                    return "MASTER_NEUTRAL"
-                return "MASTER_SHORT"  # 空头趋势
+                    return MasterDirection.NEUTRAL
+                return MasterDirection.SHORT  # 空头趋势
             else:
-                return "MASTER_NEUTRAL"  # 中性
+                return MasterDirection.NEUTRAL  # 中性
         
         # 数据不足时回退到趋势偏见判断
         trend = cls.get_trend_bias()
         if trend == "BULLISH":
-            return "MASTER_LONG"
+            return MasterDirection.LONG
         elif trend == "BEARISH":
-            return "MASTER_SHORT"
+            return MasterDirection.SHORT
         else:
-            return "MASTER_NEUTRAL"
+            return MasterDirection.NEUTRAL
     
-    # V5 Live Stable: BTC master ready 判定
-    # EMA50 & EMA200 均已初始化 (非零) + 最近连续 N_READY 根 3m bar 有效 close
     N_READY_BARS: int = 200
+
+    @classmethod
+    def _ready_bars_required(cls) -> int:
+        try:
+            v = int(float(os.environ.get("BTC_MASTER_READY_BARS", str(int(cls.N_READY_BARS))) or cls.N_READY_BARS))
+        except Exception:
+            v = int(cls.N_READY_BARS)
+        if v < 20:
+            v = 20
+        return int(v)
 
     @classmethod
     def is_master_ready(cls) -> bool:
@@ -172,7 +192,7 @@ class BTCDirectionManager:
             return False
         if state.price <= 0:
             return False
-        if state.valid_bar_count < cls.N_READY_BARS:
+        if state.valid_bar_count < cls._ready_bars_required():
             return False
         return True
 
@@ -185,7 +205,7 @@ class BTCDirectionManager:
             "ema_200": state.ema_200,
             "price": state.price,
             "valid_bar_count": state.valid_bar_count,
-            "required_bars": cls.N_READY_BARS,
+            "required_bars": cls._ready_bars_required(),
         }
 
     @classmethod
@@ -274,6 +294,28 @@ class BTCDirectionManager:
         return {"burst": burst, "ret_pct": round(ret_pct, 3), "bars": bars, "thr_pct": thr_pct}
 
     @classmethod
+    def get_momentum_pct(cls, bars: int = 0) -> Optional[float]:
+        """近 bars 根 3m bar 的 BTC 动量(收益率)，历史不足返回 None。
+
+        bars 默认读 V5_BTC_MOMENTUM_BARS (240 = 12h)。
+        用于极端动量闸门：EMA200 bias 太慢，感知不到 12h 级别的急涨急跌。
+        """
+        if bars <= 0:
+            try:
+                bars = int(float(os.environ.get("V5_BTC_MOMENTUM_BARS", "240") or 240))
+            except Exception:
+                bars = 240
+        bars = max(10, min(500, bars))
+        with cls._lock:
+            if len(cls._price_hist) < bars + 1:
+                return None
+            p0 = float(cls._price_hist[-(bars + 1)] or 0.0)
+            p1 = float(cls._price_hist[-1] or 0.0)
+        if p0 <= 0 or p1 <= 0:
+            return None
+        return p1 / p0 - 1.0
+
+    @classmethod
     def get_turnover_exhaustion_state(cls) -> dict:
         lookback = int(float(os.environ.get("BTC_TURNOVER_LOOKBACK_BARS", "20") or 20))
         peak_window = int(float(os.environ.get("BTC_TURNOVER_PEAK_WINDOW", "6") or 6))
@@ -348,17 +390,52 @@ class BTCDirectionManager:
         state = cls.get_instance()
         
         if state.ema_200 <= 0 or state.price <= 0:
-            return "FLAT"  # 数据不足时默认震荡
-        
-        # 计算价格与EMA200的距离比例
+            return "FLAT"
         dist_ratio = (state.price - state.ema_200) / state.ema_200
-        
+
         if dist_ratio > BULLISH_THRESHOLD:
             return "BULLISH"
         elif dist_ratio < BEARISH_THRESHOLD:
             return "BEARISH"
         else:
             return "FLAT"
+
+    @classmethod
+    def update_htf(
+        cls,
+        *,
+        ema50_4h: float = 0.0,
+        ema200_4h: float = 0.0,
+        ret_72h: float = 0.0,
+        structure: str = "",
+        ready: bool = False,
+    ) -> None:
+        state = cls.get_instance()
+        state.ema50_4h = float(ema50_4h or 0.0)
+        state.ema200_4h = float(ema200_4h or 0.0)
+        state.ret_72h = float(ret_72h or 0.0)
+        state.htf_structure = str(structure or "")
+        state.htf_ready = bool(ready)
+
+    @classmethod
+    def get_htf_bias(cls) -> str:
+        state = cls.get_instance()
+        if not state.htf_ready and state.ema200_4h <= 0:
+            return "FLAT"
+        struct = str(state.htf_structure or "").upper()
+        if struct == "HHHL" and state.ret_72h > 0:
+            return "BULLISH"
+        if struct == "LHLL" and state.ret_72h < 0:
+            return "BEARISH"
+        px = float(state.price or 0.0)
+        e200 = float(state.ema200_4h or 0.0)
+        if px > 0 and e200 > 0:
+            dist = (px - e200) / e200
+            if dist > BULLISH_THRESHOLD and state.ret_72h > 0:
+                return "BULLISH"
+            if dist < BEARISH_THRESHOLD and state.ret_72h < 0:
+                return "BEARISH"
+        return "FLAT"
     
     @classmethod
     def is_short_allowed(cls) -> bool:
@@ -371,9 +448,9 @@ class BTCDirectionManager:
         """
         master = cls.get_master_direction()
         state = cls.get_instance()
-        if master == "MASTER_LONG":
+        if master == MasterDirection.LONG:
             return False
-        if master == "MASTER_SHORT":
+        if master == MasterDirection.SHORT:
             return True
         return state.omega >= BTC_OMEGA_NEUTRAL_HIGH
     
@@ -388,9 +465,9 @@ class BTCDirectionManager:
         """
         master = cls.get_master_direction()
         state = cls.get_instance()
-        if master == "MASTER_SHORT":
+        if master == MasterDirection.SHORT:
             return False
-        if master == "MASTER_LONG":
+        if master == MasterDirection.LONG:
             return True
         return state.omega >= BTC_OMEGA_NEUTRAL_HIGH
     
@@ -494,10 +571,10 @@ def check_alpha_override(
 
     # ========== 以下是原有的逆向税收机制 ==========
     # Get BTC Master Trend based on actual position
-    btc_master = BTCDirectionManager.get_master_direction()  # MASTER_LONG, MASTER_SHORT, MASTER_NEUTRAL
+    btc_master = BTCDirectionManager.get_master_direction()  # MasterDirection.LONG/SHORT/NEUTRAL
     
     # If BTC is neutral (no position), don't apply penalty
-    if btc_master == "MASTER_NEUTRAL":
+    if btc_master == MasterDirection.NEUTRAL:
         return {
             "allowed": True,
             "adjusted_edge": edge_threshold,
@@ -507,7 +584,7 @@ def check_alpha_override(
         }
     
     # Map BTC Master Trend to signal direction (基于EMA趋势，不是持仓)
-    btc_trend = "LONG" if btc_master == "MASTER_LONG" else "SHORT"
+    btc_trend = "LONG" if btc_master == MasterDirection.LONG else "SHORT"
     
     # No target direction
     if target_direction == "FLAT":

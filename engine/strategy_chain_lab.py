@@ -90,5 +90,8 @@ def collect_open_factors(trader: V4LiveTrader, side_s: str, tier: str, omega: fl
         "open_l_min_4h": coerce_float(getattr(trader, "_cur_l_min_4h", 0.0), 0.0),
         "open_is_event": bool(getattr(trader, "_cur_is_event", False)),
         "open_vpe_decision": str(getattr(trader, "_last_vpe_decision", "") or ""),
+        "open_regime_score": coerce_float(getattr(trader, "_cur_regime_score", 0.0), 0.0),
+        "open_regime_velocity": coerce_float(getattr(trader, "_cur_regime_velocity", 0.0), 0.0),
+        "open_regime_acceleration": coerce_float(getattr(trader, "_cur_regime_volatility", 0.0), 0.0),
     }
 

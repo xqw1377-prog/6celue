@@ -21,31 +21,31 @@
   },
   "signal": {
     "omega_range": [
-      0.5,
-      4.0
+      1.0,
+      900.0
     ],
-    "volume_ratio_max": 1.0,
-    "edge_threshold": 0.005,
+    "volume_ratio_max": 0.85,
+    "edge_threshold": 0.004,
     "kappa_direction_filter": true,
     "adx_filter": false,
-    "adx_threshold": 25.0
+    "adx_threshold": 22.0
   },
   "exit_rules": {
-    "atr_sl_multiplier": 30.0,
+    "atr_sl_multiplier": 22.0,
     "atr_period": 60,
-    "trailing_step": 0.25,
+    "trailing_step": 0.22,
     "max_rr": 4.0,
-    "cooldown_bars": 5,
-    "confirm_bars": 8,
-    "max_hold_bars": 2880,
-    "risk_pct": 0.06
+    "cooldown_bars": 25,
+    "confirm_bars": 4,
+    "max_hold_bars": 1440,
+    "risk_pct": 0.05
   },
   "vpe_profile": {
-    "VPE_K_TREND_MIN": 1.45,
-    "VPE_E_TREND_MIN": 1.85,
-    "VPE_V_REV_MIN": 0.95,
-    "VPE_K_REV_MAX": 0.85,
-    "VPE_E_REV_MAX": 0.82
+    "VPE_K_TREND_MIN": 1.4025,
+    "VPE_E_TREND_MIN": 1.8999,
+    "VPE_V_REV_MIN": 0.9166,
+    "VPE_K_REV_MAX": 0.7604,
+    "VPE_E_REV_MAX": 0.7109
   },
   "offline_env": {
     "VPE_VACUUM_ENABLE": 0,
@@ -103,6 +103,43 @@
       "wr": 0.7571,
       "max_cl": 3,
       "note": "V5高胜率承载版, WR突破75%且CL压到3"
+    }
+  },
+  "audit_fixes": {
+    "omega_range_restore": {
+      "old": [
+        0.0,
+        9999.0
+      ],
+      "new": [
+        1.0,
+        3.0
+      ],
+      "source": "description",
+      "date": "2026-08-11",
+      "reason": "omega_range was [0,9999] (ineffective); restored optimized threshold to fix live win-rate collapse"
+    },
+    "volume_ratio_max_restore": {
+      "old": 9999.0,
+      "new": 0.85,
+      "source": "strategies_demo_backup",
+      "date": "2026-08-13",
+      "reason": "volume_ratio_max was 9999 (ineffective); restored last optimized threshold to reject high-volume junk signals"
+    },
+    "2026-08-15_scan": {
+      "source": "freq_wr_return_scan",
+      "best_exit": {
+        "atr_sl": 22.0,
+        "trail": 0.22,
+        "max_rr": 4.0,
+        "cooldown": 25,
+        "confirm": 4
+      },
+      "best_signal": {
+        "edge": 0.004,
+        "vol_max": 0.85,
+        "omega_high": 900.0
+      }
     }
   }
 }

@@ -1,0 +1,398 @@
+"""
+V5 Exit Audit Engine — 退出审计引擎
+======================================
+从 APT OS 借鉴: 记录每次退出的完整上下文, 提供分析能力。
+
+核心功能:
+1. 记录每笔退出的完整链路 (信号特征+出场原因+盈亏)
+2. 按退出原因/Omega区间/持仓时间聚合统计
+3. 反馈给 LearningLoop 用于参数优化
+
+用法:
+    from engine.exit_audit import exit_auditor
+    exit_auditor.record_exit(coin, side, pnl_r, exit_reason, omega, hold_bars, ...)
+    summary = exit_auditor.get_summary(hours=24)
+"""
+
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from collections import defaultdict
+from dataclasses import dataclass, field, asdict
+from pathlib import Path
+from typing import Any, Optional
+from statistics import mean, stdev
+
+
+@dataclass
+class ExitRecord:
+    """单笔退出审计记录"""
+    coin: str
+    side: str  # LONG / SHORT
+    exit_reason: str
+    pnl_r: float
+    entry_price: float = 0.0
+    exit_price: float = 0.0
+    hold_bars: int = 0
+    omega: float = 0.0
+    vol_ratio: float = 0.0
+    signal_tier: str = ""
+    stop_loss: float = 0.0
+    entry_ts: float = 0.0
+    exit_ts: float = 0.0
+    source: str = "replay"  # live | replay
+    record_id: str = ""
+    verified: bool = True  # live 平仓需交易所确认后才计入统计
+    
+    def __post_init__(self):
+        if not self.record_id:
+            self.record_id = f"exit_{int(time.time() * 1000000)}_{uuid.uuid4().hex[:6]}"
+        if not self.exit_ts:
+            self.exit_ts = time.time()
+
+    @property
+    def is_win(self) -> bool:
+        return self.pnl_r > 0
+
+    @property
+    def pnl_class(self) -> str:
+        if self.pnl_r >= 2.0: return "BIG_WIN"
+        if self.pnl_r > 0: return "WIN"
+        if self.pnl_r >= -1.0: return "SMALL_LOSS"
+        return "BIG_LOSS"
+
+    @property
+    def omega_bucket(self) -> str:
+        if self.omega <= 0: return "unknown"
+        if self.omega < 0.8: return "low_(<0.8)"
+        if self.omega < 1.5: return "mid_(0.8-1.5)"
+        if self.omega < 3.0: return "high_(1.5-3.0)"
+        return "very_high_(>3.0)"
+
+    def to_dict(self) -> dict:
+        return {
+            "coin": self.coin,
+            "side": self.side,
+            "exit_reason": self.exit_reason,
+            "pnl_r": round(self.pnl_r, 4),
+            "is_win": self.is_win,
+            "pnl_class": self.pnl_class,
+            "hold_bars": self.hold_bars,
+            "omega": round(self.omega, 3),
+            "omega_bucket": self.omega_bucket,
+            "signal_tier": self.signal_tier,
+            "source": self.source,
+            "verified": self.verified,
+            "record_id": self.record_id,
+            "exit_ts": self.exit_ts,
+        }
+
+
+@dataclass
+class ReasonStats:
+    """按退出原因的聚合统计"""
+    reason: str
+    count: int = 0
+    wins: int = 0
+    total_pnl_r: float = 0.0
+    avg_pnl_r: float = 0.0
+    win_rate: float = 0.0
+    avg_hold_bars: float = 0.0
+    hold_bars_list: list[int] = field(default_factory=list)
+    pnl_r_list: list[float] = field(default_factory=list)
+
+    def update(self, r: ExitRecord) -> None:
+        self.count += 1
+        if r.is_win:
+            self.wins += 1
+        self.total_pnl_r += r.pnl_r
+        self.pnl_r_list.append(r.pnl_r)
+        self.hold_bars_list.append(r.hold_bars)
+        self.avg_pnl_r = self.total_pnl_r / self.count
+        self.win_rate = self.wins / self.count if self.count > 0 else 0.0
+        self.avg_hold_bars = mean(self.hold_bars_list) if self.hold_bars_list else 0.0
+
+    def to_dict(self) -> dict:
+        return {
+            "reason": self.reason,
+            "count": self.count,
+            "wins": self.wins,
+            "win_rate": round(self.win_rate, 3),
+            "total_pnl_r": round(self.total_pnl_r, 4),
+            "avg_pnl_r": round(self.avg_pnl_r, 4),
+            "avg_hold_bars": round(self.avg_hold_bars, 1),
+            "pnl_std": round(stdev(self.pnl_r_list), 4) if len(self.pnl_r_list) > 1 else 0.0,
+        }
+
+
+class ExitAuditor:
+    """
+    退出审计器 - 单例模式
+    
+    记录每笔退出的上下文, 按维聚合分析。
+    数据持久化到 JSONL 文件, 支持重启后恢复统计。
+    """
+
+    _instance: Optional["ExitAuditor"] = None
+
+    def __init__(self, max_records: int = 5000):
+        self.max_records = max_records
+        self.records: list[ExitRecord] = []
+        self._by_reason: dict[str, ReasonStats] = {}
+        self._by_omega: dict[str, ReasonStats] = {}
+        self._by_coin: dict[str, ReasonStats] = {}
+        self._log_path: Optional[Path] = None
+        self._log_path_live: Optional[Path] = None
+        self._log_path_replay: Optional[Path] = None
+        # live 平仓在交易所确认前的暂存（防止失败平仓/幽灵仓位污染统计）
+        self._pending: dict[str, ExitRecord] = {}
+        
+        # 初始化日志路径（live / replay 分文件，避免回测污染实盘审计）
+        try:
+            from engine.v5_state_dir import resolve_v5_state_dir
+            st_dir = resolve_v5_state_dir()
+            self._log_path_live = st_dir / "exit_audit_live.jsonl"
+            self._log_path_replay = st_dir / "exit_audit_replay.jsonl"
+            self._log_path = self._log_path_live
+            self._log_path_live.parent.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            base = Path("./shared/vault/stargold")
+            self._log_path_live = base / "exit_audit_live.jsonl"
+            self._log_path_replay = base / "exit_audit_replay.jsonl"
+            self._log_path = self._log_path_live
+            self._log_path_live.parent.mkdir(parents=True, exist_ok=True)
+
+    @classmethod
+    def get_instance(cls) -> "ExitAuditor":
+        if cls._instance is None:
+            cls._instance = cls()
+        return cls._instance
+
+    def record_exit(
+        self,
+        coin: str,
+        side: str,
+        pnl_r: float,
+        exit_reason: str,
+        omega: float = 0.0,
+        vol_ratio: float = 0.0,
+        hold_bars: int = 0,
+        entry_price: float = 0.0,
+        exit_price: float = 0.0,
+        signal_tier: str = "",
+        stop_loss: float = 0.0,
+        entry_ts: float = 0.0,
+        source: str = "replay",
+        verified: bool = True,
+    ) -> ExitRecord:
+        """记录一笔退出。source=live 才写入实盘审计流。
+
+        verified=False（live 交易所未确认）：只进暂存，不进统计、不落 jsonl；
+        随后必须 confirm_exit()（确认后提交）或 void_exit()（作废留痕）。
+        """
+        src = str(source or "replay").strip().lower()
+        if src not in {"live", "replay"}:
+            src = "replay"
+        r = ExitRecord(
+            coin=coin.upper(),
+            side=str(side).upper(),
+            exit_reason=str(exit_reason or "UNKNOWN"),
+            pnl_r=float(pnl_r),
+            entry_price=float(entry_price),
+            exit_price=float(exit_price),
+            hold_bars=int(hold_bars),
+            omega=float(omega) if not (float(omega) != float(omega)) else 0.0,
+            vol_ratio=float(vol_ratio) if not (float(vol_ratio) != float(vol_ratio)) else 0.0,
+            signal_tier=str(signal_tier or ""),
+            stop_loss=float(stop_loss),
+            entry_ts=float(entry_ts),
+            source=src,
+            verified=bool(verified),
+        )
+        if (not r.verified) and src == "live":
+            self._pending[r.coin] = r
+            return r
+        self._commit(r)
+        return r
+
+    def confirm_exit(
+        self,
+        coin: str,
+        *,
+        exit_price: float | None = None,
+        pnl_r: float | None = None,
+    ) -> Optional[ExitRecord]:
+        """交易所确认平仓后提交暂存记录（进统计 + 落盘）。"""
+        key = str(coin or "").upper()
+        r = self._pending.pop(key, None)
+        if r is None:
+            return None
+        if exit_price is not None and float(exit_price) > 0:
+            r.exit_price = float(exit_price)
+        if pnl_r is not None:
+            r.pnl_r = float(pnl_r)
+        r.verified = True
+        self._commit(r)
+        return r
+
+    def void_exit(self, coin: str, reason: str = "") -> Optional[ExitRecord]:
+        """作废未确认的暂存平仓（平仓单失败/幽灵仓位）。只留 forensic 痕迹，不进统计。"""
+        key = str(coin or "").upper()
+        r = self._pending.pop(key, None)
+        if r is None:
+            return None
+        try:
+            path = self._log_path_live if r.source == "live" else self._log_path_replay
+            if path is not None:
+                d = r.to_dict()
+                d["voided"] = True
+                d["void_reason"] = str(reason or "unverified")[:200]
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(d, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+        return r
+
+    def _commit(self, r: ExitRecord) -> None:
+        self.records.append(r)
+        
+        # 更新按退出原因统计
+        reason = r.exit_reason or "UNKNOWN"
+        if reason not in self._by_reason:
+            self._by_reason[reason] = ReasonStats(reason=reason)
+        self._by_reason[reason].update(r)
+        
+        # 更新按Omega区间统计
+        ob = r.omega_bucket
+        if ob not in self._by_omega:
+            self._by_omega[ob] = ReasonStats(reason=ob)
+        self._by_omega[ob].update(r)
+        
+        # 更新按币种统计
+        coin_name = r.coin
+        if coin_name not in self._by_coin:
+            self._by_coin[coin_name] = ReasonStats(reason=coin_name)
+        self._by_coin[coin_name].update(r)
+        
+        # 循环缓冲区
+        if len(self.records) > self.max_records:
+            trim = int(self.max_records * 0.1)
+            self.records = self.records[trim:]
+        
+        # 写日志
+        self._append_log(r)
+
+    def _append_log(self, r: ExitRecord) -> None:
+        try:
+            path = self._log_path_live if r.source == "live" else self._log_path_replay
+            if path is None:
+                path = self._log_path
+            if path is None:
+                return
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(r.to_dict(), ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+
+    def get_summary(self, hours: int = 24) -> dict:
+        """获取指定时间窗口的聚合统计"""
+        cutoff = time.time() - hours * 3600
+        recent = [r for r in self.records if r.exit_ts >= cutoff]
+        
+        wins = sum(1 for r in recent if r.is_win)
+        total = len(recent)
+        
+        return {
+            "window_hours": hours,
+            "total_exits": total,
+            "wins": wins,
+            "win_rate": round(wins / total, 3) if total > 0 else 0.0,
+            "avg_pnl_r": round(mean([r.pnl_r for r in recent]), 4) if recent else 0.0,
+            "by_reason": {
+                k: v.to_dict() for k, v in sorted(
+                    self._by_reason.items(),
+                    key=lambda x: x[1].count,
+                    reverse=True
+                )[:10]
+            },
+            "by_omega": {
+                k: v.to_dict() for k, v in self._by_omega.items()
+            },
+            "by_coin": {
+                k: v.to_dict() for k, v in sorted(
+                    self._by_coin.items(),
+                    key=lambda x: x[1].count,
+                    reverse=True
+                )[:10]
+            },
+        }
+
+    def get_learning_feedback(self) -> dict:
+        """
+        生成学习反馈 - 分析各退出原因的表现, 给出参数调整建议
+        
+        返回:
+        {
+            "win_rate_by_reason": {...},
+            "omega_performance": {...},
+            "suggestions": [...]
+        }
+        """
+        suggestions = []
+        
+        # 分析每类退出原因
+        for reason, stats in self._by_reason.items():
+            if stats.count < 3:
+                continue
+            
+            # 逻辑失效 (LOGIC_KILL) 胜率低 → 检查阈值是否过松
+            if "LOGIC" in reason.upper() and stats.win_rate < 0.3:
+                suggestions.append(
+                    f"LOGIC_KILL win_rate={stats.win_rate:.0%} "
+                    f"(count={stats.count}) → 考虑收紧逻辑失效阈值"
+                )
+            
+            # 时间衰减 (TIME_DECAY) 过多 → 平庸单太多
+            if "TIME" in reason.upper() and stats.count > 10:
+                suggestions.append(
+                    f"TIME_DECAY exits={stats.count} (avg_hold={stats.avg_hold_bars:.0f}bars) "
+                    f"→ 信号质量可能不足, 考虑提高Omega阈值"
+                )
+            
+            # 硬止损 (HARD_STOP/STOP) 亏损大 → 止损位太近
+            if "STOP" in reason.upper() and stats.avg_pnl_r < -0.8:
+                suggestions.append(
+                    f"HARD_STOP avg_pnl={stats.avg_pnl_r:.2f}R "
+                    f"→ 考虑放宽ATR止损倍数"
+                )
+        
+        # 分析Omega区间表现
+        best_omega = None
+        best_wr = 0.0
+        for bucket, stats in self._by_omega.items():
+            if stats.count >= 5 and stats.win_rate > best_wr:
+                best_wr = stats.win_rate
+                best_omega = bucket
+        
+        if best_omega:
+            suggestions.append(
+                f"最佳Omega区间: {best_omega} (WR={best_wr:.0%}, count={stats.count})"
+            )
+        
+        return {
+            "total_records": len(self.records),
+            "suggestions": suggestions,
+        }
+
+    def clear(self) -> None:
+        """清空所有记录"""
+        self.records.clear()
+        self._by_reason.clear()
+        self._by_omega.clear()
+        self._by_coin.clear()
+
+
+# 全局单例
+exit_auditor = ExitAuditor.get_instance()

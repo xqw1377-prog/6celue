@@ -14,9 +14,9 @@
 
 ## 档位间复审（前密后疏）
 
-- `35%~50%`：每 12h 复审一次
-- `50%~70%`：每 24h 复审一次
-- `70%~80%`：每 72h 复审一次
+- `35%~50%`：冷却默认 600s（可配 `V5_HERMES_STOPLOSS_COOLDOWN_35_50_SEC`）
+- `50%~70%`：冷却默认 300s（可配 `V5_HERMES_STOPLOSS_COOLDOWN_50_70_SEC`）
+- 其余档位默认不冷却（档位上跳会立即触发审计）
 
 ## 输出动作
 
@@ -30,9 +30,9 @@
 
 - 10%：KEEP if score>=40，否则 TIGHTEN if score>=25，否则 EXIT
 - 20%：KEEP if score>=55，否则 TIGHTEN if score>=35，否则 EXIT
-- 35%：KEEP if score>=75，否则 TIGHTEN if score>=55，否则 EXIT
+- 35%：强制 EXIT
 - 50%：禁止 KEEP，仅 TIGHTEN if score>=60，否则 EXIT
-- 70%：禁止 KEEP，仅 TIGHTEN if score>=70，否则 EXIT
+- 70%：强制 EXIT
 
 ## 深度区“反弹复位”
 

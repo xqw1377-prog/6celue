@@ -1,0 +1,92 @@
+{
+  "strategy_id": "fet_02_golden",
+  "display_name": "FET02 Golden",
+  "version": 5,
+  "status": "fully_optimized",
+  "description": "FET02 Golden (offline refresh). WR=78.1%, PF=8.81, CL=4, DD=6.8%, Ann=395.3%. atr=20.0+trail=0.18+max_rr=7.0+cd=15+cf=5, omega=[0.9, 7.0], vol_max=0.7, edge=0.0078.",
+  "lineage": {
+    "base": "fet_02_v4",
+    "optimization_method": "4年回测：WR/PF/CL/DD 不下降约束下提升PF",
+    "data_range": "2022-04-07 -> 2026-04-06 (4年)"
+  },
+  "cost_model": {
+    "fee_per_side": 0.0004,
+    "slippage_per_side": 0.0004,
+    "total_per_side": 0.0008,
+    "round_trip": 0.0016,
+    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)"
+  },
+  "signal": {
+    "omega_range": [
+      0.9,
+      7.0
+    ],
+    "edge_threshold": 0.00702,
+    "kappa_direction_filter": false,
+    "adx_filter": false,
+    "adx_threshold": 25.0,
+    "volume_ratio_max": 0.68425
+  },
+  "exit_rules": {
+    "atr_sl_multiplier": 18,
+    "atr_period": 60,
+    "trailing_step": 0.3,
+    "max_rr": 2.5,
+    "cooldown_bars": 25,
+    "confirm_bars": 5,
+    "max_hold_bars": 2400,
+    "risk_pct": 0.05
+  },
+  "backtest_metrics_rmultiple": {
+    "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
+    "trades_per_year": 627.8,
+    "years": 3.251089436459046,
+    "total_R": 257.04,
+    "avg_R": 0.1259,
+    "win_rate": 0.7815,
+    "profit_factor": 8.81,
+    "max_consec_loss": 4,
+    "risk_scaling_table": {
+      "risk_5pct": {
+        "ann_ret_pct": 395.3,
+        "max_dd_pct": 6.8,
+        "ret_dd": 58.0
+      }
+    }
+  },
+  "vs_previous": {
+    "v5_new": {
+      "atr": 20.0,
+      "trail": 0.18,
+      "n_yr": 627.8,
+      "ann_pct": 395.3,
+      "dd_pct": 6.8,
+      "r_dd": 58.0,
+      "wr": 0.7815,
+      "max_cl": 4,
+      "note": "4年回测：WR/PF/CL/DD 不下降，提升PF"
+    }
+  },
+  "audit_fixes": {
+    "omega_range_restore": {
+      "old": [
+        0.0,
+        9999.0
+      ],
+      "new": [
+        0.9,
+        7.0
+      ],
+      "source": "description",
+      "date": "2026-08-11",
+      "reason": "omega_range was [0,9999] (ineffective); restored optimized threshold to fix live win-rate collapse"
+    },
+    "volume_ratio_max_restore": {
+      "old": 9999.0,
+      "new": 0.68425,
+      "source": "strategies_demo_backup",
+      "date": "2026-08-13",
+      "reason": "volume_ratio_max was 9999 (ineffective); restored last optimized threshold to reject high-volume junk signals"
+    }
+  }
+}

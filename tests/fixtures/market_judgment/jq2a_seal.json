@@ -1,0 +1,20 @@
+{
+  "name": "JQ2A_SEAL",
+  "version": "jq2a-seal-20260912",
+  "jq2a_verdict": "L3 MODEL REJECTED",
+  "j1_l3_classifier": "REJECTED",
+  "current_evidence_mapping": "LACKS SEPARATION",
+  "threshold_tuning": "PROHIBITED",
+  "jq3_action_value": "HOLD",
+  "j1_live_promotion": "DENIED",
+  "p0_live_authority": "RETAIN",
+  "rerun_jq2a_capability": false,
+  "retune_l3": false,
+  "source_result": "analysis/market_judgment_jq2a_real_20260912/jq2a_real_replay_result.json",
+  "notes": [
+    "High recall is sticky L3 occupancy, not early skill.",
+    "Late and inaccurate. Persistence retune is forbidden.",
+    "RANGE false_guard was not evaluated; MIXED is not a substitute for true chop.",
+    "JQ0-AMENDMENT-1 does not rewrite this verdict."
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "diagnostic_version": "three-early-p38b-data-repair-reverify-v1-20260911",
+  "parent_p38a": "three-early-p38a-asof-data-metric-repair-v1-20260911",
+  "status": "DATA_REPAIR_AND_COVERAGE_REVERIFY",
+  "model_parameter_changes": "FORBIDDEN",
+  "legacy_validation_reuse": "FORBIDDEN",
+  "sync_script_audit_required": true,
+  "base_interval": "3m",
+  "exchange": "binance",
+  "contract_type": "USDT-M perpetual",
+  "backfill_policy": {
+    "idempotent_upsert": true,
+    "conflict_policy": "report_no_silent_overwrite",
+    "retention_years": 4.0,
+    "trim_after_merge": false
+  },
+  "data_layers": {
+    "target_btc": "BTCUSDT daily/4h/3m derived",
+    "core_confirmation": ["ETHUSDT", "SOLUSDT", "BNBUSDT"],
+    "dynamic_breadth": {
+      "min_alts": 4,
+      "universe": "DEFAULT_SYMBOLS_ORDER",
+      "exclude_core_from_alt_count": true
+    }
+  },
+  "full_macro_coverage_gates": {
+    "TREND_UP": 10,
+    "TREND_DOWN": 10
+  },
+  "post_coverage_gate": "freeze_new_validation_fold_before_v4",
+  "arm_policy": "HOLD",
+  "extension": "HOLD",
+  "formal_oos": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED"
+}

@@ -1,0 +1,76 @@
+{
+  "strategy_id": "bch02_golden",
+  "display_name": "BCH02 Golden",
+  "version": 5,
+  "status": "fully_optimized",
+  "description": "BCH02 fixed. WR=77.13%, DD=6.0%, CL=4, Ann=196.0%. atr=30+cd=25 (fixed WR/DD).",
+  "lineage": {
+    "base": "bch02_v4",
+    "optimization_method": "4年回测：WR/PF 不下降、DD/CL 不劣化约束下提升PF并降低DD",
+    "data_range": "2022-04-07 -> 2026-04-06 (4年, 700,801 bars)",
+    "search_space": "ol: [1.0-1.6], edge: [0.005-0.006], cd: [20-30], cf: [3-4], atr: [18], trail: [0.2]",
+    "selection_criterion": "WR>=70%, CL<=5, 优先WR最大化"
+  },
+  "cost_model": {
+    "fee_per_side": 0.0004,
+    "slippage_per_side": 0.0004,
+    "total_per_side": 0.0008,
+    "round_trip": 0.0016,
+    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)",
+    "note": "fee=0.04% (Binance USDT-M taker) + slip=0.02% (conservative for 3M bars)"
+  },
+  "signal": {
+    "omega_range": [
+      1.4,
+      5.0
+    ],
+    "volume_ratio_max": 0.8,
+    "edge_threshold": 0.005,
+    "kappa_direction_filter": true,
+    "adx_filter": true,
+    "adx_threshold": 25.0
+  },
+  "exit_rules": {
+    "atr_sl_multiplier": 20,
+    "atr_period": 60,
+    "trailing_step": 0.22,
+    "max_rr": 2.0,
+    "cooldown_bars": 25,
+    "confirm_bars": 1,
+    "max_hold_bars": 2400,
+    "risk_pct": 0.05
+  },
+  "backtest_metrics_rmultiple": {
+    "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
+    "trades_per_year": 456.8,
+    "years": 3.997262149212868,
+    "total_R": 272.35,
+    "avg_R": 0.1491,
+    "win_rate": 0.7537999999999999,
+    "profit_factor": 5.46,
+    "max_consec_loss": 5,
+    "risk_scaling_table": {
+      "risk_5pct": {
+        "ann_ret_pct": 257.9,
+        "max_dd_pct": 9.0,
+        "ret_dd": 37.1
+      }
+    }
+  },
+  "vs_previous": {
+    "v4_baseline": {
+      "note": "待查"
+    },
+    "v5_new": {
+      "atr": 18.0,
+      "trail": 0.23,
+      "n_yr": 456.8,
+      "ann_pct": 272.5,
+      "dd_pct": 7.3,
+      "r_dd": 37.1,
+      "wr": 0.7399,
+      "max_cl": 5,
+      "note": "4年回测：PF提升、DD下降、WR不降"
+    }
+  }
+}

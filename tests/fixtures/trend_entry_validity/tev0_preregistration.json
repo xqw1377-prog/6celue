@@ -1,0 +1,96 @@
+{
+  "name": "TREND_ENTRY_VALIDITY_PROGRAM",
+  "version": "tev0-20260912",
+  "status": "PRE-REGISTERED / NOT-STARTED",
+  "priority": "P0-1",
+  "started": false,
+  "parent_programs": {
+    "three_early": "OBSERVATION ONLY / NO ENTRY AUTHORITY",
+    "jq": "CLOSED",
+    "jq_l3": "CLOSED / REJECTED",
+    "mp_early_premise": "CLOSED / NO-EVIDENCE"
+  },
+  "not_a_continuation_of": [
+    "JQ",
+    "JQ2A",
+    "JQ3",
+    "MP2",
+    "MR_PREMISE_VALIDITY",
+    "THREE_EARLY_OPEN_PERMISSION",
+    "P4_STRUCTURAL_EARLY_EVENT_AS_LIVE_ENTRY"
+  ],
+  "question": "How much remaining tradable trend does the current TREND entry still have?",
+  "question_zh": "当前 TREND entry 还剩多少可交易趋势？",
+  "not_the_question": [
+    "is the market DOWN",
+    "is CLEAR_DOWN correct",
+    "can we detect DOWN 9 minutes earlier",
+    "is this MR a knife",
+    "should WEAK_DOWN block all reverse MR"
+  ],
+  "reward": "earlier entry that still has remaining favorable space",
+  "do_not_reward": "earlier correct direction without remaining entry value",
+  "unit": "native_trend_open_candidate",
+  "first_cut": "RECONSTRUCTION_ONLY / NO_GATE",
+  "if_started_first_cut_only": {
+    "T_regime": "first valid trend detection",
+    "T_candidate": "first time the native strategy has TREND open conditions",
+    "T_actual": "actual open",
+    "T_extreme": "subsequent extremum of that trend segment"
+  },
+  "measure_only": [
+    "move_before_entry",
+    "move_after_entry",
+    "fraction_already_consumed",
+    "remaining_favorable_excursion",
+    "post_entry_adverse_excursion",
+    "delay_from_T_regime",
+    "distance_from_recent_extreme"
+  ],
+  "must_prove_or_stop": "losing TREND trades systematically cluster after most of the trend is already consumed, then the open is granted",
+  "if_not_proven": "TEV STOPS",
+  "if_proven": "THEN may study an entry window; must not connect THREE EARLY to SHORT",
+  "entry_window_status": "NOT-STARTED / FORBIDDEN_UNTIL_CLUSTER_PROVEN",
+  "incident_anchor": {
+    "id": "2026-09-10 20:54 CLEAR_DOWN TREND shorts",
+    "local_pnl_usd": -41.52,
+    "role": "anchor case, not a production gate"
+  },
+  "authority_split": {
+    "tev_live": "DENIED",
+    "tev_entry_authority": "NONE",
+    "tev_live_authority": "NONE",
+    "p0_existing_production_authority": "UNCHANGED",
+    "v5_regime_router_trend_opens": "1 / UNCHANGED",
+    "v5_regime_router_trend_opens_is": "EXISTING_PRODUCTION_BEHAVIOR",
+    "v5_regime_router_trend_opens_is_not": "TEV-APPROVED",
+    "known_unfixed_risk": "live TREND can still open; there is no evidence those opens occur inside a valid remaining-trend window",
+    "tev_live_denied_is_not_p0_live_denied": true
+  },
+  "three_early_role": "OBSERVATION ONLY",
+  "three_early_entry_authority": "NONE",
+  "three_early_may_not": [
+    "OPEN_SHORT",
+    "OPEN_LONG",
+    "grants_entry_permission",
+    "replace TEV remaining-value question"
+  ],
+  "slow_drift_countertrend": {
+    "priority": "P0-2",
+    "status": "RISK_BUDGET_NOT_PREDICTION",
+    "live_control": "V5_WEAK_BIAS_COUNTER_MAX=1",
+    "forbidden_next": [
+      "knife classifier",
+      "MP2",
+      "JQ L3 retune",
+      "premise gate"
+    ]
+  },
+  "live": "DENIED",
+  "paper": "HOLD",
+  "grants_entry_permission": false,
+  "mr_pre_order_gate": "DO_NOT_CONNECT",
+  "do_not_connect_to_live_trend_opens": true,
+  "threshold_search": "FORBIDDEN_UNTIL_CLUSTER_PROVEN",
+  "score_weighting_model_cutoff": "FORBIDDEN"
+}

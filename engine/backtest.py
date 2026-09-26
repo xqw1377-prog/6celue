@@ -18,6 +18,20 @@ import os
 
 from .physics import SingularityPhysics
 from .trader import V4LiveTrader, Bar, EventType, Side, BTCDirectionManager
+from .direction_fuse import DirectionFuse
+
+
+def signal_to_entry_bar(signal_bar: int, confirm_bars: int) -> int:
+    """Map signal bar (close known) to entry open bar without same-bar lookahead.
+
+    confirm_bars=0 in golden configs means enter on next bar open (lag=1).
+    confirm_bars=N>0 waits N bars after signal bar (legacy backtest indexing).
+    """
+    sb = int(signal_bar)
+    c = int(confirm_bars)
+    if c <= 0:
+        return sb + 1
+    return sb + c
 
 
 # ═══════════════════════════════════════════════════
@@ -35,6 +49,8 @@ def bt_v4(
     confirm_bars,     # 确认 K 线数
     max_hold_bars,    # 最大持仓 K 线数
     cost_per_side,    # 单边成本 (0.0006 = 0.06%)
+    funding_rate=0.0,
+    funding_interval_bars=0,
 ):
     """
     V4 回测引擎:
@@ -80,6 +96,8 @@ def bt_v4(
         sb = sig_r[si]
         side = sig_s[si]
         eb = sb + confirm_bars
+        if confirm_bars <= 0:
+            eb = sb + 1
         if eb >= n or eb <= last_exit + cooldown:
             continue
         if np.isnan(atr[sb]):
@@ -109,14 +127,14 @@ def bt_v4(
             # 硬止损检查
             if side == 0:
                 if L[k] <= tsl:
-                    pr = max(best_r - trail_step, 0.0) if best_r > 0 else -1.0
+                    pr = (tsl - ep) / sd
                     xb = k
                     exited = True
                     break
                 cr = (H[k] - ep) / sd
             else:
                 if H[k] >= tsl:
-                    pr = max(best_r - trail_step, 0.0) if best_r > 0 else -1.0
+                    pr = (ep - tsl) / sd
                     xb = k
                     exited = True
                     break
@@ -151,6 +169,201 @@ def bt_v4(
         # Exit cost
         exit_cost_r = ep * cost_per_side / sd
         pr -= exit_cost_r
+
+        if funding_rate > 0.0 and funding_interval_bars > 0:
+            hold_bars = xb - eb + 1
+            if hold_bars > 1:
+                n_fund = (hold_bars - 1) // funding_interval_bars
+                if n_fund > 0:
+                    fr = funding_rate * ep / sd * n_fund
+                    if side == 0:
+                        pr -= fr
+                    else:
+                        pr += fr
+
+        last_exit = xb
+        out[ntrades] = pr
+        ntrades += 1
+
+    return out[:ntrades]
+
+
+@njit(cache=True)
+def bt_v4_ladder(
+    H, L, C, O,
+    sig_r, sig_s,
+    atr_sl,
+    atr_period,
+    trail_step,
+    max_rr,
+    cooldown,
+    confirm_bars,
+    max_hold_bars,
+    cost_per_side,
+    # Stage ladder 参数 (与 trader.py [8502-Elite] Lock-in Ladder 对齐)
+    stage1_roi,     # ROI ≥ 此值 → 移到保本 (默认 0.5)
+    stage2_roi,     # ROI ≥ 此值 → 锁 50% 利润 (默认 1.0)
+    stage3_roi,     # ROI ≥ 此值 → 启动动态 drawdown 追踪 (默认 2.0)
+    # ATR 自适应 drawdown (按 relative_atr = atr/atr_24h_mean 分档)
+    atr_24h_mean,   # 每根 bar 的 24h ATR 均值数组 (预计算, 同长度)
+    vol_high_thr,   # relative_atr > 此值 = 高波动
+    vol_low_thr,    # relative_atr < 此值 = 低波动
+    dd_high,        # 高波动 drawdown 容忍度 (0.35)
+    dd_normal,      # 正常 drawdown (0.30)
+    dd_low,         # 低波动 drawdown (0.15)
+    dd_ultra,       # ROI≥3.0 时 drawdown (0.10)
+    funding_rate=0.0,
+    funding_interval_bars=0,
+):
+    """带 Stage 1/2/3 阶梯追踪的回测引擎 (与 trader.py 出场逻辑对齐).
+
+    Stage 3 (ROI≥stage3_roi): 从高点回撤 dd 时平仓; 否则继续 trailing
+    Stage 2 (ROI≥stage2_roi): 止损锁在 entry + 0.5*sd
+    Stage 1 (ROI≥stage1_roi): 止损移到保本 (entry)
+    Stage 0 (ROI≥trail_step): 正常 trailing (与 bt_v4 一致)
+    """
+    n = len(H)
+
+    # ATR 计算 (与 bt_v4 一致)
+    tr = np.empty(n)
+    tr[0] = H[0] - L[0]
+    for i in range(1, n):
+        tr[i] = max(H[i] - L[i], abs(H[i] - C[i - 1]), abs(L[i] - C[i - 1]))
+    atr = np.full(n, np.nan)
+    cs = np.cumsum(tr)
+    for i in range(atr_period - 1, n):
+        atr[i] = (cs[i] - (cs[i - atr_period] if i >= atr_period else 0.0)) / atr_period
+
+    ns = len(sig_r)
+    out = np.empty(ns)
+    ntrades = 0
+    last_exit = -1
+
+    for si in range(ns):
+        sb = sig_r[si]
+        side = sig_s[si]
+        eb = sb + confirm_bars
+        if confirm_bars <= 0:
+            eb = sb + 1
+        if eb >= n or eb <= last_exit + cooldown:
+            continue
+        if np.isnan(atr[sb]):
+            continue
+
+        ep_raw = O[eb]
+        sd = atr[sb] * atr_sl
+        if sd < 1e-12 or ep_raw < 1e-12:
+            continue
+
+        if side == 0:
+            ep = ep_raw * (1.0 + cost_per_side)
+        else:
+            ep = ep_raw * (1.0 - cost_per_side)
+
+        best_r = 0.0
+        if side == 0:
+            tsl = ep - sd
+        else:
+            tsl = ep + sd
+        pr = 0.0
+        xb = min(eb + max_hold_bars, n) - 1
+        exited = False
+
+        for k in range(eb, min(eb + max_hold_bars, n)):
+            # 硬止损检查 (与 bt_v4 一致)
+            if side == 0:
+                if L[k] <= tsl:
+                    pr = (tsl - ep) / sd
+                    xb = k
+                    exited = True
+                    break
+                cr = (H[k] - ep) / sd
+            else:
+                if H[k] >= tsl:
+                    pr = (ep - tsl) / sd
+                    xb = k
+                    exited = True
+                    break
+                cr = (ep - L[k]) / sd
+
+            # 更新 best_r (最高有利偏移)
+            if cr > best_r:
+                best_r = cr
+
+            current_roi = best_r
+
+            # ATR 自适应 drawdown 比例 (trader.py:1184-1205)
+            dd = dd_normal
+            if not np.isnan(atr[k]) and k < len(atr_24h_mean) and atr_24h_mean[k] > 0:
+                rel_atr = atr[k] / atr_24h_mean[k]
+                if rel_atr > vol_high_thr:
+                    dd = dd_high
+                elif rel_atr < vol_low_thr:
+                    dd = dd_low
+            if current_roi >= 3.0:
+                dd = dd_ultra
+
+            # ── Stage 3: ROI ≥ stage3_roi → drawdown trailing (锁 best_r 的 dd% 之上) ──
+            # 止损线 = ep + best_r*(1-dd)*sd, 比 trail_step trailing 更远, 让趋势单跑更久
+            if current_roi >= stage3_roi:
+                lock_r = best_r * (1.0 - dd)
+                new_tsl = (ep + lock_r * sd) if side == 0 else (ep - lock_r * sd)
+                if side == 0 and new_tsl > tsl:
+                    tsl = new_tsl
+                elif side == 1 and new_tsl < tsl:
+                    tsl = new_tsl
+
+            # ── Stage 2: ROI ≥ stage2_roi → 锁 50% 利润 (sd*0.5) ──
+            elif current_roi >= stage2_roi:
+                new_tsl = (ep + sd * 0.5) if side == 0 else (ep - sd * 0.5)
+                if side == 0 and new_tsl > tsl:
+                    tsl = new_tsl
+                elif side == 1 and new_tsl < tsl:
+                    tsl = new_tsl
+
+            # ── Stage 1: ROI ≥ stage1_roi → 移到保本 ──
+            elif current_roi >= stage1_roi:
+                if side == 0:
+                    if ep > tsl:
+                        tsl = ep
+                else:
+                    if ep < tsl:
+                        tsl = ep
+
+            # ── Stage 0: 正常 trailing (与 bt_v4 一致) ──
+            elif best_r >= trail_step:
+                new_tsl = (ep + (best_r - trail_step) * sd) if side == 0 else (ep - (best_r - trail_step) * sd)
+                if side == 0 and new_tsl > tsl:
+                    tsl = new_tsl
+                elif side == 1 and new_tsl < tsl:
+                    tsl = new_tsl
+
+            # Max R:R cap (与 bt_v4 一致, 作为硬上限)
+            if best_r >= max_rr:
+                pr = max_rr - trail_step
+                xb = k
+                exited = True
+                break
+
+        if not exited:
+            if side == 0:
+                pr = (C[xb] - ep) / sd
+            else:
+                pr = (ep - C[xb]) / sd
+
+        exit_cost_r = ep * cost_per_side / sd
+        pr -= exit_cost_r
+
+        if funding_rate > 0.0 and funding_interval_bars > 0:
+            hold_bars = xb - eb + 1
+            if hold_bars > 1:
+                n_fund = (hold_bars - 1) // funding_interval_bars
+                if n_fund > 0:
+                    fr = funding_rate * ep / sd * n_fund
+                    if side == 0:
+                        pr -= fr
+                    else:
+                        pr += fr
 
         last_exit = xb
         out[ntrades] = pr
@@ -220,14 +433,14 @@ def bt_v4_entrybars(
         for k in range(eb, min(eb + max_hold_bars, n)):
             if side == 0:
                 if L[k] <= tsl:
-                    pr = max(best_r - trail_step, 0.0) if best_r > 0 else -1.0
+                    pr = (tsl - ep) / sd
                     xb = k
                     exited = True
                     break
                 cr = (H[k] - ep) / sd
             else:
                 if H[k] >= tsl:
-                    pr = max(best_r - trail_step, 0.0) if best_r > 0 else -1.0
+                    pr = (ep - tsl) / sd
                     xb = k
                     exited = True
                     break
@@ -278,6 +491,12 @@ def bt_v4_entrybars_trace(
     cooldown,
     max_hold_bars,
     cost_per_side,
+    max_dev_pct=0.0,
+    dese_path=None,
+    dese_threshold=0.0,
+    dese_h_max=None,
+    dese_l_min=None,
+    dese_edge_thr=0.0,
 ):
     n = len(H)
 
@@ -330,16 +549,62 @@ def bt_v4_entrybars_trace(
         exited = False
 
         for k in range(eb, min(eb + max_hold_bars, n)):
+            t = k - eb  # bars since entry
+
+            # Price deviation check: exit if price moves X% against entry
+            if max_dev_pct > 0.0 and ep > 0.0:
+                if side == 0:
+                    _dev = (ep - L[k]) / ep
+                else:
+                    _dev = (H[k] - ep) / ep
+                if _dev >= max_dev_pct:
+                    if side == 0:
+                        pr = (C[k] - ep) / sd
+                    else:
+                        pr = (ep - C[k]) / sd
+                    xb = k
+                    exited = True
+                    break
+
+            # DESE check: exit if path deviation exceeds threshold
+            if dese_threshold > 0.0 and dese_path is not None and ep > 0.0:
+                # Disable DESE when trailing is already active (don't fight the trend)
+                trailing_active = best_r >= trail_step
+                # Protect trend trades: raise threshold when already profitable
+                effective_thr = dese_threshold
+                if best_r >= 1.5:
+                    effective_thr *= 1.3
+
+                if not trailing_active and t < len(dese_path):
+                    expected_ret = dese_path[t]
+                    if side == 0:
+                        actual_ret = (C[k] - ep) / ep
+                    else:
+                        actual_ret = (ep - C[k]) / ep
+                    atr_ratio = atr[sb] / ep if ep > 0 else 0.0
+                    if atr_ratio > 0.0:
+                        deviation = expected_ret - actual_ret
+                        norm_dev = deviation / atr_ratio
+
+                        if norm_dev >= effective_thr:
+                            if side == 0:
+                                pr = (C[k] - ep) / sd
+                            else:
+                                pr = (ep - C[k]) / sd
+                            xb = k
+                            exited = True
+                            break
+
             if side == 0:
                 if L[k] <= tsl:
-                    pr = max(best_r - trail_step, 0.0) if best_r > 0 else -1.0
+                    pr = (tsl - ep) / sd
                     xb = k
                     exited = True
                     break
                 cr = (H[k] - ep) / sd
             else:
                 if H[k] >= tsl:
-                    pr = max(best_r - trail_step, 0.0) if best_r > 0 else -1.0
+                    pr = (ep - tsl) / sd
                     xb = k
                     exited = True
                     break
@@ -395,12 +660,15 @@ def bt_v4_trader_parity(df, config_path: str, sig_r, sig_s, coin: str = ""):
 
 
 def bt_v4_trader_parity_trace(df, config_path: str, sig_r, sig_s, coin: str = ""):
+    DirectionFuse.reset()
+    BTCDirectionManager.reset()
     trader = V4LiveTrader.from_config(config_path, coin=coin)
     prs: list[float] = []
     trades: list[dict[str, float | int | str]] = []
-    signal_by_bar = {int(sig_r[i]): int(sig_s[i]) for i in range(len(sig_r))}
     open_state: dict[str, float | int | str] | None = None
+    last_row = None
     for row in df.iter_rows(named=True):
+        last_row = row
         bar = Bar(
             timestamp=int(row["timestamp"]),
             open=float(row["open"]),
@@ -409,62 +677,13 @@ def bt_v4_trader_parity_trace(df, config_path: str, sig_r, sig_s, coin: str = ""
             close=float(row["close"]),
             volume=float(row["volume"]),
         )
-        trader._bar_idx += 1
-        trader._cur_price = bar.close
-        trader._cur_volume = bar.volume
-        trader._update_trend_history(bar)
-        trader._update_ema(bar.close)
-        trader._update_indicators(bar)
-        trader._update_shadow_decision_chain(bar)
-        if str(trader.coin or "").upper() == "BTC":
-            try:
-                BTCDirectionManager.update_position("NONE")
-                BTCDirectionManager.update(
-                    omega=float(trader._cur_omega) if not np.isnan(trader._cur_omega) else 0.0,
-                    vol_ratio=float(trader._cur_vol_ratio) if not np.isnan(trader._cur_vol_ratio) else 0.0,
-                    price=float(trader._cur_price or 0.0),
-                    turnover_3m=float(getattr(trader, "_cur_turnover_3m", 0.0) or 0.0),
-                    h_max_4h=float(getattr(trader, "_cur_h_max_4h", 0.0) or 0.0),
-                    l_min_4h=float(getattr(trader, "_cur_l_min_4h", 0.0) or 0.0),
-                    ema_200=float(getattr(trader, "_ema_200", 0.0) or 0.0),
-                    ema_50=float(getattr(trader, "_ema_50", 0.0) or 0.0),
-                    timestamp=float(int(row["timestamp"])) / 1000.0,
-                )
-            except Exception:
-                pass
-
-        events: list = []
-        if trader._position is not None:
-            events.extend(trader._manage_position(bar))
-
-        if trader._pending_signal_bar >= 0 and trader._bar_idx == trader._pending_signal_bar + trader.confirm_bars:
-            open_evt = trader._try_open(bar)
-            if open_evt:
-                events.append(open_evt)
-                trader.confirm_open_filled(entry_time=float(int(row["timestamp"])) / 1000.0, quantity=1.0)
-                if trader._position is not None:
-                    events.extend(trader._manage_position(bar))
-            trader._pending_signal_bar = -1
-            trader._pending_signal_side = None
-
-        sig_side_raw = signal_by_bar.get(int(trader._bar_idx))
-        if trader._position is None and trader._pending_signal_bar < 0 and sig_side_raw is not None:
-            side = Side.LONG if int(sig_side_raw) == 0 else Side.SHORT
-            if trader.confirm_bars == 0:
-                open_evt = trader._try_open(bar, side)
-                if open_evt:
-                    events.append(open_evt)
-                    trader.confirm_open_filled(entry_time=float(int(row["timestamp"])) / 1000.0, quantity=1.0)
-                    if trader._position is not None:
-                        events.extend(trader._manage_position(bar))
-            else:
-                trader._pending_signal_bar = trader._bar_idx
-                trader._pending_signal_side = side
+        events = trader.on_bar(bar)
 
         confirmed_this_bar = False
         for evt in events:
             if evt.event in {EventType.OPEN_LONG, EventType.OPEN_SHORT}:
                 if not confirmed_this_bar:
+                    trader.confirm_open_filled(entry_time=float(int(row["timestamp"])) / 1000.0, quantity=1.0)
                     open_state = {
                         "side": "LONG" if evt.event == EventType.OPEN_LONG else "SHORT",
                         "signal_ts": int(row["timestamp"]),
@@ -481,10 +700,13 @@ def bt_v4_trader_parity_trace(df, config_path: str, sig_r, sig_s, coin: str = ""
                 EventType.CLOSE_TIMEOUT,
                 EventType.CLOSE_DRAWDOWN_TP,
                 EventType.CLOSE_BTC_REVERSAL,
+                EventType.CLOSE_BTC_DIR_REVERSAL,
+                EventType.CLOSE_TURN_FOLLOW,
                 EventType.CLOSE_LOGIC_KILL,
                 EventType.CLOSE_TIME_DECAY,
                 EventType.REDUCE_PRINCIPAL_OUT,
                 EventType.REDUCE_BTC_REVERSAL,
+                EventType.REDUCE_BTC_DIR_REVERSAL,
             }:
                 pnl_r = float(getattr(evt, "pnl_r", 0.0) or 0.0)
                 prs.append(pnl_r)
@@ -507,6 +729,178 @@ def bt_v4_trader_parity_trace(df, config_path: str, sig_r, sig_s, coin: str = ""
                 if float(getattr(evt, "close_ratio", 1.0) or 1.0) >= 0.999:
                     open_state = None
     return np.asarray(prs, dtype=np.float64), trades
+
+
+def _compute_atr_24h_mean_series(atr: np.ndarray, window: int = 480) -> np.ndarray:
+    """计算 ATR 的 24h (480根3m) 滚动均值, 供 bt_v4_ladder 的 ATR 自适应使用.
+
+    与 trader.py _atr_history (deque maxlen=24*20) 对齐: 取最近 window 根的均值.
+    用 cumsum 加速 O(n).
+    """
+    n = len(atr)
+    out = np.zeros(n, dtype=np.float64)
+    if n == 0:
+        return out
+    valid = ~np.isnan(atr)
+    filled = np.where(valid, atr, 0.0)
+    cs = np.cumsum(filled)
+    cnt = np.cumsum(valid.astype(np.int64))
+    for i in range(n):
+        lo = max(0, i - window + 1)
+        c = cnt[i] - (cnt[lo - 1] if lo > 0 else 0)
+        if c > 0:
+            s = cs[i] - (cs[lo - 1] if lo > 0 else 0)
+            out[i] = s / c
+    return out
+
+
+def bt_v4_ladder_trace(
+    df,
+    config_path: str,
+    sig_r,
+    sig_s,
+    coin: str = "",
+):
+    """带阶梯追踪的回测 trace 包装.
+
+    返回 (pnl_r ndarray, trades list).
+    trades 每条含: coin/side/entry_ts/exit_ts/pnl_r/best_r/exit_reason.
+
+    Stage 参数从 config 的 exit_rules 读取 (默认 0.5/1.0/2.0).
+    ATR 自适应 drawdown 参数固定 (与 trader.py 一致).
+    """
+    import json
+    from pathlib import Path
+
+    cfg = json.loads(Path(config_path).read_text(encoding="utf-8"))
+    sig_cfg = cfg["signal"]
+    ex = cfg["exit_rules"]
+    cost = cfg["cost_model"]["total_per_side"]
+
+    ind = precompute(df)
+    H = ind["h"]; L = ind["lo"]; C = ind["c"]; O = ind["o"]
+    ts = df["timestamp"].to_numpy()
+    n = len(H)
+    atr = ind["atr"]
+    atr_24h_mean = _compute_atr_24h_mean_series(atr, window=480)
+
+    # Stage 参数 (可选, 默认与 trader.py 硬编码一致)
+    stage1 = float(ex.get("stage1_roi", 0.5))
+    stage2 = float(ex.get("stage2_roi", 1.0))
+    stage3 = float(ex.get("stage3_roi", 2.0))
+
+    try:
+        from engine.funding_fee import funding_interval_bars, funding_rate_8h
+
+        _fr = float(funding_rate_8h())
+        _fi = int(funding_interval_bars())
+    except Exception:
+        _fr = 0.0
+        _fi = 0
+
+    pnl = bt_v4_ladder(
+        H, L, C, O, sig_r, sig_s,
+        float(ex["atr_sl_multiplier"]), int(ex["atr_period"]),
+        float(ex["trailing_step"]), float(ex["max_rr"]),
+        int(ex["cooldown_bars"]), int(ex["confirm_bars"]),
+        int(ex["max_hold_bars"]), float(cost),
+        stage1, stage2, stage3,
+        atr_24h_mean,
+        1.3, 0.7,       # vol_high_thr, vol_low_thr
+        0.35, 0.30, 0.15, 0.10,  # dd_high, dd_normal, dd_low, dd_ultra
+        _fr, _fi,
+    )
+
+    # 重建 trades (entry/exit bar 对齐, 复刻 bt_v4 的交易循环)
+    cooldown = int(ex["cooldown_bars"])
+    confirm = int(ex["confirm_bars"])
+    max_hold = int(ex["max_hold_bars"])
+    atr_sl = float(ex["atr_sl_multiplier"])
+    trail_step = float(ex["trailing_step"])
+    max_rr = float(ex["max_rr"])
+    cost_per_side = float(cost)
+
+    trades = []
+    last_exit = -1
+    ti = 0
+    for si in range(len(sig_r)):
+        sb = int(sig_r[si])
+        side = int(sig_s[si])
+        eb = sb + confirm
+        if eb >= n or eb <= last_exit + cooldown:
+            continue
+        if np.isnan(atr[sb]):
+            continue
+        sd = atr[sb] * atr_sl
+        ep_raw = O[eb]
+        if sd < 1e-12 or ep_raw < 1e-12:
+            continue
+        ep = ep_raw * (1.0 + cost_per_side) if side == 0 else ep_raw * (1.0 - cost_per_side)
+        tsl = ep - sd if side == 0 else ep + sd
+        best_r = 0.0
+        xb = min(eb + max_hold, n) - 1
+        exited = False
+        reason = "TIMEOUT"
+        for k in range(eb, min(eb + max_hold, n)):
+            if side == 0:
+                if L[k] <= tsl:
+                    reason = "TRAIL" if best_r >= trail_step else "STOP"
+                    xb = k; exited = True; break
+                cr = (H[k] - ep) / sd
+            else:
+                if H[k] >= tsl:
+                    reason = "TRAIL" if best_r >= trail_step else "STOP"
+                    xb = k; exited = True; break
+                cr = (ep - L[k]) / sd
+            if cr > best_r:
+                best_r = cr
+            # Stage drawdown 触发检测 (与 njit 内部一致)
+            roi = best_r
+            dd = 0.30
+            if not np.isnan(atr[k]) and k < len(atr_24h_mean) and atr_24h_mean[k] > 0:
+                rel = atr[k] / atr_24h_mean[k]
+                if rel > 1.3:
+                    dd = 0.35
+                elif rel < 0.7:
+                    dd = 0.15
+            if roi >= 3.0:
+                dd = 0.10
+            if roi >= stage3 and cr <= best_r * (1 - dd) and best_r >= stage3:
+                reason = "STAGE3_DD"
+                xb = k; exited = True; break
+            # Stage2/1 trailing (只更新 tsl, 不单独标记 reason)
+            if roi >= stage2:
+                if side == 0:
+                    tsl = max(tsl, ep + sd * 0.5)
+                else:
+                    tsl = min(tsl, ep - sd * 0.5)
+            elif roi >= stage1:
+                if side == 0:
+                    tsl = max(tsl, ep)
+                else:
+                    tsl = min(tsl, ep)
+            if best_r >= trail_step:
+                new_tsl = (ep + (best_r - trail_step) * sd) if side == 0 else (ep - (best_r - trail_step) * sd)
+                if side == 0 and new_tsl > tsl:
+                    tsl = new_tsl
+                elif side == 1 and new_tsl < tsl:
+                    tsl = new_tsl
+            if best_r >= max_rr:
+                reason = "MAX_RR"
+                xb = k; exited = True; break
+        last_exit = xb
+        trades.append({
+            "coin": str(coin or "").upper(),
+            "side": "LONG" if side == 0 else "SHORT",
+            "entry_ts": int(ts[eb]),
+            "exit_ts": int(ts[xb]),
+            "pnl_r": float(pnl[ti]) if ti < len(pnl) else 0.0,
+            "best_r": float(best_r),
+            "exit_reason": reason,
+        })
+        ti += 1
+
+    return np.asarray(pnl, dtype=np.float64), trades
 
 
 @njit(cache=True)
@@ -565,14 +959,14 @@ def bt_v4_entrybars_trace_atr(
         for k in range(eb, min(eb + max_hold_bars, n)):
             if side == 0:
                 if L[k] <= tsl:
-                    pr = max(best_r - trail_step, 0.0) if best_r > 0 else -1.0
+                    pr = (tsl - ep) / sd
                     xb = k
                     exited = True
                     break
                 cr = (H[k] - ep) / sd
             else:
                 if H[k] >= tsl:
-                    pr = max(best_r - trail_step, 0.0) if best_r > 0 else -1.0
+                    pr = (ep - tsl) / sd
                     xb = k
                     exited = True
                     break
@@ -691,14 +1085,14 @@ def bt_v4_entrybars_trace_typed(
         for k in range(eb, min(eb + mh, n)):
             if side == 0:
                 if L[k] <= tsl:
-                    pr = max(best_r - trail_step, 0.0) if best_r > 0 else -1.0
+                    pr = (tsl - ep) / sd
                     xb = k
                     exited = True
                     break
                 cr = (H[k] - ep) / sd
             else:
                 if H[k] >= tsl:
-                    pr = max(best_r - trail_step, 0.0) if best_r > 0 else -1.0
+                    pr = (ep - tsl) / sd
                     xb = k
                     exited = True
                     break
@@ -810,14 +1204,14 @@ def bt_v4_entrybars_trace_typed_atr(
         for k in range(eb, min(eb + mh, n)):
             if side == 0:
                 if L[k] <= tsl:
-                    pr = max(best_r - trail_step, 0.0) if best_r > 0 else -1.0
+                    pr = (tsl - ep) / sd
                     xb = k
                     exited = True
                     break
                 cr = (H[k] - ep) / sd
             else:
                 if H[k] >= tsl:
-                    pr = max(best_r - trail_step, 0.0) if best_r > 0 else -1.0
+                    pr = (ep - tsl) / sd
                     xb = k
                     exited = True
                     break
@@ -955,14 +1349,14 @@ def bt_v4_entrybars_trace_typed_regime_exit(
         for k in range(eb, min(eb + mh, n)):
             if side == 0:
                 if L[k] <= tsl:
-                    pr = max(best_r - trail_step, 0.0) if best_r > 0 else -1.0
+                    pr = (tsl - ep) / sd
                     xb = k
                     exited = True
                     break
                 cr = (H[k] - ep) / sd
             else:
                 if H[k] >= tsl:
-                    pr = max(best_r - trail_step, 0.0) if best_r > 0 else -1.0
+                    pr = (ep - tsl) / sd
                     xb = k
                     exited = True
                     break
@@ -1108,8 +1502,28 @@ def gen_edge_touch_signals(
     return rows[:cnt], sides[:cnt]
 
 
+def _effective_signal_omega_high(omega_high: float) -> float:
+    """Map sentinel 900 (uncapped in config) onto live V5_OPEN_MAX_OMEGA.
+
+    VPE post-filter still uses 900 as 'disable cap'; only gen_signals is remapped.
+    """
+    try:
+        cap = float(omega_high)
+    except (TypeError, ValueError):
+        cap = 0.0
+    if cap < 900.0:
+        return cap
+    try:
+        live = float(os.environ.get("V5_OPEN_MAX_OMEGA", "25") or 25)
+    except (TypeError, ValueError):
+        live = 25.0
+    if live <= 0.0:
+        return 900.0
+    return live
+
+
 @njit(cache=True)
-def gen_signals(
+def _gen_signals_core(
     omega, is_event, vol_ratio, h_max_4h, l_min_4h,
     kappa_mom5, close, adx, pdi, mdi,
     omega_low, omega_high, vol_max, edge_thr, use_kappa_filter, use_adx_filter, adx_threshold,
@@ -1185,6 +1599,20 @@ def gen_signals(
     return rows[:cnt], sides[:cnt]
 
 
+def gen_signals(
+    omega, is_event, vol_ratio, h_max_4h, l_min_4h,
+    kappa_mom5, close, adx, pdi, mdi,
+    omega_low, omega_high, vol_max, edge_thr, use_kappa_filter, use_adx_filter, adx_threshold,
+):
+    """Python wrapper: coin omega_high=900 uses V5_OPEN_MAX_OMEGA, same as live."""
+    omega_high = _effective_signal_omega_high(omega_high)
+    return _gen_signals_core(
+        omega, is_event, vol_ratio, h_max_4h, l_min_4h,
+        kappa_mom5, close, adx, pdi, mdi,
+        omega_low, omega_high, vol_max, edge_thr, use_kappa_filter, use_adx_filter, adx_threshold,
+    )
+
+
 @njit(cache=True)
 def filter_signals_post_vpe(
     sig_r, sig_s,
@@ -1250,9 +1678,9 @@ def vpe_filter_signals(
     if not enabled:
         return sig_r, sig_s, {"enabled": 0, "input_signals": int(len(sig_r)), "kept_signals": int(len(sig_r))}
 
-    dyn_enable = bool(int(os.environ.get("VPE_DYNAMIC_THRESH_ENABLE", "0") or 0))
-    dyn_trend_p = float(os.environ.get("VPE_DYNAMIC_TREND_PCTL", "90") or 90)
-    dyn_rev_enable = bool(int(os.environ.get("VPE_DYNAMIC_REV_ENABLE", "0") or 0))
+    dyn_enable = bool(int(os.environ.get("VPE_DYNAMIC_THRESH_ENABLE", "1") or 1))
+    dyn_trend_p = float(os.environ.get("VPE_DYNAMIC_TREND_PCTL", "85") or 85)
+    dyn_rev_enable = bool(int(os.environ.get("VPE_DYNAMIC_REV_ENABLE", "1") or 1))
     dyn_rev_v_p = float(os.environ.get("VPE_DYNAMIC_REV_V_PCTL", "75") or 75)
     dyn_rev_vmax_p = float(os.environ.get("VPE_DYNAMIC_REV_VMAX_PCTL", "25") or 25)
 
@@ -1274,13 +1702,13 @@ def vpe_filter_signals(
     vacuum_enabled = bool(int(os.environ.get("VPE_VACUUM_ENABLE", "1") or 1))
     directional_required = bool(int(os.environ.get("VPE_DIRECTIONAL_REQUIRED", "1") or 1))
     wick_wall_ratio = float(os.environ.get("VPE_WICK_WALL_RATIO", "0.45") or 0.45)
-    recheck_enabled = bool(int(os.environ.get("VPE_RECHECK_ENABLE", "0") or 0))
+    recheck_enabled = bool(int(os.environ.get("VPE_RECHECK_ENABLE", "1") or 1))
     recheck_window_bars = int(float(os.environ.get("VPE_RECHECK_WINDOW_BARS", "40") or 40))
     decay_lookback = int(float(os.environ.get("VPE_RECHECK_PEAK_LOOKBACK", "6") or 6))
-    decay_ratio_max = float(os.environ.get("VPE_RECHECK_DECAY_RATIO_MAX", "0.72") or 0.72)
+    decay_ratio_max = float(os.environ.get("VPE_RECHECK_DECAY_RATIO_MAX", "0.65") or 0.65)
     slope_bars = int(float(os.environ.get("VPE_RECHECK_SLOPE_BARS", "2") or 2))
     touch_window = int(float(os.environ.get("VPE_TOUCH_WINDOW", "6") or 6))
-    touch_min_count = int(float(os.environ.get("VPE_TOUCH_MIN_COUNT", "2") or 2))
+    touch_min_count = int(float(os.environ.get("VPE_TOUCH_MIN_COUNT", "3") or 3))
     stall_k_max = float(os.environ.get("VPE_RECHECK_STALL_K_MAX", "0.9") or 0.9)
     stall_v_min = float(os.environ.get("VPE_RECHECK_STALL_V_MIN", "1.1") or 1.1)
     regime_rev_range_mult = float(os.environ.get("VPE_REGIME_REV_RANGE_MULT", "0.95") or 0.95)
@@ -1370,6 +1798,21 @@ def vpe_filter_signals(
 
     w24 = max(60, min(2000, int(w24)))
     w20 = max(5, min(200, int(w20)))
+
+    # === VPE Parameter Guardrails ===
+    v_rev_min = max(0.1, min(10.0, v_rev_min))
+    v_rev_max = max(0.1, min(10.0, v_rev_max))
+    k_rev_max = max(0.05, min(5.0, k_rev_max))
+    e_rev_max = max(0.05, min(5.0, e_rev_max))
+    k_trend_min = max(0.1, min(10.0, k_trend_min))
+    e_trend_min = max(0.1, min(10.0, e_trend_min))
+    v_vac_max = max(0.05, min(5.0, v_vac_max))
+    k_vac_min = max(0.1, min(10.0, k_vac_min))
+    e_vac_min = max(0.1, min(10.0, e_vac_min))
+    decay_ratio_max = max(0.1, min(2.0, decay_ratio_max))
+    wick_wall_ratio = max(0.01, min(0.99, wick_wall_ratio))
+    stall_k_max = max(0.05, min(5.0, stall_k_max))
+    stall_v_min = max(0.05, min(5.0, stall_v_min))
 
     turnover = v * c
     disp = np.abs(c - o)
@@ -1538,6 +1981,14 @@ def vpe_filter_signals(
             rev_e_max = e_rev_max / regime_rev_range_mult
             trend_k_min = k_trend_min * regime_trend_range_mult
             trend_e_min = e_trend_min * regime_trend_range_mult
+
+
+        # Regime-adaptive omega threshold adjustment (优化: 根据市场状态调整Omega阈值)
+        regime_omega_adj = 1.0
+        if regime_state == 1:  # trend
+            regime_omega_adj = 1.12  # 趋势中反转信号需要更高Omega
+        elif regime_state == 2:  # exhaustion
+            regime_omega_adj = 0.88  # 衰竭时降低门槛, 抓住末期反转
 
         side = int(sig_s[j])
         if side == 1:
@@ -2421,8 +2872,8 @@ def calc_metrics(prs, years, risk_pct=0.05):
     wins = int(np.sum(prs > 0))
     wr = wins / nt
 
-    # 最大回撤 (R)
-    equity = np.cumsum(prs)
+    # 最大回撤 (R)：从 0 起步，避免首笔亏损被峰值吃掉。
+    equity = np.concatenate(([0.0], np.cumsum(prs)))
     peak = np.maximum.accumulate(equity)
     dd = peak - equity
     max_dd_R = float(np.max(dd))
@@ -2520,3 +2971,260 @@ def calc_metrics_compound(prs, years, risk_pct=0.05):
         "ret_dd": round(ret_dd, 1),
         "final_equity": round(final_equity, 4),
     }
+
+
+def bt_triple_engine(df, config_path: str, coin: str = "", *, btc_bias: str | None = None, btc_df=None):
+    """Router-aware MR + TREND continuation backtest (no lookahead on 4H edges).
+
+    Per bar: classify with RegimeRouter, allow MR only in RANGE, TREND only in
+    STRONG_*. Same cost_per_side as V4LiveTrader.
+    btc_bias=None → observe BTC klines (btc_df or load BTC) instead of FLAT-when-absent.
+    Pass an explicit string to pin bias for tests.
+    """
+    import math
+    from engine.live.open_quality import coerce_omega, trend_min_omega
+    from engine.regime_router import RegimeRouter, decision_from_trader
+    from engine.trend_continuation_engine import TrendContinuationEngine
+
+    DirectionFuse.reset()
+    BTCDirectionManager.reset()
+    trader = V4LiveTrader.from_config(config_path, coin=coin)
+    trader._router_enforce_override = True
+    router = RegimeRouter()
+    pinned_bias = None if btc_bias is None else str(btc_bias)
+    btc_rows = None
+    btc_i = 0
+    if pinned_bias is None:
+        try:
+            from engine.live.btc_observer import feed_ohlcv, reset as reset_obs
+            reset_obs()
+        except Exception:
+            feed_ohlcv = None  # type: ignore
+        if str(coin or "").upper() != "BTC":
+            src = btc_df
+            if src is None:
+                try:
+                    from run_v5 import load_data
+                    src = load_data("BTC")
+                except Exception:
+                    src = None
+            if src is not None:
+                try:
+                    btc_rows = list(src.iter_rows(named=True))
+                except Exception:
+                    btc_rows = None
+    else:
+        feed_ohlcv = None  # type: ignore
+
+    def _current_btc_bias() -> str:
+        if pinned_bias is not None:
+            return pinned_bias
+        try:
+            from engine.live.btc_observer import current_bias
+            return str(current_bias() or "FLAT")
+        except Exception:
+            return "FLAT"
+
+    def _hook():
+        return decision_from_trader(
+            trader,
+            symbol=str(coin or ""),
+            price=float(getattr(trader, "_cur_price", 0.0) or 0.0),
+            btc_bias=_current_btc_bias(),
+            router=router,
+        )
+
+    trader._router_classify_hook = _hook
+    trend = TrendContinuationEngine()
+    prs: list[float] = []
+    trades: list[dict] = []
+    open_state: dict | None = None
+    close_types = {
+        EventType.CLOSE_STOP,
+        EventType.CLOSE_TRAIL,
+        EventType.CLOSE_MAX_RR,
+        EventType.CLOSE_TIMEOUT,
+        EventType.CLOSE_DRAWDOWN_TP,
+        EventType.CLOSE_BTC_REVERSAL,
+        EventType.CLOSE_BTC_DIR_REVERSAL,
+        EventType.CLOSE_TURN_FOLLOW,
+        EventType.CLOSE_LOGIC_KILL,
+        EventType.CLOSE_TIME_DECAY,
+        EventType.CLOSE_TREND_INVALIDATE,
+        EventType.CLOSE_GHOST_GUARD,
+        EventType.REDUCE_PRINCIPAL_OUT,
+        EventType.REDUCE_BTC_REVERSAL,
+        EventType.REDUCE_BTC_DIR_REVERSAL,
+    }
+
+    def _consume(events, row):
+        nonlocal open_state
+        confirmed = False
+        for evt in events:
+            if evt.event in {EventType.OPEN_LONG, EventType.OPEN_SHORT}:
+                if not confirmed and not bool(getattr(trader._position, "confirmed", False)):
+                    trader.confirm_open_filled(entry_time=float(int(row["timestamp"])) / 1000.0, quantity=1.0)
+                    confirmed = True
+                open_state = {
+                    "side": "LONG" if evt.event == EventType.OPEN_LONG else "SHORT",
+                    "signal_ts": int(row["timestamp"]),
+                    "entry_ts": int(row["timestamp"]),
+                    "entry_price": float(getattr(evt, "entry_price", 0.0) or 0.0),
+                    "stop_loss": float(getattr(evt, "stop_loss", 0.0) or 0.0),
+                    "risk_distance": float(getattr(evt, "risk_distance", 0.0) or 0.0),
+                    "engine_source": str(getattr(evt, "engine_source", "") or "MR"),
+                    "regime": str(getattr(evt, "regime", "") or ""),
+                }
+            elif evt.event in close_types:
+                pnl_r = float(getattr(evt, "pnl_r", 0.0) or 0.0)
+                prs.append(pnl_r)
+                trades.append({
+                    "coin": str(coin or "").upper(),
+                    "side": str((open_state or {}).get("side") or ""),
+                    "engine_source": str(getattr(evt, "engine_source", "") or (open_state or {}).get("engine_source") or ""),
+                    "regime": str(getattr(evt, "regime", "") or (open_state or {}).get("regime") or ""),
+                    "signal_ts": int((open_state or {}).get("signal_ts") or row["timestamp"]),
+                    "entry_ts": int((open_state or {}).get("entry_ts") or row["timestamp"]),
+                    "exit_ts": int(row["timestamp"]),
+                    "entry_price": float((open_state or {}).get("entry_price") or getattr(evt, "entry_price", 0.0) or 0.0),
+                    "exit_price": float(getattr(evt, "close_price", 0.0) or 0.0),
+                    "event": str(getattr(evt.event, "value", evt.event) or ""),
+                    "pnl_r": pnl_r,
+                })
+                if float(getattr(evt, "close_ratio", 1.0) or 1.0) >= 0.999:
+                    open_state = None
+
+    last_row = None
+    for row in df.iter_rows(named=True):
+        last_row = row
+        bar = Bar(
+            timestamp=int(row["timestamp"]),
+            open=float(row["open"]),
+            high=float(row["high"]),
+            low=float(row["low"]),
+            close=float(row["close"]),
+            volume=float(row["volume"]),
+        )
+        if btc_rows is not None:
+            ts = int(row["timestamp"])
+            while btc_i < len(btc_rows) and int(btc_rows[btc_i]["timestamp"]) <= ts:
+                br = btc_rows[btc_i]
+                try:
+                    from engine.live.btc_observer import feed_ohlcv as _feed
+                    _feed(
+                        timestamp=int(br["timestamp"]),
+                        open_=float(br["open"]),
+                        high=float(br["high"]),
+                        low=float(br["low"]),
+                        close=float(br["close"]),
+                        volume=float(br.get("volume") or 0.0),
+                    )
+                except Exception:
+                    pass
+                btc_i += 1
+        events = trader.on_bar(bar)
+        _consume(events, row)
+
+        d = getattr(trader, "_router_decision", None)
+        reserved = bool(getattr(trader, "mr_entry_reserved", lambda: trader.has_position)())
+        if (
+            (not trader.has_position)
+            and (not reserved)
+            and d is not None
+            and bool(getattr(d, "trend_allowed", False))
+        ):
+            atr = float(getattr(trader, "_cur_atr", 0.0) or 0.0)
+            if atr == atr and atr > 0:
+                snap = None
+                try:
+                    snap = trader._htf.snapshot()
+                except Exception:
+                    snap = None
+                _st, sig = trend.on_bar(
+                    regime=str(getattr(d, "regime", "") or ""),
+                    bar_idx=int(getattr(trader, "_bar_idx", 0) or 0),
+                    open_=float(bar.open),
+                    high=float(bar.high),
+                    low=float(bar.low),
+                    close=float(bar.close),
+                    ema50=float(getattr(trader, "_ema_50", 0.0) or 0.0),
+                    ema200=float(getattr(trader, "_ema_200", 0.0) or 0.0),
+                    atr=atr,
+                    vol_ratio=float(getattr(trader, "_cur_vol_ratio", 1.0) or 1.0),
+                    htf_ema20=float(getattr(snap, "ema20_4h", 0.0) or 0.0) if snap else 0.0,
+                    htf_ema50=float(getattr(snap, "ema50_4h", 0.0) or 0.0) if snap else 0.0,
+                    htf_atr=float(getattr(snap, "atr_4h", 0.0) or 0.0) if snap else 0.0,
+                    btc_bias=_current_btc_bias(),
+                    symbol=str(coin or ""),
+                )
+                if sig is not None:
+                    om = coerce_omega(getattr(trader, "_cur_omega", None))
+                    try:
+                        min_om = float(trend_min_omega())
+                    except Exception:
+                        min_om = 0.0
+                    if not (math.isfinite(om) and om > 0 and (min_om <= 0 or om >= min_om)):
+                        try:
+                            trend.release_unfilled(reason="omega_reject")
+                        except Exception:
+                            pass
+                    elif math.isfinite(om) and om > 0 and (min_om <= 0 or om >= min_om):
+                        side = Side.LONG if sig.side == "LONG" else Side.SHORT
+                        cps = float(getattr(trader, "cost_per_side", 0.0) or 0.0)
+                        ep_raw = float(sig.entry_price)
+                        ep = ep_raw * (1.0 + cps) if side == Side.LONG else ep_raw * (1.0 - cps)
+                        sl = float(sig.stop_loss)
+                        rd = abs(ep - sl) if sl else atr
+                        trader.seed_trend_position(
+                            side=side,
+                            entry_price=ep,
+                            stop_loss=sl,
+                            risk_distance=rd,
+                            entry_price_raw=ep_raw,
+                            breakout_price=float(getattr(sig, "breakout_price", 0.0) or 0.0),
+                            regime=str(getattr(d, "regime", "") or ""),
+                            confirmed=True,
+                            entry_time=float(int(row["timestamp"])) / 1000.0,
+                        )
+                        open_state = {
+                            "side": sig.side,
+                            "signal_ts": int(row["timestamp"]),
+                            "entry_ts": int(row["timestamp"]),
+                            "entry_price": ep,
+                            "stop_loss": sl,
+                            "risk_distance": rd,
+                            "engine_source": "TREND",
+                            "regime": str(getattr(d, "regime", "") or ""),
+                        }
+        elif d is None or not bool(getattr(d, "trend_allowed", False)):
+            if not trader.has_position:
+                try:
+                    trend.reset(reason="regime_exit")
+                except Exception:
+                    pass
+
+    if open_state is not None and last_row is not None:
+        ep = float(open_state.get("entry_price") or 0.0)
+        rd = float(open_state.get("risk_distance") or 0.0)
+        px = float(last_row.get("close") or 0.0)
+        side = str(open_state.get("side") or "")
+        if ep > 0 and rd > 0 and px > 0:
+            pnl = (px - ep) / rd if side == "LONG" else (ep - px) / rd
+        else:
+            pnl = 0.0
+        prs.append(float(pnl))
+        trades.append({
+            "coin": str(coin or "").upper(),
+            "side": side,
+            "engine_source": str(open_state.get("engine_source") or ""),
+            "regime": str(open_state.get("regime") or ""),
+            "signal_ts": int(open_state.get("signal_ts") or last_row["timestamp"]),
+            "entry_ts": int(open_state.get("entry_ts") or last_row["timestamp"]),
+            "exit_ts": int(last_row["timestamp"]),
+            "entry_price": ep,
+            "exit_price": px,
+            "event": "EOD_MARK",
+            "pnl_r": round(float(pnl), 4),
+        })
+
+    return np.asarray(prs, dtype=np.float64), trades

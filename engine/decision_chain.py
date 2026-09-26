@@ -85,7 +85,6 @@ class VPEThresholds:
 
 
 DEFAULT_VPE_THRESHOLDS = VPEThresholds()
-print(f"[MODULE_LOAD] DEFAULT v_rev_min={DEFAULT_VPE_THRESHOLDS.v_rev_min}, id={id(DEFAULT_VPE_THRESHOLDS)}")
 
 
 def classify_regime(turn_ratio_20: float, turnover_surge_consec: int, k_ratio: float, e_ratio: float) -> MarketRegime:
@@ -138,45 +137,6 @@ def classify_vpe(
         if (k_ratio >= thresholds.k_trend_min and e_ratio >= thresholds.e_trend_min) or (surge_active and is_down_bar):
             return VPEDecision.SLEEP_REVERSE, f"VPE_TREND_EXPANSION: LONG blocked (v={v_ratio:.2f} k={k_ratio:.2f} e={e_ratio:.2f})"
         if v_ratio <= thresholds.v_vac_max and k_ratio >= thresholds.k_vac_min and e_ratio >= thresholds.e_vac_min:
-            return VPEDecision.WAIT_CONFIRM, f"VPE_VACUUM: wait_confirm (v={v_ratio:.2f} k={k_ratio:.2f} e={e_ratio:.2f})"
-    
-    return VPEDecision.SLEEP_REVERSE, "VPE_NO_MATCH"
-
-
-def _classify_vpe_simple(
-    touch: EdgeTouchType,
-    v_ratio: float,
-    k_ratio: float,
-    e_ratio: float,
-    v_rev_min: float,
-    k_rev_max: float,
-    e_rev_max: float,
-    k_trend_min: float,
-    e_trend_min: float,
-    v_vac_max: float,
-    k_vac_min: float,
-    e_vac_min: float,
-    surge_active: bool = False,
-    is_up_bar: bool = False,
-    is_down_bar: bool = False,
-) -> tuple[VPEDecision, str]:
-    if touch == EdgeTouchType.NONE:
-        return VPEDecision.NO_SIGNAL, ""
-    
-    if touch == EdgeTouchType.HIGH:
-        if v_ratio >= v_rev_min and k_ratio <= k_rev_max and e_ratio <= e_rev_max:
-            return VPEDecision.OPEN_REVERSE, "VPE_REVERSE_OK_SHORT"
-        if (k_ratio >= k_trend_min and e_ratio >= e_trend_min) or (surge_active and is_up_bar):
-            return VPEDecision.SLEEP_REVERSE, f"VPE_TREND_EXPANSION: SHORT blocked (v={v_ratio:.2f} k={k_ratio:.2f} e={e_ratio:.2f})"
-        if v_ratio <= v_vac_max and k_ratio >= k_vac_min and e_ratio >= e_vac_min:
-            return VPEDecision.WAIT_CONFIRM, f"VPE_VACUUM: wait_confirm (v={v_ratio:.2f} k={k_ratio:.2f} e={e_ratio:.2f})"
-    
-    if touch == EdgeTouchType.LOW:
-        if v_ratio >= v_rev_min and k_ratio <= k_rev_max and e_ratio <= e_rev_max:
-            return VPEDecision.OPEN_REVERSE, "VPE_REVERSE_OK_LONG"
-        if (k_ratio >= k_trend_min and e_ratio >= e_trend_min) or (surge_active and is_down_bar):
-            return VPEDecision.SLEEP_REVERSE, f"VPE_TREND_EXPANSION: LONG blocked (v={v_ratio:.2f} k={k_ratio:.2f} e={e_ratio:.2f})"
-        if v_ratio <= v_vac_max and k_ratio >= k_vac_min and e_ratio >= e_vac_min:
             return VPEDecision.WAIT_CONFIRM, f"VPE_VACUUM: wait_confirm (v={v_ratio:.2f} k={k_ratio:.2f} e={e_ratio:.2f})"
     
     return VPEDecision.SLEEP_REVERSE, "VPE_NO_MATCH"
@@ -267,10 +227,6 @@ def run_decision_chain(
         k_vac_min = float(getattr(thresholds, "k_vac_min", k_vac_min))
         e_vac_min = float(getattr(thresholds, "e_vac_min", e_vac_min))
 
-    # FIX: Use passed parameters directly
-    if bar_idx < 3:
-        print(f"[DC_CALL] v_rev_min={v_rev_min:.2f}, k_rev_max={k_rev_max:.2f}")
-    
     ctx = DecisionContext(coin=coin, bar_idx=bar_idx)
     
     ctx.regime = classify_regime(turn_ratio_20, turnover_surge_consec, k_ratio, e_ratio)
@@ -281,8 +237,14 @@ def run_decision_chain(
         return ctx
     
     surge_active = turn_ratio_20 >= 1.2 and turnover_surge_consec >= 2
-    ctx.vpe_decision, ctx.vpe_reason = _classify_vpe_simple(
-        ctx.edge_touch, v_ratio, k_ratio, e_ratio, v_rev_min, k_rev_max, e_rev_max, k_trend_min, e_trend_min, v_vac_max, k_vac_min, e_vac_min, surge_active, is_up_bar, is_down_bar
+    _thresholds = VPEThresholds(
+        v_rev_min=v_rev_min, k_rev_max=k_rev_max, e_rev_max=e_rev_max,
+        k_trend_min=k_trend_min, e_trend_min=e_trend_min,
+        v_vac_max=v_vac_max, k_vac_min=k_vac_min, e_vac_min=e_vac_min,
+    )
+    ctx.vpe_decision, ctx.vpe_reason = classify_vpe(
+        ctx.edge_touch, v_ratio, k_ratio, e_ratio, _thresholds,
+        surge_active=surge_active, is_up_bar=is_up_bar, is_down_bar=is_down_bar,
     )
     ctx.v_ratio = v_ratio
     ctx.k_ratio = k_ratio
@@ -332,9 +294,18 @@ def decision_chain_for_backtest(
     omega_low: float,
     omega_high: float,
     config: dict,
+    open_price: float = 0.0,
+    prev_close: float = 0.0,
 ) -> tuple[Optional[str], dict]:
-    is_up_bar = close >= 0
-    is_down_bar = close < 0
+    # bar 方向: close >= open 且 close >= prev_close = 上涨bar (与 backtest.py:1498 一致)
+    # 之前 bug: is_up_bar = close >= 0 (价格恒正, 永远True, 错误阻断SHORT信号)
+    if open_price > 0 and prev_close > 0:
+        is_up_bar = close >= open_price and close >= prev_close
+        is_down_bar = close <= open_price and close <= prev_close
+    else:
+        # 数据不足时回退为中性 (不阻断任何方向)
+        is_up_bar = False
+        is_down_bar = False
     
     thresholds = VPEThresholds(
         v_rev_min=float(config.get("v_rev_min", 1.2)),

@@ -1,22 +1,24 @@
 {
   "version": 5,
   "description": "6celue v5 全局配置 - 抽取硬编码参数",
+  "note": "此配置文件中的默认值仅在未显式配置时使用。实际策略以 config/strategies/*.json 的具体配置为准。",
   "leverage": {
-    "default_leverage": 60,
+    "default_leverage": 50,
     "min_leverage": 10,
-    "max_leverage": 60,
-    "note": "默认60X杠杆，用于所有币种"
+    "max_leverage": 50,
+    "note": "默认杠杆用于兜底；实际开仓以 GRM/交易所回读为准；具体策略的杠杆由 signal_tier(S=50x/A=30x/B=15x) 决定"
   },
   "margin": {
-    "margin_cap_usd": 10.0,
-    "max_notional_usd": 100.0,
+    "margin_cap_usd": 0.0,
+    "max_notional_usd": 0.0,
     "risk_usd_per_trade": 10.0,
-    "note": "保证金上限 $10，保证名义价值 <= $100"
+    "note": "不设置名义/保证金上限（由策略/GRM/交易所规则决定）"
   },
   "position": {
     "default_confirm_bars": 1,
     "default_max_hold_bars": 720,
-    "default_cooldown_bars": 5
+    "default_cooldown_bars": 5,
+    "note": "注意：实际策略配置中的 cooldown_bars 多为40（如BTC），此默认值5仅在不配置时使用"
   },
   "omega_thresholds": {
     "trigger_threshold": 2.8,
@@ -29,5 +31,36 @@
     "omega_warmup": {"emoji": "🟡", "label": "预热", "border_color": "#3498db"},
     "omega_normal": {"emoji": "⚪", "label": "正常", "border_color": "#f39c12"},
     "omega_silent": {"emoji": "—", "label": "静默", "border_color": "#8a8580"}
+  },
+  "risk_management": {
+    "max_price_risk": 0.015,
+    "absolute_max_margin_loss": 0.35,
+    "max_leverage_cap": 50.0,
+    "note": "max_price_risk=1.5%为单笔价格风险上限；absolute_max_margin_loss=35%为绝对保证金亏损上限；可通过环境变量 V5_ABSOLUTE_MAX_MARGIN_LOSS 覆盖"
+  },
+  "system": {
+    "alert_on_consecutive_losses": 5,
+    "config_version_check": true,
+    "note": "连续亏损≥5笔时建议触发告警；config_version_check为true时会在启动时校验策略配置版本"
+  },
+  "scheduled_tasks": {
+    "daily": {
+      "00:00": "V5\\DailyDataSync - 24币种3m K线数据同步",
+      "00:30": "V5\\DailyReplayVerify - 23币(无BTC)回跑复盘, 对比前日基线",
+      "08:05": "V5\\DailyAllowlist - 每日白名单刷新"
+    },
+    "weekly": {
+      "sunday_08:20": "V5\\WeeklyTune24 - 每周24币参数调优"
+    },
+    "monthly": {
+      "01_08:30": "V5\\MonthlyPipeline - 月度流水线",
+      "30_08:00": "V5\\MonthlyOptimize24 - 24币全量回跑+权重优化"
+    },
+    "trading_policy": {
+      "btc_excluded": true,
+      "trading_coins": 23,
+      "backtest_coins": 24,
+      "note": "实盘23币(不含BTC), 回跑/优化24币(含BTC作为基准)"
+    }
   }
 }

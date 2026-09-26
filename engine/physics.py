@@ -9,13 +9,15 @@
 
 from __future__ import annotations
 
+import os
+
 import polars as pl
 
-# 真空奇点 Ω 下限
-OMEGA_VACUUM_TRUTH: float = 2.8
+# 真空奇点 Ω 下限 (可通过环境变量覆盖)
+OMEGA_VACUUM_TRUTH: float = float(os.environ.get("OMEGA_VACUUM_TRUTH", "2.8") or 2.8)
 
-# 绞肉机 Ω 上限
-GRINDER_OMEGA_MAX: float = 0.4
+# 绞肉机 Ω 上限 (可通过环境变量覆盖)
+GRINDER_OMEGA_MAX: float = float(os.environ.get("GRINDER_OMEGA_MAX", "0.4") or 0.4)
 
 
 class SingularityPhysics:

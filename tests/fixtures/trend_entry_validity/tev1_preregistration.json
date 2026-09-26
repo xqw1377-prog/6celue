@@ -1,0 +1,182 @@
+{
+  "name": "TEV1_CANDIDATE_REACHABILITY",
+  "version": "tev1-20260918",
+  "status": "PRE-REGISTERED / OFFLINE-ONLY",
+  "parent": "tev0-20260912",
+  "question": "At each candidate trigger, did a reachable trend entry still exist after costs?",
+  "question_zh": "候选触发时刻，扣除预设成本后是否还存在可执行的趋势入场？",
+
+  "authority": {
+    "live": "DENIED",
+    "paper": "DENIED",
+    "grants_entry_permission": false,
+    "adds_trading_authority": false,
+    "production_routing_change": "NONE",
+    "threshold_tuning_this_round": "FORBIDDEN",
+    "p0_existing_production_authority": "UNCHANGED"
+  },
+
+  "candidate_rule": {
+    "frozen": true,
+    "source": "engine/regime_router.py",
+    "definition": "transition into RegimeDecision.trend_allowed == True (regime STRONG_UP or STRONG_DOWN)",
+    "side_map": {"STRONG_UP": "LONG", "STRONG_DOWN": "SHORT"},
+    "btc_bias_source": "engine/live/btc_observer.current_bias() driven by BTC 3m bars in timestamp order",
+    "new_thresholds_introduced": "NONE",
+    "note": "existing production classifier only; breadth/median-return candidate rules are NOT used this round"
+  },
+
+  "baseline_entry": {
+    "name": "native_trend_continuation",
+    "source": "engine/trend_continuation_engine.py",
+    "stages": ["IDLE", "BREAKOUT", "PULLBACK", "FIRED"],
+    "signal_fields_available": ["side", "entry_price", "stop_loss", "confidence", "reason", "breakout_price", "pullback_extreme"],
+    "native_target_field": "NONE",
+    "note": "native trend signal carries an invalidation (stop_loss) but no target level"
+  },
+
+  "as_of_discipline": {
+    "lookahead_forbidden": true,
+    "decision_bar": "last closed 3m bar at candidate time",
+    "executable_reference_price": "open of the NEXT bar after the decision bar",
+    "target_space_from_future_extremes": "FORBIDDEN",
+    "missing_target_structure": "record UNKNOWN, do not impute",
+    "unevaluable_cases": "MUST be included and reported, not dropped"
+  },
+
+  "as_of_fields": {
+    "symbol": "trading symbol",
+    "side": "LONG or SHORT from candidate regime",
+    "candidate_ts_ms": "decision bar start ms",
+    "setup_stage": "native FSM stage at candidate time",
+    "setup_state": "SETUP_READY | NO_SETUP | SETUP_LATE",
+    "setup_delay_bars": "bars from candidate to first native CONTINUATION signal, within permit window",
+    "exec_ref_price": "next-bar open after the decision that produced the setup",
+    "invalidation_price": "native stop_loss, else UNKNOWN",
+    "invalidation_dist_pct": "abs(exec_ref_price - invalidation_price) / exec_ref_price",
+    "extension_from_extreme_pct": "distance from recent favorable extreme over lookback_bars",
+    "extension_atr4h": "(exec_ref_price - ema20_4h) / atr_4h, signed by side",
+    "target_space_pct": "as-of structural room ahead, else UNKNOWN",
+    "target_source": "PRIOR_OPPOSING_STRUCTURE | UNKNOWN_NO_OVERHEAD_STRUCTURE | UNKNOWN_NO_HTF",
+    "cost_pct": "preset round-trip cost",
+    "rr_after_cost": "(target_space_pct - cost_pct) / invalidation_dist_pct, else UNKNOWN"
+  },
+
+  "cost_model": {
+    "frozen": true,
+    "source": "state_live/state.json",
+    "fee_rate_per_side": 0.0004,
+    "slippage_per_side": 0.0002,
+    "sides": 2,
+    "round_trip_cost_pct": 0.0012
+  },
+
+  "frozen_env": {
+    "note": "production values copied from scripts/start_live14.ps1; unset keys use code defaults and are NOT tuned here",
+    "V5_TREND_LATE_BARS": "0",
+    "V5_TREND_MIN_OMEGA": "1.5",
+    "V5_TREND_MIN_LIVE_BARS_AFTER_INIT": "5",
+    "V5_REGIME_STRONG_TS": "1.5",
+    "V5_REGIME_TRANSITION_TS": "0.8",
+    "V5_REGIME_SCORE_STRONG": "0.6",
+    "V5_REGIME_SYMBOL_WEIGHT": "0.7",
+    "V5_TREND_BO_ATR": "0.25",
+    "V5_TREND_PB_ATR": "0.40",
+    "V5_TREND_CONT_ATR": "0.35",
+    "V5_TREND_MIN_VOL_RATIO": "0.9",
+    "V5_TREND_MAX_PB_BARS": "160"
+  },
+
+  "replay_params": {
+    "frozen": true,
+    "warmup_bars_3m": 1500,
+    "warmup_source": "production HISTORY_KLINES_LIMIT=1500",
+    "permit_window_bars_3m": 160,
+    "permit_window_source": "existing V5_TREND_MAX_PB_BARS; observation window, not a signal threshold",
+    "effective_regime": "router_regime used directly; portfolio/permission overlay bypassed because this round measures reachability under a hypothetical permit"
+  },
+
+  "structure_params": {
+    "frozen": true,
+    "lookback_bars_3m": 480,
+    "swing_window_bars_3m": 20,
+    "htf_scale": "4h",
+    "note": "used only to locate as-of structure; not a signal threshold and not tuned on outcomes"
+  },
+
+  "post_hoc_section": {
+    "separated_from_as_of": true,
+    "horizon_bars_3m": 480,
+    "fields": ["mfe_pct", "mae_pct", "first_touch"],
+    "first_touch_values": ["INVALIDATION", "TARGET", "NEITHER", "UNEVALUABLE", "INTRABAR_UNKNOWN"],
+    "use": "evaluation only; must never feed as_of fields"
+  },
+
+  "sample_policy": {
+    "selection_by_pnl": "FORBIDDEN",
+    "include_all_candidates": true,
+    "include_no_setup_cases": true,
+    "include_unevaluable_cases": true,
+    "report_long_and_short_separately": true,
+    "development_only_samples": ["2026-09-18 session", "NEARUSDT 2026-09-18 move"],
+    "required_control_processes": ["TRUE_TREND", "FAKE_BREAKOUT", "CHOP"],
+    "process_independence": "non-overlapping windows"
+  },
+
+  "questions_to_answer": [
+    "is the candidate timely relative to the move",
+    "which symbols still had a reachable entry at candidate time",
+    "how large is the invalidation risk at that entry",
+    "does it improve on the existing native trend entry"
+  ],
+
+  "stop_conditions": {
+    "two_layer_failure_model": "market evidence early + portfolio handover late + straight-line entry structure gap",
+    "layer1_portfolio_handover_failed": "escalate to FAST_TREND permit design only after independent controls confirm stability",
+    "layer2_entry_structure_failed": "escalate to D1 structure replay; do not restore LATE_BARS as first fix",
+    "if_reachable_entry_exists_but_blocked": "permit-contract design, still no threshold search"
+  },
+
+  "failure_model_zh": {
+    "summary": "不是单一入场结构失败，而是市场证据未转成组合权限 + 现有4H深回踩不适合直线趋势，两层连续失败",
+    "layer1": "广度早满足 → market_direction 长时间 NONE → portfolio 全天 RANGE/MR → PORTFOLIO_ENFORCE 入口 return → 生产趋势 FSM 运行次数 0",
+    "layer2": "旁路 portfolio 反事实回放 → 直线品种无 4H 回踩 → 无 PULLBACK setup → LATE_BARS=0 无其他合法入口",
+    "not_single_bottleneck": "不能写成瓶颈仅是入场结构或仅是市场识别；须同时报告证据产生早、状态提交晚、权限未交接、直拉结构缺口"
+  },
+
+  "timeline_schema": {
+    "T0_breadth": "LEFT_CENSORED — first log observation only; crypto has no session open; true move start may precede window",
+    "T1_persistence": "first sustained breadth/median rule (diagnostic label; not production)",
+    "T_market_direction_UP": "first production market_direction=UP",
+    "T2_native_setup": "counterfactual: first native trend_continuation signal under router permit bypass",
+    "T2_executable": "counterfactual: T2 with cost_adjusted_RR >= preregistered minimum",
+    "T4_extended": "extension_atr4h >= diagnostic label at entry reference",
+    "T3_classifier_signal": "counterfactual only — RegimeRouter trend_allowed transition; NOT production permission",
+    "T3_portfolio_permission": "production — portfolio_engine=TREND; NEVER on 2026-09-18 dev sample",
+    "T3_trend_fsm_started": "production — trend continuation FSM advanced in live agent; NEVER on 2026-09-18",
+    "T3_executable_candidate": "production — order path reached executable candidate; NEVER on 2026-09-18"
+  },
+
+  "d_roadmap": {
+    "status": "CONDITION_MET_WAIT_CONTROLS",
+    "production": "DENIED",
+    "sequence": [
+      "TEV1 independent control windows complete",
+      "confirm two-layer failure stable across events",
+      "D1 read-only replay: fresh_breakout | shallow_pullback | compression_rebreak",
+      "D2 side-by-side vs existing 4H pullback",
+      "D3 shadow candidates only",
+      "then discuss portfolio FAST_TREND temporary permit"
+    ],
+    "d1_required_fields_per_setup": [
+      "setup_time",
+      "entry_reference",
+      "invalidation_level",
+      "extension_at_entry",
+      "cost_adjusted_RR",
+      "expiry"
+    ],
+    "d1_posthoc": ["fake_breakout_rate", "invalidation_first_touch_rate", "MAE", "MFE", "miss_cost"],
+    "forbidden_shortcut": "no 4H pullback does not imply chase permission"
+  }
+}

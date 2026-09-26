@@ -1,0 +1,49 @@
+{
+  "name": "MP1C_REAL_CORPUS_CONTRACT",
+  "version": "mp1c-20260912",
+  "frozen_before_results": true,
+  "objective": "rebuild_real_corpus_and_digests_only",
+  "mp1c_is_not": [
+    "separation_analysis",
+    "threshold_search",
+    "gate",
+    "mp1r",
+    "feature_ranking"
+  ],
+  "input": {
+    "mr_universe": "FROZEN_KERNEL_ALL_ELIGIBLE_NOT_FILLS_ONLY",
+    "expected_raw_signal_count": 707005,
+    "span_from": "analysis/market_judgment_jq2a_real_20260912/jq2a_episode_manifest.json",
+    "forbid_regenerated_kernel": true
+  },
+  "outputs": [
+    "mr_premise_episode_v1",
+    "mr_premise_evidence_v1",
+    "mr_premise_outcome_v1",
+    "portfolio_premise_burst_v1",
+    "mp1c_audit.json"
+  ],
+  "required_audit": [
+    "raw_signal_count",
+    "episode_count",
+    "duplicate_signal_count",
+    "burst_count",
+    "evidence_complete_count",
+    "evidence_partial_count",
+    "evidence_not_evaluable_count",
+    "outcome_evaluable_count",
+    "long_episode_count",
+    "short_episode_count",
+    "symbol_coverage",
+    "date_coverage"
+  ],
+  "required_digests": [
+    "rebuild_digest",
+    "input_digest",
+    "episode_digest",
+    "evidence_digest",
+    "outcome_digest"
+  ],
+  "grants_entry_permission": false,
+  "live": "DENIED"
+}

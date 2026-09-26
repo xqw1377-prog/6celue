@@ -1,0 +1,123 @@
+{
+  "strategy_id": "sol02_golden",
+  "display_name": "SOL02 Golden",
+  "version": 5,
+  "status": "fully_optimized",
+  "description": "Audit hotfix 2026-07-26: max_hold_bars 720->1440; 90d OOS R 36.15->39.99",
+  "lineage": {
+    "base": "sol02_golden",
+    "optimization_method": "V5 SOL 承载型精调: 牺牲部分频次换取更高WR、更低DD和更低CL",
+    "data_range": "2022-04-07 -> 2026-04-06 (4年, 700,801 bars)",
+    "search_space": "质量优先搜索: omega [1.2-3.0], edge 0.003, vol_max [0.2-0.3], atr [15-30], trail [0.2-0.25], max_rr [2.0-5.0], cooldown [10-30], confirm [2-4], max_hold [1440-1920]",
+    "selection_criterion": "大资金承载优先: 高WR/高PF/低DD/低CL/更低频",
+    "hotfix": "max_hold_bars_720_to_1440",
+    "evidence": "outputs/audit_sensitivity_20260726/sol_maxhold_grid.json",
+    "promoted_from_candidate": "sol02_oos90_mh1440_candidate.json",
+    "promotion_note": "Promoted from audit_hotfix OOS90 2026-07-26"
+  },
+  "cost_model": {
+    "fee_per_side": 0.0004,
+    "slippage_per_side": 0.0002,
+    "total_per_side": 0.0006,
+    "round_trip": 0.0012,
+    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)",
+    "note": "fee=0.04% (Binance USDT-M taker) + slip=0.02% (conservative for 3M bars)"
+  },
+  "signal": {
+    "omega_range": [
+      1.2,
+      6.0
+    ],
+    "edge_threshold": 0.00378,
+    "kappa_direction_filter": false,
+    "adx_filter": false,
+    "adx_threshold": 15.0,
+    "volume_ratio_max": 0.35
+  },
+  "exit_rules": {
+    "atr_sl_multiplier": 18,
+    "atr_period": 60,
+    "trailing_step": 0.18,
+    "max_rr": 2.0,
+    "cooldown_bars": 15,
+    "confirm_bars": 1,
+    "max_hold_bars": 1440,
+    "risk_pct": 0.05
+  },
+  "backtest_metrics_rmultiple": {
+    "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
+    "trades_per_year": 118.2,
+    "years": 4.027384211727128,
+    "total_R": 61.42,
+    "avg_R": 0.129,
+    "win_rate": 0.7731,
+    "profit_factor": 9.64,
+    "max_consec_loss": 3,
+    "risk_scaling_table": {
+      "risk_5pct": {
+        "ann_ret_pct": 76.2,
+        "max_dd_pct": 5.2,
+        "ret_dd": 14.7
+      }
+    }
+  },
+  "vs_previous": {
+    "v4_with_cost": {
+      "atr": 12.0,
+      "trail": 0.5,
+      "n_yr": 511,
+      "ann_pct": 670,
+      "dd_pct": 9.5,
+      "r_dd": 70.3,
+      "wr": 0.596,
+      "max_cl": 6,
+      "note": "V4基线"
+    },
+    "v5_with_cost": {
+      "atr": 12.0,
+      "trail": 0.5,
+      "n_yr": 561,
+      "ann_pct": 772,
+      "dd_pct": 10.8,
+      "r_dd": 71.5,
+      "wr": 0.618,
+      "max_cl": 8,
+      "note": "V5优化, ann+15% WR+2.2%"
+    },
+    "v5_new": {
+      "atr": 30.0,
+      "trail": 0.2,
+      "n_yr": 118.2,
+      "ann_pct": 76.2,
+      "dd_pct": 5.2,
+      "r_dd": 14.7,
+      "wr": 0.7731,
+      "max_cl": 3,
+      "note": "V5承载版, 低频高质量"
+    }
+  },
+  "promoted_at_utc": "2026-07-25T17:00:41.798190+00:00",
+  "promoted_from": "config\\strategies_candidates\\audit_hotfix\\oos90_20260725_165910\\sol02_oos90_mh1440_candidate.json",
+  "audit_fixes": {
+    "omega_range_restore": {
+      "old": [
+        0.0,
+        9999.0
+      ],
+      "new": [
+        1.2,
+        6.0
+      ],
+      "source": "conservative_default",
+      "date": "2026-08-11",
+      "reason": "omega_range was [0,9999] (ineffective); restored optimized threshold to fix live win-rate collapse"
+    },
+    "volume_ratio_max_restore": {
+      "old": 9999.0,
+      "new": 0.35,
+      "source": "strategies_demo_backup",
+      "date": "2026-08-13",
+      "reason": "volume_ratio_max was 9999 (ineffective); restored last optimized threshold to reject high-volume junk signals"
+    }
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "strategy_id": "ltc_02_golden",
+  "display_name": "LTC02 Golden",
+  "version": 5,
+  "status": "fully_optimized",
+  "description": "LTC02 Golden (offline refresh). WR=79.7%, PF=6.92, CL=3, DD=5.1%, Ann=195.5%. atr=30.0+trail=0.18+max_rr=5.5+cd=20+cf=3, omega=[1.2, 4.0], vol_max=0.4, edge=0.006.",
+  "lineage": {
+    "base": "ltc_02_v4",
+    "optimization_method": "4年回测：以 WR>=76.0%, PF>=6.51, CL<=3, DD<=7.0% 作为硬约束继续提升",
+    "data_range": "2022-04-07 -> 2026-04-06 (4年)"
+  },
+  "cost_model": {
+    "fee_per_side": 0.0004,
+    "slippage_per_side": 0.0004,
+    "total_per_side": 0.0008,
+    "round_trip": 0.0016,
+    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)"
+  },
+  "signal": {
+    "omega_range": [
+      1.2,
+      4.0
+    ],
+    "edge_threshold": 0.003402,
+    "kappa_direction_filter": false,
+    "adx_filter": false,
+    "adx_threshold": 20.0,
+    "volume_ratio_max": 0.35
+  },
+  "exit_rules": {
+    "atr_sl_multiplier": 25,
+    "atr_period": 60,
+    "trailing_step": 0.18,
+    "max_rr": 2.0,
+    "cooldown_bars": 8,
+    "confirm_bars": 6,
+    "max_hold_bars": 960,
+    "risk_pct": 0.05,
+    "profit_protect": {
+      "mode": "gear_lock_profit",
+      "iso_gain_pct": 25.0,
+      "start_lock_gain_pct": 45.0,
+      "step_gain_pct": 5.0,
+      "step_lock_pct": 18.0,
+      "timeout_hold_bars": 360,
+      "timeout_step_gain_pct": 2.0,
+      "deadzone_shrink_per_hour_pct": 0.8
+    }
+  },
+  "backtest_metrics_rmultiple": {
+    "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
+    "trades_per_year": 325.4,
+    "years": 4.001003878621948,
+    "total_R": 156.44,
+    "avg_R": 0.1202,
+    "win_rate": 0.7965,
+    "profit_factor": 6.92,
+    "max_consec_loss": 3,
+    "risk_scaling_table": {
+      "risk_5pct": {
+        "ann_ret_pct": 195.5,
+        "max_dd_pct": 5.1,
+        "ret_dd": 38.6
+      }
+    }
+  },
+  "vs_previous": {
+    "v5_old": {
+      "atr": 18.0,
+      "trail": 0.2,
+      "n_yr": 388,
+      "ann_pct": 388,
+      "dd_pct": 11.6,
+      "r_dd": 33.4,
+      "wr": 0.742,
+      "max_cl": 5,
+      "note": "V5旧版"
+    },
+    "v5_new": {
+      "atr": 30.0,
+      "trail": 0.18,
+      "n_yr": 325.4,
+      "ann_pct": 195.5,
+      "dd_pct": 5.1,
+      "r_dd": 38.6,
+      "wr": 0.7965,
+      "max_cl": 3,
+      "note": "4年回测：不准下降约束下继续提升"
+    }
+  },
+  "audit_fixes": {
+    "omega_range_restore": {
+      "old": [
+        0.0,
+        9999.0
+      ],
+      "new": [
+        1.2,
+        4.0
+      ],
+      "source": "description",
+      "date": "2026-08-11",
+      "reason": "omega_range was [0,9999] (ineffective); restored optimized threshold to fix live win-rate collapse"
+    },
+    "volume_ratio_max_restore": {
+      "old": 9999.0,
+      "new": 0.35,
+      "source": "strategies_demo_backup",
+      "date": "2026-08-13",
+      "reason": "volume_ratio_max was 9999 (ineffective); restored last optimized threshold to reject high-volume junk signals"
+    }
+  }
+}

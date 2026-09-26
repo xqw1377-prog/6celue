@@ -1,0 +1,80 @@
+{
+  "diagnostic_version": "three-early-p310-probe-value-v1-20260911",
+  "parent_p39": "three-early-p39-strength-persistence-v1-20260911",
+  "status": "PROBE_VALUE_EVALUATION",
+  "new_signals": "FORBIDDEN",
+  "arm_lifecycle": "P32_COMBINED_FROZEN_NO_EDIT",
+  "threshold_search": "STOP",
+  "eligibility_contract": "FROZEN_P38D",
+  "formal_oos": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED",
+  "core_question": "Do BUILDING-stage PROBE candidates from the frozen P32_COMBINED replay have tradeable early value?",
+  "evaluation_object": "frozen_shadow_candidates_only",
+  "pass_meaning": {
+    "data_and_evidence_input_coverage": "PASS_FROM_P38D",
+    "early_confirmation_of_current_scores": "NOT_DEMONSTRATED",
+    "probe_value": "UNDER_TEST",
+    "execution_feasibility": "NOT_EVALUATED"
+  },
+  "timing": {
+    "convention": "P38A",
+    "probe_lead_minutes": "operational_breakout_time - probe_time",
+    "positive_means": "PROBE_BEFORE_BREAKOUT"
+  },
+  "coverage_rule": {
+    "no_probe": "MISS_NO_PROBE",
+    "no_confirmation": "CONFIRM_ABSENT",
+    "do_not_drop_missing_from_lead_denominator_without_label": true,
+    "median_lead_is_conditional_on_probe_present": true,
+    "always_report_n_miss_beside_median_lead": true
+  },
+  "path_observation": {
+    "source": "p34_preregistration.observation_frozen",
+    "candidate_horizon_ms": 3600000,
+    "first_segment_ms": 900000,
+    "valid_space_pct": 0.005,
+    "significant_adverse_pct": 0.004,
+    "structure_invalidation": "first_3m_close_through_registered_invalidation",
+    "btc_direction_only": true,
+    "first_event_labels": [
+      "VALID_SPACE_BEFORE_INVALIDATION",
+      "INVALIDATION_BEFORE_VALID_SPACE",
+      "MIXED_OR_SMALL",
+      "NOT_EVALUATED"
+    ]
+  },
+  "confirmation_overlay": {
+    "use_frozen_p32_checkpoint_strength": true,
+    "do_not_use_p39_recalibrated_threshold": true,
+    "arm_consumed_does_not_void_confirmation_information": true,
+    "add_on_and_risk_multiplier": "NOT_EVALUATED_THIS_ROUND"
+  },
+  "negatives": {
+    "labels": ["FALSE_BREAK", "CHOP", "SIPHON"],
+    "unit": "event_cluster_id",
+    "metric": "probe_count_and_rate_by_label",
+    "do_not_substitute_false_confirmation_rate": true,
+    "max_window_ms": 14400000
+  },
+  "split": {
+    "reuse": "DEV_TRAIN_P39 / DEV_VAL_P39 from P3.9",
+    "do_not_retune_on_legacy_val": true
+  },
+  "tradeoff": {
+    "id": "p310_earliness_vs_error_cost_v1",
+    "do_not_require_zero_negative_probes": true,
+    "do_not_combine_up_and_down_into_one_score": true,
+    "benefit": "both sides: median probe lead among present probes > 0 (before breakout) AND valid_space_before_invalidation_rate >= invalidation_first_rate among evaluated paths",
+    "error_cost": "FALSE_BREAK / CHOP / SIPHON probe rates reported separately; cost is considered high if FALSE_BREAK probe_rate exceeds trend_probe_rate by more than 0.25 on the same split",
+    "min_val_n_per_side": 3,
+    "min_evaluated_paths_per_side": 3,
+    "train_val_lead_sign_agreement": true,
+    "if_one_side_late_or_invalidation_first_dominates": "cannot_claim_stable_early_value"
+  },
+  "allowed_rulings": {
+    "PROBE_HAS_STABLE_EARLY_VALUE": "later confirmation may be studied for position management / incremental risk in a NEW experiment; do not change exit or add-on here",
+    "PROBE_LACKS_VALUE": "stop extending this scoring system; return to few computable structure events",
+    "INSUFFICIENT_EVIDENCE": "archive current scheme; collect forward shadow data; do not retune old validation fold"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "MARKET_JUDGMENT_ROUTER_V1",
+  "step": "J1R_SHADOW_ACCEPTANCE",
+  "audit_ms": 15000,
+  "persistence": "market_time_not_call_count_not_process_uptime",
+  "same_as_of": "no_flip_no_persist_no_repeat_command_same_result_hash",
+  "live_route": false,
+  "live_exit_overlay": false,
+  "grants_entry_permission": false,
+  "order_intent_id": "",
+  "authority": "NO_AUTHORITY",
+  "live_trading_authority": "P0_ONLY",
+  "e2_directional_exit": "SHADOW_ONLY",
+  "strong_cannot_mint_l4": true,
+  "suggested_entry_engine_values": ["MR", "TREND", "NONE"],
+  "j1_emits_levels": ["L1", "L2", "L3", "TRANSITION", "STALE"],
+  "j1_does_not_emit": ["L4", "L5"],
+  "observed_vs_committed": true,
+  "restart_restore": true,
+  "j2": "HOLD",
+  "j3": "HOLD",
+  "jq0": "FORWARD_LABELS_OFFLINE_ONLY",
+  "jq1": "FOUR_DOMAIN_EVIDENCE_NO_SCORE",
+  "forward_labels_in_live_snapshot": false,
+  "intrabar_timing": "INTRABAR_TIMING_NOT_HISTORICALLY_VALIDATED",
+  "phase1_forbidden": [
+    "live_open_routing",
+    "e2_live_flatten",
+    "restore_attack_leverage",
+    "strong_to_l4_skip",
+    "j1_override_p0"
+  ]
+}

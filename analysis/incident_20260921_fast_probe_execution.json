@@ -1,0 +1,66 @@
+{
+  "incident_id": "20260921_fast_probe_execution",
+  "class": "production_execution_incident",
+  "not_attributed_to": "position_continuity_shadow",
+  "continuity_enforce": "DENIED_keep",
+  "new_opens": "REDUCE_ONLY_keep",
+  "strategy_optimization": "paused",
+  "raw_logs_independently_verified": false,
+  "run": {
+    "boot": "2026-09-21T17:45:30+08:00",
+    "pid": 9816,
+    "authority": "state_live/run_env.json",
+    "V5_FAST_TREND_ENTRY_ENABLE": "1",
+    "V5_TREND_MIN_OMEGA": "1.5",
+    "V5_P0_TREND_LEV_CAP": "28",
+    "grants_trend_entry": false,
+    "trend_long_permission": "DENY",
+    "mr_long_permission": "ALLOW"
+  },
+  "contradiction": {
+    "agreed": "trend production opens DENIED",
+    "observed": "TREND / FAST_PROBE filled",
+    "bypass": "engine/orthogonal/directional_guard.py check_open TREND-with-direction auto-allow OK:P0_TREND_WITH_DIRECTION without grants_trend_entry"
+  },
+  "p0_close_criteria": {
+    "unified_trend_gate": "all TREND and FAST_PROBE origins share last_mile_trend_open_blocked; reject => zero setLeverage/place",
+    "protection_occupancy": "UNKNOWN / UNPROTECTED / ORDER_REJECT occupy risk budget; same symbol+side cannot add",
+    "protection_states": "QUERY_UNKNOWN, CONFIRMED_MISSING, ORDER_REJECT are distinct",
+    "fill_ledger": "order_id+trade_id+px+qty identity; duplicates skipped; exchange fills can report missing"
+  },
+  "tightened_judgments": {
+    "ena_not_liquidation": "-1021 timestamp window; -2021 would immediately trigger; neither proves liquidation",
+    "profit_vs_tp_vs_sl": "TP reject is not SL failure; ALGO_BOOK_UNKNOWN is not confirmed naked",
+    "leverage_30x": "screenshot AVAX 28x is not 30x proof; code now aborts when readback exceeds V5_P0_TREND_LEV_CAP",
+    "fees_drawdown": "wallet 319.22->269.64 equals realized-11.15 + commission-38.27 + funding-0.16; page -49.26 is fee-net 12-lot subset, do not subtract fees again"
+  },
+  "screenshot_lots_realized_pnl_usdt": {
+    "AVAX": 26.33,
+    "HYPE": 7.98,
+    "BCH": 14.39,
+    "NEAR": -5.65,
+    "ENA": -15.48,
+    "AAVE": -51.14,
+    "XMR": -25.51,
+    "WLD": -0.18,
+    "sum": -49.26,
+    "note": "page PnL sum, not full-day wallet, not a second fee deduction"
+  },
+  "research_tracks_not_this_batch": {
+    "near_profit_exit_reentry": "sold 4.278 then bought 4.311 after 3m04s",
+    "aave_xmr_stop_then_reopen": "need new structure vs stale FAST_PROBE still true"
+  },
+  "patches": [
+    "engine/orthogonal/directional_guard.py",
+    "engine/live/exec_safety.py",
+    "engine/live/protection_slots.py",
+    "engine/live/protection_truth.py",
+    "engine/live/incident_sm.py",
+    "engine/live/fill_ledger.py",
+    "engine/live/agent.py",
+    "engine/live/heartbeat.py",
+    "dashboard/state.py",
+    "dashboard/trade_view.py",
+    "dashboard/app.py"
+  ]
+}

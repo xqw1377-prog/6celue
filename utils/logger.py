@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import sys
 from pathlib import Path
+from logging.handlers import RotatingFileHandler
 
 LOG_DIR = Path("logs")
 LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
@@ -53,9 +54,21 @@ def setup_logging(
         console_handler.setFormatter(formatter)
         root_logger.addHandler(console_handler)
 
-    # File handler (main log)
-    file_handler = logging.FileHandler(
-        log_path / "trading_system.log", encoding="utf-8"
+    max_mb = 100
+    backup_count = 5
+    try:
+        max_mb = max(1, int(float((__import__("os").environ.get("LOG_ROTATE_MAX_MB", "") or "").strip() or max_mb)))
+    except Exception:
+        max_mb = 100
+    try:
+        backup_count = max(1, int(float((__import__("os").environ.get("LOG_ROTATE_BACKUPS", "") or "").strip() or backup_count)))
+    except Exception:
+        backup_count = 5
+    file_handler = RotatingFileHandler(
+        log_path / "trading_system.log",
+        encoding="utf-8",
+        maxBytes=int(max_mb) * 1024 * 1024,
+        backupCount=int(backup_count),
     )
     file_handler.setFormatter(formatter)
     root_logger.addHandler(file_handler)
@@ -81,8 +94,21 @@ def get_agent_logger(symbol: str, log_dir: Path | None = None) -> logging.Logger
 
     if not has_file_handler:
         formatter = logging.Formatter(LOG_FORMAT, datefmt=DATE_FORMAT)
-        fh = logging.FileHandler(
-            log_path / f"agent_{symbol.lower()}.log", encoding="utf-8"
+        max_mb = 50
+        backup_count = 3
+        try:
+            max_mb = max(1, int(float((__import__("os").environ.get("LOG_ROTATE_AGENT_MAX_MB", "") or "").strip() or max_mb)))
+        except Exception:
+            max_mb = 50
+        try:
+            backup_count = max(1, int(float((__import__("os").environ.get("LOG_ROTATE_AGENT_BACKUPS", "") or "").strip() or backup_count)))
+        except Exception:
+            backup_count = 3
+        fh = RotatingFileHandler(
+            log_path / f"agent_{symbol.lower()}.log",
+            encoding="utf-8",
+            maxBytes=int(max_mb) * 1024 * 1024,
+            backupCount=int(backup_count),
         )
         fh.setFormatter(formatter)
         logger.addHandler(fh)

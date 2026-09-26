@@ -31,7 +31,7 @@ class StrategyPack:
     enable_btc_master_gate: bool = True
     enable_grm: bool = True
     wallet_balance_usd: float = 2000.0
-    default_leverage: int = 60
+    default_leverage: int = 50
     max_notional_usd_per_trade: float = 10.0
     strategy_only_execution: bool = True
     reference_bar_max_lag_bars: int = 2
@@ -70,7 +70,7 @@ def pack_from_strategy_chain_report(report: dict[str, Any]) -> StrategyPack:
     enable_btc = bool(meta.get("enable_btc_master_gate", True))
     enable_grm = bool(meta.get("enable_grm", True))
     wallet = float(meta.get("wallet_balance_usd", 2000.0) or 2000.0)
-    lev = int(meta.get("default_leverage", 60) or 60)
+    lev = int(meta.get("default_leverage", 50) or 50)
     notional = float(meta.get("max_notional_usd_per_trade", 10.0) or 10.0)
     now_utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     git_sha = _read_git_sha(Path(__file__).resolve().parent.parent)

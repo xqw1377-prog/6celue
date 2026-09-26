@@ -1,0 +1,53 @@
+{
+  "name": "MR_PREMISE_VALIDITY_PROGRAM_CLOSE",
+  "version": "mp-close-20260912",
+  "status": "CLOSED",
+  "mp0": "PASS",
+  "mp1": "PASS",
+  "mp1c": "PASS",
+  "mp1r": "COMPLETE",
+  "early_premise_information": "NO-EVIDENCE",
+  "mp_early_premise_gate": "NO-EVIDENCE / CLOSED",
+  "mp2": "STOP",
+  "continue_mp2": "FORBIDDEN",
+  "threshold_search_after_mp1r": "FORBIDDEN",
+  "score_weighting_model_cutoff": "FORBIDDEN",
+  "mr_pre_order_gate": "DO_NOT_CONNECT",
+  "jq_l3": "REJECTED",
+  "p0_production_authority": "RETAINED",
+  "mp_jq_entry_authority": "NONE",
+  "live": "DENIED",
+  "grants_entry_permission": false,
+  "pid_54060": "UNCHANGED_BY_MP1R",
+  "immutable": true,
+  "accurate_conclusion": "Based on the frozen five-domain PIT premise evidence, at the first native MR kernel signal t0 there is not enough stable early evidence to support a production block gate.",
+  "accurate_conclusion_zh": "基于当前冻结的五类 PIT premise evidence，在第一笔 native MR 核信号产生时，没有足够稳定、足够早的证据支持生产阻断门。",
+  "reopen_aliases_forbidden": [
+    "MP2",
+    "ABC_GATE",
+    "PREMISE_GATE",
+    "threshold_search",
+    "score",
+    "feature_weighting",
+    "combination_search"
+  ],
+  "must_not_expand_to": [
+    "MR has no value",
+    "MR strategy is invalid",
+    "market cannot judge knives",
+    "Macro / Structure / Phase are all invalid",
+    "knives can never be identified"
+  ],
+  "weak_mean_shift_is_not_a_gate": true,
+  "primary_label": "PREMISE_BROKEN_vs_REVERSION_VALID",
+  "failed_hypothesis": "bad MR already looks distinctly different before the first kernel signal",
+  "if_research_continues": {
+    "name": "MR_POST_SIGNAL_RESOLUTION",
+    "status": "NOT-STARTED",
+    "requires_new_preregistration": true,
+    "may_not_continue_as_mp2": true,
+    "question": "after t0, when does REVERSION vs CONTINUATION first become separable, and does Information Gain(t) exceed Opportunity Cost(t)?"
+  },
+  "mp1r_seal": "tests/fixtures/mr_premise/mp1r_seal.json",
+  "source_audit": "analysis/mr_premise_mp1r_20260912/mp1r_audit.json"
+}

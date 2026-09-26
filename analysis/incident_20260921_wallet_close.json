@@ -1,0 +1,16 @@
+{
+  "wallet0": 319.21554015,
+  "wallet1": 269.64125819,
+  "wallet_delta": -49.57428196000001,
+  "realized_pnl_gross": -11.14760192,
+  "commission": -38.26762559,
+  "funding": -0.15905445,
+  "transfer": 0.0,
+  "income_sum": -49.57428196,
+  "gap": -7.105427357601002e-15,
+  "closed": true,
+  "subtract_fees_again": false,
+  "page_realized_net": -49.26,
+  "page_is_not_full_day": true,
+  "day": "2026-09-21"
+}

@@ -1,0 +1,92 @@
+{
+  "diagnostic_version": "three-early-p33-evaluation-v1-20260911",
+  "parent_p32": "three-early-p32-shadow-v1-20260911",
+  "p3_extension_formula": "UNCHANGED",
+  "extension_origin_model": "CANDIDATE_PARALLEL_ONLY",
+  "extension_replacement": "HOLD",
+  "formal_oos_evaluation": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED",
+  "evaluation_labels": {
+    "false_candidate": "EVALUATION_LABEL_ONLY: within observation horizon, adverse move >= false_move_atr before favorable move >= min_favorable_atr",
+    "missed_valid_trend": "EVALUATION_LABEL_ONLY: TRUE_TREND scenario with no direction candidate before legacy reference or before trend exhaustion label",
+    "opportunity_loss_after_block": "EVALUATION_LABEL_ONLY: checkpoint had explicit blocker and subsequent favorable move >= loss_move_atr within horizon",
+    "not_evaluated": "insufficient forward data, no blocker, no candidate, or scenario type unsupported"
+  },
+  "observation_horizons": {
+    "candidate_outcome_ms": 3600000,
+    "block_outcome_ms": 3600000,
+    "trend_exhaustion_ms": 7200000
+  },
+  "extension_origin_params": {
+    "operational_breakout_atr": 0.15,
+    "effective_atr_median_floor": 0.6,
+    "pullback_confirm_atr": 0.35,
+    "pullback_confirm_bars": 2,
+    "compression_range_ratio": 0.55,
+    "compression_confirm_bars": 3,
+    "local_push_min_atr": 0.25,
+    "reset_requires_structure_reclaim": true,
+    "new_extreme_resets_origin": false,
+    "extension_block_score": 70.0
+  },
+  "reload_requirements": {
+    "requires_pullback_complete": true,
+    "requires_continuation_structure": true,
+    "requires_position_ok": true,
+    "requires_rearm": true,
+    "bypasses_acceleration_gate_only": true
+  },
+  "data": {
+    "pressure_dataset": "tests/fixtures/three_early/incident_20260910_2054_market.jsonl.gz",
+    "cross_market_dataset": "tests/fixtures/three_early/p3_cross_market_20260907_11.jsonl.gz",
+    "incident_fixture": "tests/fixtures/three_early/incident_20260910_2054.json",
+    "arrival_mode": "DELAY_ASSUMPTION_REPLAY",
+    "assumed_arrival_delay_ms": 1000
+  },
+  "scenarios": [
+    {
+      "id": "INCIDENT_TRUE_TREND_DOWN",
+      "type": "TRUE_TREND",
+      "side": "DOWN",
+      "start_utc": "2026-09-10T12:30:00Z",
+      "end_utc": "2026-09-10T13:15:00Z",
+      "legacy_reference_ms": 1789044844466,
+      "role": "DEV_REGRESSION_ONLY"
+    },
+    {
+      "id": "UNTRIGGERED_FLAT",
+      "type": "UNTRIGGERED",
+      "side": "NONE",
+      "start_utc": "2026-09-09T00:00:00Z",
+      "end_utc": "2026-09-09T06:00:00Z",
+      "legacy_reference_ms": null,
+      "role": "DEV_REGRESSION_ONLY"
+    },
+    {
+      "id": "FALSE_BREAK_DOWN",
+      "type": "FALSE_BREAK",
+      "side": "DOWN",
+      "start_utc": "2026-09-07T11:45:00Z",
+      "end_utc": "2026-09-07T14:15:00Z",
+      "legacy_reference_ms": null,
+      "role": "DEV_REGRESSION_ONLY"
+    },
+    {
+      "id": "TRUE_TREND_UP_WINDOW",
+      "type": "TRUE_TREND",
+      "side": "UP",
+      "start_utc": "2026-09-08T00:00:00Z",
+      "end_utc": "2026-09-08T08:00:00Z",
+      "legacy_reference_ms": null,
+      "role": "DEV_REGRESSION_ONLY"
+    }
+  ],
+  "experiments": ["P3_BASELINE", "P32_ARM_ONLY", "P32_STRENGTH_ONLY", "P32_COMBINED"],
+  "isolated_2054_ms": 1789044844466,
+  "symbol_selection_for_entry": "NOT_IMPLEMENTED",
+  "sample_role": {
+    "all_listed_scenarios": "DEV_REGRESSION_ONLY",
+    "formal_oos": "HOLD"
+  }
+}

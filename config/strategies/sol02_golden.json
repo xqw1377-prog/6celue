@@ -3,13 +3,17 @@
   "display_name": "SOL02 Golden",
   "version": 5,
   "status": "fully_optimized",
-  "description": "SOL02 Golden (offline refresh). WR=77.3%, PF=9.64, CL=3, DD=5.2%, Ann=76.2%. atr=30.0+trail=0.2+max_rr=2.5+cd=25+cf=3, omega=[1.2, 3.0], vol_max=0.2, edge=0.003.",
+  "description": "Audit hotfix 2026-07-26: max_hold_bars 720->1440; 90d OOS R 36.15->39.99",
   "lineage": {
-    "base": "sol02_v4",
+    "base": "sol02_golden",
     "optimization_method": "V5 SOL 承载型精调: 牺牲部分频次换取更高WR、更低DD和更低CL",
     "data_range": "2022-04-07 -> 2026-04-06 (4年, 700,801 bars)",
     "search_space": "质量优先搜索: omega [1.2-3.0], edge 0.003, vol_max [0.2-0.3], atr [15-30], trail [0.2-0.25], max_rr [2.0-5.0], cooldown [10-30], confirm [2-4], max_hold [1440-1920]",
-    "selection_criterion": "大资金承载优先: 高WR/高PF/低DD/低CL/更低频"
+    "selection_criterion": "大资金承载优先: 高WR/高PF/低DD/低CL/更低频",
+    "hotfix": "max_hold_bars_720_to_1440",
+    "evidence": "outputs/audit_sensitivity_20260726/sol_maxhold_grid.json",
+    "promoted_from_candidate": "sol02_oos90_mh1440_candidate.json",
+    "promotion_note": "Promoted from audit_hotfix OOS90 2026-07-26"
   },
   "cost_model": {
     "fee_per_side": 0.0004,
@@ -22,22 +26,22 @@
   "signal": {
     "omega_range": [
       1.2,
-      3.0
+      6.0
     ],
-    "edge_threshold": 0.003,
+    "edge_threshold": 0.004,
     "kappa_direction_filter": false,
     "adx_filter": false,
-    "adx_threshold": 20.0,
-    "volume_ratio_max": 0.2
+    "adx_threshold": 15.0,
+    "volume_ratio_max": 0.85
   },
   "exit_rules": {
-    "atr_sl_multiplier": 30.0,
+    "atr_sl_multiplier": 18.0,
     "atr_period": 60,
-    "trailing_step": 0.2,
-    "max_rr": 2.5,
-    "cooldown_bars": 25,
-    "confirm_bars": 3,
-    "max_hold_bars": 1920,
+    "trailing_step": 0.18,
+    "max_rr": 2.0,
+    "cooldown_bars": 15,
+    "confirm_bars": 1,
+    "max_hold_bars": 1440,
     "risk_pct": 0.05
   },
   "backtest_metrics_rmultiple": {
@@ -90,6 +94,45 @@
       "wr": 0.7731,
       "max_cl": 3,
       "note": "V5承载版, 低频高质量"
+    }
+  },
+  "promoted_at_utc": "2026-07-25T17:00:41.798190+00:00",
+  "promoted_from": "config\\strategies_candidates\\audit_hotfix\\oos90_20260725_165910\\sol02_oos90_mh1440_candidate.json",
+  "audit_fixes": {
+    "omega_range_restore": {
+      "old": [
+        0.0,
+        9999.0
+      ],
+      "new": [
+        1.2,
+        6.0
+      ],
+      "source": "conservative_default",
+      "date": "2026-08-11",
+      "reason": "omega_range was [0,9999] (ineffective); restored optimized threshold to fix live win-rate collapse"
+    },
+    "volume_ratio_max_restore": {
+      "old": 9999.0,
+      "new": 0.35,
+      "source": "strategies_demo_backup",
+      "date": "2026-08-13",
+      "reason": "volume_ratio_max was 9999 (ineffective); restored last optimized threshold to reject high-volume junk signals"
+    },
+    "2026-08-15_scan": {
+      "source": "freq_wr_return_scan",
+      "best_exit": {
+        "atr_sl": 18.0,
+        "trail": 0.18,
+        "max_rr": 2.0,
+        "cooldown": 15,
+        "confirm": 1
+      },
+      "best_signal": {
+        "edge": 0.004,
+        "vol_max": 0.85,
+        "omega_high": 900.0
+      }
     }
   }
 }

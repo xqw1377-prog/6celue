@@ -22,6 +22,7 @@ import time
 import uuid
 import logging
 import subprocess
+import math
 import html
 import tempfile
 import traceback
@@ -29,7 +30,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import streamlit as st
 
@@ -42,6 +43,11 @@ try:
     load_dotenv(_ROOT / ".env")
 except Exception:
     pass
+# .env 里的 HTTP_PROXY 不能劫持本机 Streamlit websocket（否则看板会显示掉线/崩溃）
+for _nk in ("NO_PROXY", "no_proxy"):
+    _cur = str(os.environ.get(_nk) or "").strip()
+    if "127.0.0.1" not in _cur or "localhost" not in _cur:
+        os.environ[_nk] = ((_cur + "," if _cur else "") + "127.0.0.1,localhost")
 for _p in list(sys.path):
     try:
         if not _p:
@@ -65,9 +71,46 @@ from dashboard.state import (
     STATE_DIR,
     StateReader,
     TradeRecord,
+    trade_pnl_known,
     write_event_state,
 )
 from dashboard.theme import GLOBAL_CSS, SYMBOL_COLORS, StarGold
+from dashboard.engine_status import (
+    header_book_spine_chip_html,
+    header_btc_reversal_chip_html,
+    header_btc_shock_chip_html,
+    header_engine_handover_chip_html,
+    header_cn_breadth_chip_html,
+    header_engine_chip_html,
+    header_p0_guard_chip_html,
+    header_j1_chip_html,
+    render_engine_status,
+)
+from dashboard.health_alerts import hermes_parity_warnings
+from dashboard.trade_view import (
+    closed_trades_for_history,
+    history_roi_pct,
+    merge_history_trades,
+    realized_rows_from_income_book,
+    scan_order_fills_from_jsonl,
+    ui_open_position_qty_side,
+    ui_symbols_for_open_book,
+    agent_position_view,
+    wallet_by_symbol_pnl,
+    wallet_close_win_stats,
+    wallet_realized_rows,
+)
+import importlib
+import dashboard.strategy_chain_page as _strategy_chain_page_mod
+
+if not hasattr(_strategy_chain_page_mod, "render_strategy_chain_page"):
+    importlib.reload(_strategy_chain_page_mod)
+if not hasattr(_strategy_chain_page_mod, "render_strategy_chain_page"):
+    raise ImportError(
+        "dashboard.strategy_chain_page 缺少 render_strategy_chain_page；"
+        "请确认 strategy_chain_page.py 已保存完整并重启看板。"
+    )
+render_strategy_chain_page = _strategy_chain_page_mod.render_strategy_chain_page
 
 try:
     from streamlit_autorefresh import st_autorefresh
@@ -108,7 +151,7 @@ custom_css = """
 <style>
     /* Reserve space for fixed top nav */
     .stApp {
-        padding-top: 58px !important;
+        padding-top: 36px !important;
     }
     /* Sticky left panel used in 20/80 layout */
     .left-panel {
@@ -185,9 +228,10 @@ custom_css = """
     /* Use wider page content since we aren't using Streamlit sidebar */
     .main .block-container {
         max-width: 100% !important;
-        padding-top: 4.2rem !important;
-        padding-left: 1.5rem !important;
-        padding-right: 1.5rem !important;
+        padding-top: 1.4rem !important;
+        padding-bottom: 0.25rem !important;
+        padding-left: 0.5rem !important;
+        padding-right: 0.5rem !important;
     }
     /* Custom top navigation bar */
     .stApp {
@@ -199,7 +243,7 @@ custom_css = """
         align-items: center;
         background: #0B0E11;
         border-bottom: 1px solid rgba(197,160,89,0.35);
-        padding: 10px 20px;
+        padding: 3px 10px;
         position: fixed;
         top: 0;
         left: 0;
@@ -215,7 +259,7 @@ custom_css = """
         display: none !important;
     }
     .header-title {
-        font-size: 1.2em;
+        font-size: 13px;
         font-weight: bold;
         color: #C5A059;
         font-family: Inter, system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
@@ -238,7 +282,7 @@ custom_css = """
         border: 1px solid rgba(197,160,89,0.28);
         color: #8A8580;
         font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
-        font-size: 0.85em;
+        font-size: 11px;
         line-height: 1.1;
     }
     .header-nav-link.active {
@@ -265,21 +309,22 @@ custom_css = """
         flex-direction: column;
         align-items: flex-start;
         justify-content: center;
-        gap: 2px;
-        margin-right: 20px;
-        min-width: 150px;
-        padding: 6px 10px;
+        gap: 0;
+        margin-right: 14px;
+        min-width: 120px;
+        padding: 2px 6px;
     }
     .header-ticker-symbol {
         font-weight: 600;
         font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
         letter-spacing: 0.2px;
         color: #8A8580;
+        font-size: 11px;
     }
     .header-ticker-price {
         color: #e8e4dc;
         font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
-        font-size: 0.92em;
+        font-size: 11px;
     }
     .header-ticker-row {
         display: flex;
@@ -371,7 +416,7 @@ st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
 # Top Price Ticker
 # ---------------------------------------------------------------------------
 def render_price_ticker(state: DashboardState, symbols: list[str] | None = None) -> None:
-    """Render a dynamic 24h ticker bar in the header."""
+    """Render Asia/Shanghai midnight→now change in the header ticker."""
     top_symbols = symbols or DEFAULT_SYMBOLS
     ticker_items = []
     for symbol in top_symbols:
@@ -412,7 +457,7 @@ def render_price_ticker(state: DashboardState, symbols: list[str] | None = None)
             f"<span class='header-ticker-price'>{price}</span>"
             f"</div>"
             f"<div class='header-ticker-row'>"
-            f"<span style=\"color:{change_color}; font-size:0.9em; font-family:'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace\">{arrow} {change_str}</span>"
+            f"<span title='亚洲0点起' style=\"color:{change_color}; font-size:11px; font-family:'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace\">{arrow} {change_str}</span>"
             f"</div>"
             f"</div>"
             f"</a>"
@@ -429,7 +474,18 @@ def render_price_ticker(state: DashboardState, symbols: list[str] | None = None)
     except Exception:
         file_age = 1e9
     age = min(age_state, file_age)
-    if age <= 15:
+    startup_pending = False
+    try:
+        ag = state.agents or {}
+        if ag:
+            ready_n = sum(1 for s in ag.values() if getattr(s, "ready", False))
+            startup_pending = ready_n < max(1, len(ag) // 2)
+    except Exception:
+        startup_pending = False
+    if startup_pending and age <= 180:
+        status_txt = "启动中"
+        status_color = StarGold.ORANGE
+    elif age <= 15:
         status_txt = "在线"
         status_color = StarGold.GREEN
     elif age <= 45:
@@ -443,7 +499,49 @@ def render_price_ticker(state: DashboardState, symbols: list[str] | None = None)
     ev_status = str(getattr(current_event, "status", "") or "")
     src = str(st.session_state.get("ui_symbols_source") or "")
     cnt = int(st.session_state.get("ui_symbols_count") or 0)
-    status_line = f"状态:{status_txt} · 模式:{current_event.mode} · 事件:{ev_status or '—'} · Hermes:{hs} · 币种:{cnt}{('('+src+')') if src else ''}"
+    run_cnt = int(st.session_state.get("ui_symbols_run_count") or 0)
+    allow_cnt = int(st.session_state.get("ui_symbols_allow_count") or 0)
+    drift_cnt = int(st.session_state.get("ui_symbols_allow_extra_count") or 0)
+    sym_meta = f"{cnt}{('('+src+')') if src else ''}"
+    if allow_cnt > 0 and run_cnt > 0 and drift_cnt > 0:
+        sym_meta = f"{sym_meta} run={run_cnt} allow={allow_cnt} drift={drift_cnt}"
+    status_line = f"状态:{status_txt} · 模式:{current_event.mode} · 事件:{ev_status or '—'} · Hermes:{hs} · 币种:{sym_meta}"
+    bal_age_txt = "—"
+    try:
+        bal_ts = float(getattr(getattr(state, "balance", None), "timestamp", 0.0) or 0.0) if state else 0.0
+        if bal_ts > 0:
+            bal_age = max(0.0, now_ts - bal_ts)
+            bal_age_txt = f"{int(bal_age)}s"
+    except Exception:
+        bal_age_txt = "—"
+    ws_ok_cnt = 0
+    ws_total = 0
+    try:
+        for _sym, snap in (state.agents or {}).items():
+            if not getattr(snap, "ready", False):
+                continue
+            ws_total += 1
+            v5s = getattr(snap, "v5_state", None) or {}
+            ws = v5s.get("ws_diag") or {}
+            ct_ms = int(ws.get("last_close_time_ms") or 0)
+            age_sec = ws.get("last_msg_age_sec", None)
+            if age_sec is None:
+                try:
+                    last_msg_ts = float(ws.get("last_msg_ts") or 0.0)
+                    age_sec = (float(now_ts) - last_msg_ts) if last_msg_ts > 0 else None
+                except Exception:
+                    age_sec = None
+
+            ok = False
+            if isinstance(age_sec, (int, float)) and float(age_sec) <= 40.0:
+                ok = True
+            elif ct_ms > 0 and (now_ts * 1000.0 - float(ct_ms)) <= 6 * 60 * 1000:
+                ok = True
+            if ok:
+                ws_ok_cnt += 1
+    except Exception:
+        ws_ok_cnt = 0
+        ws_total = 0
     backend_ts_short = _short_ts(last_upd)
     age_short = f"{int(age)}s" if age < 1e8 else "—"
     mode_short = str(getattr(current_event, "mode", "") or "NORMAL")
@@ -468,12 +566,22 @@ def render_price_ticker(state: DashboardState, symbols: list[str] | None = None)
         f"</div>"
         f"</div>"
         f"<div class='header-ticker ticker-marquee'><div class='header-ticker-content ticker-track'>{ticker_html}</div></div>"
-        f"<div style=\"min-width: 310px; text-align: right; white-space: nowrap; font-size: 0.82em; color:#8a8580; font-family:'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace\">"
+        f"<div style=\"min-width: 380px; text-align: right; white-space: nowrap; font-size: 0.9em; color:#8a8580; font-family:'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace\">"
         f"<span title='{html.escape(status_line)}'>"
         f"<span style='color:{status_color}; font-weight:700;'>●</span>"
         f"<span style='margin-left:6px;'>后端:{html.escape(backend_ts_short)}</span>"
         f"<span style='margin-left:8px;'>({html.escape(status_txt)} {html.escape(age_short)})</span>"
+        f"<span style='margin-left:8px;'>Bal:{html.escape(bal_age_txt)}</span>"
+        f"<span style='margin-left:8px;'>WS:{ws_ok_cnt}/{ws_total}</span>"
         f"<span style='margin-left:8px;'>Mode:{html.escape(mode_short)}</span>"
+        f"{header_p0_guard_chip_html()}"
+        f"{header_j1_chip_html()}"
+        f"{header_cn_breadth_chip_html()}"
+        f"{header_engine_handover_chip_html()}"
+        f"{header_btc_shock_chip_html()}"
+        f"{header_btc_reversal_chip_html()}"
+        f"{header_book_spine_chip_html()}"
+        f"{header_engine_chip_html()}"
         f"<span style='margin-left:8px;'>H:{html.escape(hs)}</span>"
         f"</span>"
         f"<a class='header-nav-link' title='{html.escape(status_line)}' href='/?area={('trade' if selected=='交易链' else 'strategy')}&_ts={q_ts2}' style='display:inline-block; padding:4px 10px; margin-left:6px;'>刷新</a>"
@@ -522,19 +630,12 @@ RUN24_COINS = [
 reader = StateReader()
 
 def _dashboard_tz() -> timezone:
-    v = str(os.environ.get("V5_DASHBOARD_TZ_OFFSET_HOURS") or "").strip()
-    if v:
-        try:
-            return timezone(timedelta(hours=float(v)))
-        except Exception:
-            pass
-    tz0 = datetime.now().astimezone().tzinfo
+    """Day boundary for 今日收益率 / 今日盈亏: UTC+8 (Asia/Shanghai)."""
+    v = str(os.environ.get("V5_DASHBOARD_TZ_OFFSET_HOURS") or "8").strip()
     try:
-        if tz0 is not None and tz0.utcoffset(datetime.now()) == timedelta(0):
-            return timezone(timedelta(hours=8))
+        return timezone(timedelta(hours=float(v)))
     except Exception:
-        pass
-    return tz0 or timezone(timedelta(hours=8))
+        return timezone(timedelta(hours=8))
 
 
 LOCAL_TZ = _dashboard_tz()
@@ -557,18 +658,28 @@ def _short_ts(ts: float) -> str:
     if ts <= 0:
         return "—"
     try:
-        return _local_dt(ts).strftime("%H:%M:%S")
+        return _local_dt(ts).strftime("%m-%d %H:%M")
     except Exception:
         return "—"
 
 
-def _trend_cn(x: str) -> str:
-    s = str(x or "").upper().strip()
-    if s in {"BULLISH", "BULL"}:
-        return "多头"
-    if s in {"BEARISH", "BEAR"}:
-        return "空头"
-    if s in {"FLAT", "RANGE", "NEUTRAL"}:
+def _parse_iso_ts(s: Any) -> float:
+    text = str(s or "").strip()
+    if not text:
+        return 0.0
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return 0.0
+
+
+def _trend_cn(s: str) -> str:
+    s = str(s or "").upper().strip()
+    if s in {"BULLISH", "LONG"}:
+        return "多"
+    if s in {"BEARISH", "SHORT"}:
+        return "空"
+    if s in {"RANGE", "CHOP", "NEUTRAL"}:
         return "震荡"
     if s in {"STRONG_BULLISH"}:
         return "强多"
@@ -653,11 +764,24 @@ def _launch_bg_job(*, job: str, cmd: list[str], env_extra: dict[str, str] | None
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     if env_extra:
         env.update({str(k): str(v) for k, v in env_extra.items()})
+    if isinstance(cmd, list) and len(cmd) >= 2:
+        script = Path(str(cmd[1] or ""))
+        if not script.is_absolute():
+            script = _ROOT / script
+        if script.suffix.lower() == ".py" and not script.exists():
+            return {"ok": False, "error": f"script_missing:{script.as_posix()}", "cmd": cmd}
     try:
         p = subprocess.Popen(cmd, cwd=str(_ROOT), env=env)
-        return {"ok": True, "pid": int(p.pid), "cmd": cmd}
     except Exception as e:
         return {"ok": False, "error": str(e), "cmd": cmd}
+    try:
+        p.wait(timeout=0.4)
+    except subprocess.TimeoutExpired:
+        return {"ok": True, "pid": int(p.pid), "cmd": cmd}
+    rc = int(p.returncode or 0)
+    if rc != 0:
+        return {"ok": False, "error": f"exited:{rc}", "pid": int(p.pid), "cmd": cmd}
+    return {"ok": True, "pid": int(p.pid), "cmd": cmd}
 
 
 def _hub_state_path() -> Path:
@@ -690,11 +814,225 @@ def _hub_launch_one_line(label: str, launch: Any, ts_val: Any = None) -> str:
     st_part = _short_ts(tv) if tv > 1e-6 else ""
     if ok:
         if st_part:
-            return f"{label} 上次下发：ok pid={pid} @本地{st_part}（{tail}）"
-        return f"{label} 上次下发：ok pid={pid}（{tail}）"
+            return f"{label}:{st_part}"
+        return f"{label}:ok pid={pid}（{tail}）"
     if st_part:
         return f"{label} 上次下发：失败 @本地{st_part} — {err or 'unknown'}（{tail}）"
     return f"{label} 上次下发：失败 — {err or 'unknown'}（{tail}）"
+
+
+def _maybe_autolaunch_hermes_midnight_review() -> None:
+    now_local = datetime.now(LOCAL_TZ)
+    auto_enable = str(os.environ.get("V5_HERMES_MIDNIGHT_AUTO", "1") or "1").strip().lower() in {"1", "true", "yes", "y", "on"}
+    if not auto_enable:
+        return
+    try:
+        trigger_hour = int(str(os.environ.get("V5_HERMES_MIDNIGHT_HOUR", "0") or "0").strip() or "0")
+    except Exception:
+        trigger_hour = 0
+    try:
+        trigger_minute = int(str(os.environ.get("V5_HERMES_MIDNIGHT_MINUTE", "5") or "5").strip() or "5")
+    except Exception:
+        trigger_minute = 5
+    if (now_local.hour, now_local.minute) < (trigger_hour, trigger_minute):
+        return
+
+    hub_state = _load_hub_state()
+    today_key = now_local.strftime("%Y-%m-%d")
+    if str(hub_state.get("hermes_midnight_review_auto_date") or "") == today_key:
+        return
+
+    cmd = [sys.executable, "scripts/hermes_midnight_review.py", "--auto-sync"]
+    use_llm = str(os.environ.get("V5_HERMES_MIDNIGHT_USE_LLM", "1") or "1").strip().lower() in {"1", "true", "yes", "y", "on"}
+    if use_llm:
+        cmd.append("--use-llm")
+    launched = _launch_bg_job(job="hermes_midnight_review_auto", cmd=cmd)
+    hub_state["hermes_midnight_review_launch"] = launched
+    hub_state["hermes_midnight_review_launch_ts"] = time.time()
+    hub_state["hermes_midnight_review_auto_date"] = today_key
+    _save_hub_state(hub_state)
+
+
+def _maybe_autolaunch_strategy_chain_daily_pipeline() -> None:
+    """策略链三大自动化：24h回放 / 亏损复盘 / (默认不含)30d优化。"""
+    now_local = datetime.now(LOCAL_TZ)
+    auto_enable = str(os.environ.get("V5_STRATEGY_CHAIN_PIPELINE_AUTO", "1") or "1").strip().lower() in {
+        "1", "true", "yes", "y", "on",
+    }
+    if not auto_enable:
+        return
+    try:
+        trigger_hour = int(str(os.environ.get("V5_STRATEGY_CHAIN_PIPELINE_HOUR", "0") or "0").strip() or "0")
+    except Exception:
+        trigger_hour = 0
+    try:
+        trigger_minute = int(str(os.environ.get("V5_STRATEGY_CHAIN_PIPELINE_MINUTE", "35") or "35").strip() or "35")
+    except Exception:
+        trigger_minute = 35
+    if (now_local.hour, now_local.minute) < (trigger_hour, trigger_minute):
+        return
+
+    hub_state = _load_hub_state()
+    today_key = now_local.strftime("%Y-%m-%d")
+    if str(hub_state.get("strategy_chain_pipeline_auto_date") or "") == today_key:
+        return
+
+    cmd = [sys.executable, "scripts/run_strategy_chain_daily_pipeline.py"]
+    use_llm = str(os.environ.get("V5_HERMES_DASHBOARD_LLM", "1") or "1").strip().lower() in {"1", "true", "yes", "y", "on"}
+    if use_llm:
+        cmd.append("--use-llm")
+    run_opt = str(os.environ.get("V5_STRATEGY_CHAIN_PIPELINE_RUN_OPTIMIZE", "0") or "0").strip().lower() in {
+        "1", "true", "yes", "y", "on",
+    }
+    if run_opt:
+        cmd.extend(["--run-optimize", "--optimize-scope", str(os.environ.get("V5_STRATEGY_CHAIN_PIPELINE_OPT_SCOPE", "chain") or "chain")])
+        try:
+            iters = int(str(os.environ.get("V5_STRATEGY_CHAIN_PIPELINE_OPT_ITERS", "200") or "200"))
+        except Exception:
+            iters = 200
+        cmd.extend(["--optimize-iters", str(iters)])
+
+    launched = _launch_bg_job(job="strategy_chain_pipeline_auto", cmd=cmd)
+    hub_state["strategy_chain_pipeline_launch"] = launched
+    hub_state["strategy_chain_pipeline_launch_ts"] = float(time.time())
+    hub_state["strategy_chain_pipeline_auto_date"] = today_key
+    _save_hub_state(hub_state)
+
+
+# ─── 今日结论卡（Gate 流水线产物） ────────────────────────────────
+
+
+def _render_daily_conclusion_card() -> None:
+    """渲染「今日结论卡」：从 daily_universe.json 读取 Gate 流水线结果。
+
+    展示每个币种的 PASS/BLOCK/WAIT 状态、原因和建议动作。
+    如果 daily_universe.json 不存在，显示提示信息。
+    """
+    universe_path = STATE_DIR / "daily_universe.json"
+    if not universe_path.exists():
+        st.info(
+            "📋 今日结论卡：尚无 `daily_universe.json`。"
+            " 运行策略链日流水线后自动生成。"
+        )
+        return
+
+    try:
+        data = json.loads(universe_path.read_text(encoding="utf-8"))
+    except Exception:
+        st.warning("⚠️ daily_universe.json 读取失败")
+        return
+
+    entries = data.get("entries") if isinstance(data.get("entries"), list) else []
+    summary = data.get("summary", {}) if isinstance(data.get("summary"), dict) else {}
+    day_key = str(data.get("day_key") or "—")
+    gen_at = str(data.get("generated_at_utc") or "—")
+
+    if not entries:
+        st.caption(f"📋 今日结论卡 · {day_key} · 无币种数据")
+        return
+
+    # 摘要横幅
+    active = int(summary.get("active", 0))
+    blocked = int(summary.get("blocked", 0))
+    wait = int(summary.get("wait", 0))
+    total = int(summary.get("total", 0))
+
+    summary_color = StarGold.GREEN if active == total else (StarGold.ORANGE if wait > 0 else StarGold.RED)
+    st.markdown(
+        f"<div style='border:1px solid {summary_color}40; border-radius:10px; "
+        f"padding:10px 14px; margin-bottom:10px; "
+        f"background:linear-gradient(135deg, rgba(22,20,16,.92), rgba(10,9,7,.85))'>"
+        f"<div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px'>"
+        f"<div style='color:{StarGold.GOLD}; font-weight:700; font-size:1.05em'>📋 今日结论卡</div>"
+        f"<div style='color:{StarGold.MUTED}; font-size:0.78em'>"
+        f"{day_key} · 更新 {gen_at[:16] if len(gen_at) > 16 else gen_at}</div>"
+        f"</div>"
+        f"<div style='display:flex; gap:12px; margin-top:8px; flex-wrap:wrap'>"
+        f"<span style='color:{StarGold.GREEN}'>✅ 可交易 {active}</span>"
+        f"<span style='color:{StarGold.RED}'>🚫 阻塞 {blocked}</span>"
+        f"<span style='color:{StarGold.ORANGE}'>⏳ 等待区 {wait}</span>"
+        f"<span style='color:{StarGold.MUTED}'>📊 总计 {total}</span>"
+        f"</div></div>",
+        unsafe_allow_html=True,
+    )
+
+    # 按状态分组
+    active_entries = [e for e in entries if e.get("status") == "active"]
+    blocked_entries = [e for e in entries if e.get("status") == "blocked"]
+    wait_entries = [e for e in entries if e.get("status") == "wait"]
+
+    # 等待区（最需要关注）
+    if wait_entries:
+        st.markdown(
+            f"<div style='color:{StarGold.ORANGE}; font-weight:600; margin:6px 0 4px; font-size:0.92em'>"
+            f"⏳ 等待区（需关注）</div>",
+            unsafe_allow_html=True,
+        )
+        for e in sorted(wait_entries, key=lambda x: str(x.get("coin", x.get("symbol", "")))):
+            sym = str(e.get("symbol", "") or "").replace("USDT", "")
+            coin = str(e.get("coin", sym) or "")
+            reason = str(e.get("wait_reason", e.get("block_reason", "")) or "")
+            tier = str(e.get("tier", "") or "")
+            omega = float(e.get("omega", 0.0) or 0.0)
+            st.markdown(
+                f"<div style='border-left:3px solid {StarGold.ORANGE}; "
+                f"padding:6px 10px; margin:4px 0; background:rgba(212,175,55,.06); border-radius:0 6px 6px 0'>"
+                f"<span style='font-weight:600; color:{StarGold.TEXT}'>{html.escape(coin)}</span>"
+                f"{f' <span style=\"color:{StarGold.MUTED};font-size:0.82em\">Tier {html.escape(tier)} Ω={omega:.2f}</span>' if tier else ''}"
+                f"<br><span style='color:{StarGold.MUTED}; font-size:0.82em'>{html.escape(reason[:200])}</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+
+    # 阻塞区
+    if blocked_entries:
+        st.markdown(
+            f"<div style='color:{StarGold.RED}; font-weight:600; margin:6px 0 4px; font-size:0.92em'>"
+            f"🚫 阻塞（禁止开仓）</div>",
+            unsafe_allow_html=True,
+        )
+        for e in sorted(blocked_entries, key=lambda x: str(x.get("coin", x.get("symbol", "")))):
+            sym = str(e.get("symbol", "") or "").replace("USDT", "")
+            coin = str(e.get("coin", sym) or "")
+            reason = str(e.get("block_reason", "") or "")
+            st.markdown(
+                f"<div style='border-left:3px solid {StarGold.RED}; "
+                f"padding:6px 10px; margin:4px 0; background:rgba(200,50,50,.06); border-radius:0 6px 6px 0'>"
+                f"<span style='font-weight:600; color:{StarGold.TEXT}'>{html.escape(coin)}</span>"
+                f"<br><span style='color:{StarGold.MUTED}; font-size:0.82em'>{html.escape(reason[:200])}</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+
+    # 活跃区（可交易）
+    if active_entries:
+        st.markdown(
+            f"<div style='color:{StarGold.GREEN}; font-weight:600; margin:6px 0 4px; font-size:0.92em'>"
+            f"✅ 可交易</div>",
+            unsafe_allow_html=True,
+        )
+        chips = []
+        for e in sorted(active_entries, key=lambda x: str(x.get("coin", x.get("symbol", "")))):
+            sym = str(e.get("symbol", "") or "").replace("USDT", "")
+            coin = str(e.get("coin", sym) or "")
+            tier = str(e.get("tier", "") or "")
+            omega = float(e.get("omega", 0.0) or 0.0)
+            label = f"{coin}"
+            if tier:
+                label += f" ({tier})"
+            chips.append(
+                f"<span style='border:1px solid {StarGold.GREEN}40; border-radius:12px; "
+                f"padding:2px 10px; font-size:0.82em; color:{StarGold.TEXT}; "
+                f"background:rgba(0,200,0,.06)'>{html.escape(label)}</span>"
+            )
+        st.markdown(
+            f"<div style='display:flex; flex-wrap:wrap; gap:6px; margin:4px 0'>{''.join(chips)}</div>",
+            unsafe_allow_html=True,
+        )
+
+    # 展开原始 JSON
+    with st.expander("查看原始 daily_universe.json", expanded=False):
+        st.json(data)
 
 
 def _hub_caption_daily_verify(v: Any) -> None:
@@ -750,6 +1088,137 @@ def _hub_caption_data_sync(v: Any) -> None:
     st.caption(
         f"K线补齐：UTC {gen} | 池 {pool} 币 | rows_added={rows} | skipped={skipped} | trimmed_any={trimmed}"
     )
+
+
+def _collect_system_health_alerts(latest_data_sync: Any, latest_hermes_review: Any) -> list[tuple[str, str]]:
+    alerts: list[tuple[str, str]] = []
+    now_ts = time.time()
+
+    if not isinstance(latest_data_sync, dict) or not latest_data_sync:
+        alerts.append(("error", "RUN24 K线日更状态缺失：未找到 `docs/baselines/data_sync_latest.json`。"))
+    else:
+        gen_ts = _parse_iso_ts(latest_data_sync.get("generated_at_utc"))
+        age_hours = ((now_ts - gen_ts) / 3600.0) if gen_ts > 0 else -1.0
+        pool_size = int(latest_data_sync.get("pool_size") or len(latest_data_sync.get("symbols") or []) or 0)
+        if gen_ts <= 0:
+            alerts.append(("error", "RUN24 K线日更状态异常：generated_at_utc 缺失或不可解析。"))
+        elif age_hours >= 36.0:
+            alerts.append(("error", f"RUN24 K线已过期：距今约 {age_hours:.1f}h，最近池大小 {pool_size}。"))
+        elif age_hours >= 24.0:
+            alerts.append(("warning", f"RUN24 K线偏旧：距今约 {age_hours:.1f}h，建议检查日更任务。"))
+
+    if not isinstance(latest_hermes_review, dict) or not latest_hermes_review:
+        alerts.append(("warning", "Hermes 0点复盘状态缺失：未找到 `outputs/hermes_midnight_review/latest.json`。"))
+    else:
+        hermes_ts = _parse_iso_ts(latest_hermes_review.get("generated_at_utc"))
+        hermes_age_hours = ((now_ts - hermes_ts) / 3600.0) if hermes_ts > 0 else -1.0
+        if hermes_ts <= 0:
+            alerts.append(("error", "Hermes 0点复盘状态异常：generated_at_utc 缺失或不可解析。"))
+        elif hermes_age_hours >= 36.0:
+            alerts.append(("error", f"Hermes 0点复盘已过期：距今约 {hermes_age_hours:.1f}h。"))
+        elif hermes_age_hours >= 24.0:
+            alerts.append(("warning", f"Hermes 0点复盘偏旧：距今约 {hermes_age_hours:.1f}h。"))
+
+        alerts.extend(hermes_parity_warnings(latest_hermes_review))
+
+    for rel, label in (
+        ("scripts/hermes_midnight_review.py", "Hermes 0点复盘"),
+        ("scripts/run_strategy_chain_daily_pipeline.py", "策略链日编排"),
+        ("scripts/hermes_nightly_trading_review.py", "Hermes 夜间复盘"),
+    ):
+        if not (_ROOT / rel).exists():
+            alerts.append(("error", f"{label}脚本缺失：`{rel}`。看板点运行/自动任务会静默失败。"))
+
+    hub = _load_hub_state()
+    for key, label in (
+        ("hermes_midnight_review_launch", "Hermes 0点复盘"),
+        ("strategy_chain_pipeline_launch", "策略链日编排"),
+        ("hermes_nightly_trading_review_launch", "Hermes 夜间复盘"),
+    ):
+        launch = hub.get(key)
+        if isinstance(launch, dict) and not bool(launch.get("ok")):
+            err = str(launch.get("error") or "unknown")
+            alerts.append(("error", f"{label}最近一次启动失败：{err}"))
+    return alerts
+
+
+def _get_windows_scheduled_task_state(task_name: str) -> str:
+    name = str(task_name or "").strip()
+    if not name:
+        return "missing"
+    try:
+        cp = subprocess.run(
+            [
+                "schtasks",
+                "/Query",
+                "/TN",
+                name,
+                "/FO",
+                "LIST",
+                "/V",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            timeout=8,
+            cwd=str(_ROOT),
+        )
+    except Exception:
+        return "unknown"
+    if cp.returncode != 0:
+        return "missing"
+    raw = str(cp.stdout or "")
+    for line in raw.splitlines():
+        s = str(line or "").strip()
+        if not s:
+            continue
+        if s.lower().startswith("status:"):
+            return s.split(":", 1)[1].strip() or "unknown"
+    return "unknown"
+
+
+def _render_scheduler_health() -> None:
+    data_sync_state = _get_windows_scheduled_task_state("Run24DataSync")
+    hermes_state = _get_windows_scheduled_task_state("HermesMidnightReview")
+    pipeline_state = _get_windows_scheduled_task_state("StrategyChainDailyPipeline")
+    state_map = {
+        "missing": ("error", "未注册"),
+        "unknown": ("warning", "未知"),
+        "ready": ("success", "Ready"),
+        "running": ("success", "Running"),
+        "queued": ("warning", "Queued"),
+        "disabled": ("error", "Disabled"),
+    }
+
+    def _emit(label: str, raw_state: str) -> None:
+        key = str(raw_state or "unknown").strip().lower()
+        level, show = state_map.get(key, ("warning", raw_state or "未知"))
+        msg = f"计划任务 {label}: {show}"
+        if level == "error":
+            st.error(msg)
+        elif level == "success":
+            st.success(msg)
+        else:
+            st.warning(msg)
+
+    _emit("Run24DataSync", data_sync_state)
+    _emit("HermesMidnightReview", hermes_state)
+    _emit("StrategyChainDailyPipeline", pipeline_state)
+
+
+def _render_system_health_alerts(latest_data_sync: Any, latest_hermes_review: Any) -> None:
+    alerts = _collect_system_health_alerts(latest_data_sync, latest_hermes_review)
+    if not alerts:
+        st.success("系统健康：RUN24 K线日更与 Hermes 0点复盘状态正常。")
+        return
+    for level, msg in alerts:
+        if level == "error":
+            st.error(msg)
+        elif level == "warning":
+            st.warning(msg)
+        else:
+            st.info(msg)
 
 
 def _hub_caption_grid_daily(v: Any) -> None:
@@ -1034,7 +1503,7 @@ def _hermes_strategy_hub_render_transcript(chunks: list[tuple[str, str, str]], *
 
 
 def _dashboard_hermes_llm_enabled() -> bool:
-    """策略链 Hermes 是否调用 DeepSeek（复盘 + 通用问答共用）。可用 V5_HERMES_DASHBOARD_LLM 或旧名 V5_HERMES_DASHBOARD_REVIEW_USE_LLM。"""
+    """策略链 Hermes 是否调用 Claude（复盘 + 通用问答共用）。可用 V5_HERMES_DASHBOARD_LLM 或旧名 V5_HERMES_DASHBOARD_REVIEW_USE_LLM。"""
     v = str(
         os.environ.get("V5_HERMES_DASHBOARD_LLM")
         or os.environ.get("V5_HERMES_DASHBOARD_REVIEW_USE_LLM")
@@ -1095,10 +1564,14 @@ def _hermes_llm_invoke(
     timeout_sec: int = 75,
     image_paths: list[Path] | None = None,
 ) -> str:
-    """DeepSeek：有本地图片路径则走多模态，否则纯文本。"""
+    """Claude：有本地图片路径则走多模态，否则纯文本。"""
     try:
         from engine.hermes_auditor import hermes_chat_completion, hermes_chat_completion_multimodal
     except Exception:
+        try:
+            st.session_state["hermes_last_llm_error"] = "import_error:engine.hermes_auditor"
+        except Exception:
+            pass
         return ""
     ok_paths = [Path(p) for p in (image_paths or []) if p and Path(p).is_file()]
     ok_paths = ok_paths[:6]
@@ -1117,9 +1590,28 @@ def _hermes_llm_invoke(
                 timeout_sec=int(timeout_sec),
             )
     except Exception:
+        try:
+            st.session_state["hermes_last_llm_error"] = "invoke_exception"
+        except Exception:
+            pass
         return ""
     if not res.get("ok"):
+        try:
+            err = str(res.get("error") or "").strip()
+            detail = str(res.get("http_detail") or "").strip()
+            if detail and len(detail) > 900:
+                detail = detail[:900].rstrip() + "…"
+            model_used = str(res.get("model_used") or "").strip()
+            backend = str(res.get("backend") or "").strip()
+            bits = [b for b in [err, f"backend={backend}" if backend else "", f"model={model_used}" if model_used else "", detail] if b]
+            st.session_state["hermes_last_llm_error"] = "\n".join(bits).strip()
+        except Exception:
+            pass
         return ""
+    try:
+        st.session_state["hermes_last_llm_error"] = ""
+    except Exception:
+        pass
     return str(res.get("content") or "").strip()
 
 
@@ -1132,7 +1624,7 @@ def _hermes_llm_review_narrative(
     timeout_sec: int = 75,
     image_paths: list[Path] | None = None,
 ) -> str:
-    """调用 DeepSeek 将事实表改写成口语化复盘；失败返回空串（由上层回退到事实表）。"""
+    """调用 Claude 将事实表改写成口语化复盘；失败返回空串（由上层回退到事实表）。"""
     system = (
         "你是 Hermes，资深 USDT 永续交易助理。用户要做单币「当日/近期」复盘。\n"
         "下面的【事实表】全部来自本地成交与 Hermes 止盈止损审计日志，数字以事实表为准；不得编造，也不得假装见过链上/图表外信息。\n"
@@ -1153,6 +1645,73 @@ def _hermes_llm_review_narrative(
         timeout_sec=int(timeout_sec),
         image_paths=image_paths,
     )
+
+
+def _hermes_open_position_coins_for_audit_skim(state: DashboardState) -> list[str]:
+    """交易所持仓 + agent 标记持仓，用于自动审计条数速览（去重、上限）。"""
+    coins: set[str] = set()
+    for sym, p in (state.exchange_positions or {}).items():
+        try:
+            qty = float(getattr(p, "quantity", 0.0) or 0.0)
+        except Exception:
+            qty = 0.0
+        if abs(qty) <= 1e-12:
+            continue
+        s = str(sym or "").upper().replace("USDT", "").strip()
+        if s:
+            coins.add(s)
+    for sym, snap in (state.agents or {}).items():
+        try:
+            if not bool(getattr(snap, "position_open", False)):
+                continue
+        except Exception:
+            continue
+        s = str(sym or "").upper().replace("USDT", "").strip()
+        if s:
+            coins.add(s)
+    return sorted(coins)[:12]
+
+
+def _hermes_audit_today_skim_autoline(state: DashboardState) -> str:
+    """自动：持仓币种在当日 entry/sl/tp 审计 jsonl 中的条数（尾读，供通用 Hermes 先事实后观点）。"""
+    v = str(os.environ.get("V5_HERMES_CONTEXT_AUDIT_SKIM", "1") or "1").strip().lower()
+    if v in {"0", "false", "no", "off"}:
+        return ""
+    coins = _hermes_open_position_coins_for_audit_skim(state)
+    if not coins:
+        return "HERMES_AUDIT_TODAY_SKIM positions=empty"
+    today0 = datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    day_start = float(today0.timestamp())
+    entry_path = STATE_DIR / "hermes_audit" / "entry_audit.jsonl"
+    sl_path = STATE_DIR / "hermes_audit" / "stoploss_audit.jsonl"
+    tp_path = STATE_DIR / "hermes_audit" / "takeprofit_audit.jsonl"
+    ent = _read_jsonl_tail(entry_path, limit=2200) if entry_path.exists() else []
+    sl_items = _read_jsonl_tail(sl_path, limit=2200) if sl_path.exists() else []
+    tp_items = _read_jsonl_tail(tp_path, limit=2200) if tp_path.exists() else []
+
+    def _n_today(items: list[dict[str, Any]], coin_u: str) -> int:
+        n = 0
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            if str(it.get("coin") or "").upper().strip() != coin_u:
+                continue
+            if _safe_float(it.get("ts"), 0.0) < day_start:
+                continue
+            n += 1
+        return n
+
+    parts: list[str] = []
+    for c in coins:
+        cu = str(c).upper().strip()
+        e = _n_today(ent, cu)
+        s = _n_today(sl_items, cu)
+        t = _n_today(tp_items, cu)
+        if e + s + t > 0:
+            parts.append(f"{cu}:E{e}S{s}T{t}")
+    if not parts:
+        return "HERMES_AUDIT_TODAY_SKIM " + ",".join(coins) + " E0S0T0 (当日审计条数为0或未写入)"
+    return "HERMES_AUDIT_TODAY_SKIM " + " ".join(parts) + " (E=开仓 S=止损 T=止盈 当日jsonl条数)"
 
 
 def _hermes_strategy_hub_contract_one_line() -> str:
@@ -1229,6 +1788,12 @@ def _hermes_hub_context_lines(state: DashboardState, run_env: Any) -> str:
     lines.append(_hermes_today_signals_exec_reject_line(state))
     lines.append(_hermes_today_exec_events_top_line(state, top=8))
     lines.append(_hermes_strategy_hub_contract_one_line())
+    _skim = _hermes_audit_today_skim_autoline(state)
+    if _skim:
+        lines.append(_skim)
+    if str(os.environ.get("V5_HERMES_CONTEXT_SHOW_STATE_DIR", "") or "").strip().lower() in {"1", "true", "yes", "on"}:
+        sd = str(STATE_DIR)
+        lines.append("STATE_DIR=" + (sd if len(sd) <= 200 else sd[:197] + "…"))
     return "\n".join(lines)
 
 
@@ -1289,7 +1854,7 @@ def _hermes_hub_prior_for_llm(history: list[dict[str, Any]] | None) -> str:
 
 def _hermes_fallback_without_llm(user_msg: str, cmd_help: str) -> str:
     return (
-        "大模型未启用或调用失败。你可：① 配好 `DEEPSEEK_API_KEY` 并保持 `V5_HERMES_DASHBOARD_LLM=1`；"
+        "大模型未启用或调用失败。你可：① 配好 `BAI_API_KEY` 并保持 `V5_HERMES_DASHBOARD_LLM=1`；"
         f"② 用事件指令：{cmd_help}；③ 发「复盘 币种」；④ 右侧「策略任务」跑脚本。\n"
         f"原话摘要：{user_msg[:200]}"
     )
@@ -1306,7 +1871,8 @@ def _hermes_llm_general_reply(
 ) -> str:
     system = (
         "你是 Hermes：实盘 USDT 永续中台助理。目标：**直接帮用户解决问题**，自由组织语言，不要套固定模板。\n"
-        "你会收到【运行上下文】与可选的【最近多轮对话】。若用户用「刚才/上面/之前/你说过」等指代，**必须**结合最近对话与事实上下文作答，不要假装没上文；若仍缺关键信息，**最多用一句**向用户澄清。\n"
+        "你会收到【运行上下文】与可选的【最近多轮对话】。若上下文含「HERMES_AUDIT_TODAY_SKIM」，E/S/T 为当日开仓/止损/止盈审计 jsonl 条数（仅所列持仓币），请用数字作答并与「开仓审计无记录」区分；"
+        "若用户用「刚才/上面/之前/你说过」等指代，**必须**结合最近对话与事实上下文作答，不要假装没上文；若仍缺关键信息，**最多用一句**向用户澄清。\n"
         "先用一两句话正面回答用户问题（若上下文里有 TODAY_HERMES_EXECUTED、持仓、EVENT、"
         "RECENT_TRADES_BY_SIGNAL_TYPE、TODAY_CLOSED_REALIZED_PATH、费率/滑点假设、当日信号拒单计数、执行事件频次等，要引用数字，不要改口径）。\n"
         "你的边界：**建议权**（若…则…、风险与验证路径）在对话内；**执行权**在事件按钮与引擎；不要暗示你已代用户下单或改参数。\n"
@@ -1435,28 +2001,44 @@ def _list_latest_output_dirs(base: Path, *, prefix: str, limit: int = 6) -> list
 
 
 def _ui_trade_symbols(*, include_btc: bool = True) -> list[str]:
+    run_env_path = STATE_DIR / "run_env.json"
+    run_env = _read_json_file(run_env_path) if run_env_path.exists() else None
+    run_syms: list[str] = []
+    if run_env and isinstance(run_env.get("symbols"), list) and run_env.get("symbols"):
+        run_syms = [str(s).upper().strip() for s in (run_env.get("symbols") or []) if s]
+
     allow_path = STATE_DIR / "open_allow_symbols.json"
     allow_obj = _read_json_file(allow_path) if allow_path.exists() else None
-    syms: list[str] = []
+    allow_syms: list[str] = []
     source = ""
     if allow_obj and isinstance(allow_obj.get("symbols"), list) and allow_obj.get("symbols"):
-        syms = [str(s).upper().strip() for s in (allow_obj.get("symbols") or []) if s]
+        allow_syms = [str(s).upper().strip() for s in (allow_obj.get("symbols") or []) if s]
+
+    env_syms = str(os.environ.get("V5_ACTIVE_SYMBOLS", "") or "").strip()
+    env_list: list[str] = []
+    if env_syms:
+        env_list = [s.strip().upper() for s in env_syms.replace(",", " ").split() if s.strip()]
+
+    base_syms: list[str] = []
+    if run_syms:
+        base_syms = run_syms
+        source = "run_env.json"
+    elif env_list:
+        base_syms = env_list
+        source = "V5_ACTIVE_SYMBOLS"
+    elif allow_syms:
+        base_syms = allow_syms
         source = "open_allow_symbols.json"
 
-    if not syms:
-        env_syms = str(os.environ.get("V5_ACTIVE_SYMBOLS", "") or "").strip()
-        if env_syms:
-            syms = [s.strip().upper() for s in env_syms.replace(",", " ").split() if s.strip()]
-            source = "V5_ACTIVE_SYMBOLS"
+    base_syms = [s for s in base_syms if s and s.endswith("USDT")]
+    allow_set = {s for s in allow_syms if s and s.endswith("USDT")}
+    if base_syms and allow_set:
+        syms = [s for s in base_syms if s in allow_set]
+        if source:
+            source = source + "∩open_allow"
+    else:
+        syms = base_syms
 
-    if not syms:
-        run_env_path = STATE_DIR / "run_env.json"
-        run_env = _read_json_file(run_env_path) if run_env_path.exists() else None
-        if run_env and isinstance(run_env.get("symbols"), list):
-            syms = [str(s).upper().strip() for s in (run_env.get("symbols") or []) if s]
-            source = "run_env.json"
-
-    syms = [s for s in syms if s and s.endswith("USDT")]
     if include_btc and "BTCUSDT" not in syms:
         syms = ["BTCUSDT"] + syms
     if not syms:
@@ -1465,6 +2047,9 @@ def _ui_trade_symbols(*, include_btc: bool = True) -> list[str]:
     try:
         st.session_state["ui_symbols_source"] = source
         st.session_state["ui_symbols_count"] = int(len(syms))
+        st.session_state["ui_symbols_run_count"] = int(len([s for s in run_syms if s and s.endswith("USDT")])) if run_syms else 0
+        st.session_state["ui_symbols_allow_count"] = int(len(allow_set)) if allow_set else 0
+        st.session_state["ui_symbols_allow_extra_count"] = int(len(allow_set - set([s for s in run_syms if s and s.endswith('USDT')])) if (run_syms and allow_set) else 0)
     except Exception:
         pass
     return syms
@@ -1565,15 +2150,186 @@ def _pnl_sign(pnl: float) -> str:
     return "$0.00"
 
 
+def _trade_fee_usd(t: Any) -> float:
+    try:
+        return float(getattr(t, "fee_usd", 0.0) or 0.0)
+    except Exception:
+        return 0.0
+
+
+def _trade_pnl_net(t: Any) -> float:
+    try:
+        pnl0 = float(getattr(t, "pnl_usd", 0.0) or 0.0)
+    except Exception:
+        pnl0 = 0.0
+    return pnl0 - _trade_fee_usd(t)
+
+
+def _is_hist_or_sync_trade(t: Any) -> bool:
+    """Bookkeeping rows that must not enter strategy PnL / 当日按币汇总."""
+    try:
+        st = str(getattr(t, "signal_type", "") or "").upper()
+    except Exception:
+        st = ""
+    if "SYNC" in st or "HIST" in st:
+        return True
+    if bool(getattr(t, "invalid_for_parity", False)):
+        return True
+    reason = str(getattr(t, "exit_reason_cn", "") or "")
+    if reason in {"断线同步", "交易所侧平仓同步", "历史补账"}:
+        return True
+    return False
+
+
+def _equity_day_deltas() -> tuple[float | None, float | None]:
+    """Return (wallet_delta, equity_delta) since local midnight from equity_snapshots.jsonl."""
+    w = _equity_day_window()
+    if not w:
+        return None, None
+    return w.get("wallet_delta"), w.get("equity_delta")
+
+
+def _equity_day_window() -> dict[str, float | None] | None:
+    """Midnight→now equity snapshot window (Asia/Shanghai)."""
+    try:
+        snap_path = STATE_DIR / "equity_snapshots.jsonl"
+        if not snap_path.exists():
+            return None
+        day_start = float(
+            datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        )
+        rows = _read_jsonl_tail(snap_path, limit=8000, tail_bytes=4_000_000)
+        first = None
+        last = None
+        for obj in rows:
+            try:
+                ts = float(obj.get("ts") or 0.0)
+            except Exception:
+                continue
+            if ts < day_start:
+                continue
+            if first is None:
+                first = obj
+            last = obj
+        if first is None or last is None:
+            return None
+        w0 = float(first.get("wallet") or 0.0)
+        w1 = float(last.get("wallet") or 0.0)
+        e0 = float(first.get("equity") or 0.0)
+        e1 = float(last.get("equity") or 0.0)
+        u0 = float(first.get("upnl") or 0.0)
+        u1 = float(last.get("upnl") or 0.0)
+        return {
+            "wallet0": w0,
+            "wallet1": w1,
+            "equity0": e0,
+            "equity1": e1,
+            "upnl0": u0,
+            "upnl1": u1,
+            "wallet_delta": w1 - w0,
+            "equity_delta": e1 - e0,
+            "upnl_delta": u1 - u0,
+            "first_ts": float(first.get("ts") or 0.0),
+            "last_ts": float(last.get("ts") or 0.0),
+        }
+    except Exception:
+        return None
+
+
+def _baseline_looks_stale(initial: float, current_wallet: float, day_wallet0: float | None) -> bool:
+    """Detect sticky initial_balance that no longer matches live wallet scale."""
+    try:
+        ini = float(initial or 0.0)
+        cur = float(current_wallet or 0.0)
+    except Exception:
+        return True
+    if ini <= 0 or cur <= 0:
+        return True
+    # Classic bug: initial frozen at old small account while wallet is ~3x+
+    if cur >= ini * 1.8 or ini <= cur * 0.55:
+        if day_wallet0 is not None and float(day_wallet0) > 0:
+            # day-open wallet agrees with current scale → initial is the odd one
+            if abs(float(day_wallet0) - cur) / max(cur, 1.0) < 0.35:
+                return True
+        elif cur >= ini * 2.0:
+            return True
+    return False
+
+
+def _load_wallet_day_ledger() -> dict[str, Any] | None:
+    """Load wallet-aligned day ledger written by heartbeat / reconcile_wallet_daily."""
+    try:
+        path = STATE_DIR / "wallet_day_ledger.json"
+        obj = _read_json_file(path) if path.exists() else None
+        if not isinstance(obj, dict):
+            return None
+        today = datetime.now(LOCAL_TZ).strftime("%Y-%m-%d")
+        if str(obj.get("day") or "") != today:
+            return None
+        return obj
+    except Exception:
+        return None
+
+
+def _wallet_today_pnl_from_ledger(ledger: dict[str, Any] | None) -> tuple[float | None, dict[str, Any]]:
+    """Prefer Σ(income) for wallet-true day PnL; fall back to wallet snapshot delta."""
+    meta: dict[str, Any] = {}
+    if not isinstance(ledger, dict):
+        return None, meta
+    inc = ledger.get("exchange_income") if isinstance(ledger.get("exchange_income"), dict) else {}
+    recon = ledger.get("recon") if isinstance(ledger.get("recon"), dict) else {}
+    try:
+        income_total = float(inc.get("total_income")) if inc.get("total_income") is not None else None
+    except Exception:
+        income_total = None
+    try:
+        wallet_delta = float(recon.get("wallet_delta")) if recon.get("wallet_delta") is not None else None
+    except Exception:
+        wallet_delta = None
+    try:
+        residual = (
+            float(recon.get("residual_wallet_minus_income"))
+            if recon.get("residual_wallet_minus_income") is not None
+            else None
+        )
+    except Exception:
+        residual = None
+    meta = {
+        "income_total": income_total,
+        "wallet_delta": wallet_delta,
+        "residual": residual,
+        "aligned": bool(recon.get("aligned")),
+        "realized": float(inc.get("realized_pnl") or 0.0) if inc else None,
+        "commission": float(inc.get("commission") or 0.0) if inc else None,
+        "funding": float(inc.get("funding") or 0.0) if inc else None,
+        "transfer": float(inc.get("transfer") or 0.0) if inc else None,
+        "by_symbol_pnl": (inc.get("by_symbol_pnl") if isinstance(inc.get("by_symbol_pnl"), dict) else {}),
+        "generated_at": ledger.get("generated_at"),
+        "trade_match": ledger.get("trade_match") if isinstance(ledger.get("trade_match"), dict) else {},
+    }
+    # Banner KPI uses wallet snapshot delta (true day change). Σ income stays in meta for recon line.
+    if wallet_delta is not None:
+        return wallet_delta, meta
+    if income_total is not None:
+        return income_total, meta
+    return None, meta
+
+
 def _omega_gauge_html(omega: float) -> str:
-    pct = min(omega / 5.0 * 100, 100)
-    if omega >= OMEGA_THRESHOLD:
+    try:
+        omega0 = float(omega)
+    except Exception:
+        omega0 = float("nan")
+    if not math.isfinite(omega0):
+        omega0 = 0.0
+    pct = min(omega0 / 5.0 * 100, 100)
+    if omega0 >= OMEGA_THRESHOLD:
         cls = "omega-trigger"
         color = "#ff00ff"  # Magenta
-    elif omega >= 2.0:
+    elif omega0 >= 2.0:
         cls = "omega-warmup"
         color = "#3498db"  # Blue
-    elif omega >= 1.0:
+    elif omega0 >= 1.0:
         cls = "omega-normal"
         color = "#f39c12"  # Orange
     else:
@@ -1582,19 +2338,30 @@ def _omega_gauge_html(omega: float) -> str:
     return '<div class="omega-gauge"><div class="omega-gauge__fill ' + cls + '" style="width:' + str(int(pct)) + '%; background: linear-gradient(90deg, ' + color + ' 0%, ' + color + '80 100%); transition: width 0.5s ease;"></div></div>'
 
 def _omega_signal_label(omega: float) -> tuple[str, str]:
-    if omega >= OMEGA_THRESHOLD:
-        return "🔴 触发", "#ff00ff"
-    elif omega >= 2.0:
-        return "🟡 预热", "#3498db"
-    elif omega >= 1.0:
-        return "⚪ 正常", "#f39c12"
+    try:
+        omega0 = float(omega)
+    except Exception:
+        omega0 = float("nan")
+    if not math.isfinite(omega0):
+        return "—", "#8a8580"
+    if omega0 >= OMEGA_THRESHOLD:
+        return "🔴 Ω触发", "#ff00ff"
+    elif omega0 >= 2.0:
+        return "🟡 Ω预热", "#3498db"
+    elif omega0 >= 1.0:
+        return "⚪ Ω正常", "#f39c12"
     else:
         return "— 静默", "#8a8580"
 
-def _agent_status_class(snap: AgentSnapshot) -> tuple[str, str]:
+def _agent_status_class(snap: AgentSnapshot, *, view: str = "") -> tuple[str, str]:
     if snap.cooldown_active:
         return "status-cooldown", "冷静期"
-    if snap.position_open:
+    kind = str(view or "")
+    if kind == "UNKNOWN":
+        return "status-idle", "未知"
+    if kind == "HISTORICAL":
+        return "status-idle", "历史"
+    if kind == "CURRENT" or (not kind and snap.position_open):
         return "status-active", "持仓中"
     if snap.ready:
         return "status-waiting", "待机"
@@ -1606,92 +2373,250 @@ def _agent_status_class(snap: AgentSnapshot) -> tuple[str, str]:
 # ---------------------------------------------------------------------------
 def render_summary(state: DashboardState) -> None:
     agents = list(state.agents.values())
-    realized_pnl = sum(t.pnl_usd for t in state.trades)
-    open_count = sum(1 for a in agents if a.position_open)
-    total_trades = len(state.trades)
-    wins = sum(1 for t in state.trades if t.outcome == "tp")
-    win_rate = (wins / total_trades * 100) if total_trades > 0 else 0.0
+    def _has_qty_or_order(t: Any) -> bool:
+        try:
+            oid = int(getattr(t, "order_id", 0) or 0)
+        except Exception:
+            oid = 0
+        coid = str(getattr(t, "client_order_id", "") or "").strip()
+        try:
+            qty = float(getattr(t, "quantity", 0.0) or 0.0)
+        except Exception:
+            qty = 0.0
+        if qty <= 0.0:
+            try:
+                qty = float(getattr(t, "open_fill_qty", 0.0) or 0.0)
+            except Exception:
+                qty = 0.0
+        if qty <= 0.0:
+            try:
+                qty = float(getattr(t, "close_fill_qty", 0.0) or 0.0)
+            except Exception:
+                qty = 0.0
+        if qty <= 0.0:
+            return False
+        if oid <= 0 and not coid:
+            return False
+        return True
+
+    def _is_strategy_trade(t: Any) -> bool:
+        if _is_hist_or_sync_trade(t):
+            return False
+        if not _has_qty_or_order(t):
+            return False
+        return True
+
+    def _is_truth_trade(t: Any) -> bool:
+        if not _has_qty_or_order(t):
+            return False
+        # Keep wallet-like economics, but drop pure sync bookkeeping pollution
+        if _is_hist_or_sync_trade(t):
+            return False
+        return True
+
+    truth_trades = [t for t in (state.trades or []) if _is_truth_trade(t)]
+    strategy_trades = [t for t in (state.trades or []) if _is_strategy_trade(t)]
+    wr_trades = [t for t in truth_trades if trade_pnl_known(t)]
+    wr_strat = [t for t in strategy_trades if trade_pnl_known(t)]
+
+    realized_pnl_gross = sum(float(getattr(t, "pnl_usd", 0.0) or 0.0) for t in truth_trades)
+    realized_fee = sum(_trade_fee_usd(t) for t in truth_trades)
+    realized_pnl = realized_pnl_gross - realized_fee
+    open_count = 0
+    try:
+        for p in (state.exchange_positions or {}).values():
+            try:
+                if abs(float(getattr(p, "quantity", 0.0) or 0.0)) > 1e-12:
+                    open_count += 1
+            except Exception:
+                continue
+    except Exception:
+        open_count = 0
+    total_trades = len(truth_trades)
+    strat_total_trades = len(strategy_trades)
     uptime = time.time() - state.system_start_time if state.system_start_time > 0 else 0
     uptime_str = f"{int(uptime // 3600)}h {int((uptime % 3600) // 60)}m"
 
     # Calculate today's data
     today = datetime.now(LOCAL_TZ).strftime("%Y-%m-%d")
-    today_trades = [t for t in state.trades if _local_dt(t.closed_at).strftime("%Y-%m-%d") == today]
-    today_pnl = sum(t.pnl_usd for t in today_trades)
-    today_wins = sum(1 for t in today_trades if t.outcome == "tp")
-    today_win_rate = (today_wins / len(today_trades) * 100) if len(today_trades) > 0 else 0.0
+    today_trades = [t for t in truth_trades if _local_dt(t.closed_at).strftime("%Y-%m-%d") == today]
+    today_wr = [t for t in today_trades if trade_pnl_known(t)]
+    today_pnl_gross = sum(float(getattr(t, "pnl_usd", 0.0) or 0.0) for t in today_trades)
+    today_fee = sum(_trade_fee_usd(t) for t in today_trades)
+    today_pnl_local = today_pnl_gross - today_fee
+    today_fee_missing = bool(today_trades) and today_fee <= 1e-9
+    wallet_ledger = _load_wallet_day_ledger()
+    today_pnl_wallet, wallet_meta = _wallet_today_pnl_from_ledger(wallet_ledger)
+    # Banner "今日盈亏(钱包)" = wallet0→wallet1 delta; Σ income is in the recon subtitle.
+    today_pnl = float(today_pnl_wallet) if today_pnl_wallet is not None else float(today_pnl_local)
+    today_wins = sum(1 for t in today_wr if _trade_pnl_net(t) > 0.0)
+    today_win_rate = (today_wins / len(today_wr) * 100) if len(today_wr) > 0 else 0.0
+    today_truth_n = len(today_trades)
+    # 「真」= 钱包平仓（同一秒同一币合成一笔），不再丢掉历史补账。
+    book_path = STATE_DIR / "exchange_trade_book.jsonl"
+    book_rows = realized_rows_from_income_book(book_path)
+    today_wallet_rows = wallet_realized_rows(wallet_ledger)
+    if not today_wallet_rows:
+        today_wallet_rows = realized_rows_from_income_book(book_path, today)
+    today_wallet_stats = wallet_close_win_stats(today_wallet_rows)
+    if int(today_wallet_stats.get("n") or 0) > 0:
+        today_win_rate = float(today_wallet_stats.get("wr") or 0.0)
+        today_truth_n = int(today_wallet_stats.get("n") or 0)
+    life_wallet_stats = wallet_close_win_stats(book_rows)
+    today_strat_trades = [t for t in strategy_trades if _local_dt(t.closed_at).strftime("%Y-%m-%d") == today]
+    today_strat_wr = [t for t in today_strat_trades if trade_pnl_known(t)]
+    today_strat_wins = sum(1 for t in today_strat_wr if _trade_pnl_net(t) > 0.0)
+    today_strat_win_rate = (today_strat_wins / len(today_strat_wr) * 100) if len(today_strat_wr) > 0 else 0.0
 
-    # Calculate return rates
-    initial_balance = state.balance.initial_balance
-    current_balance = state.balance.total_balance
-    current_equity = current_balance + state.balance.unrealized_pnl
-    
-    # Calculate total return rate
-    total_return_rate = 0.0
-    if initial_balance > 0:
-        total_return_rate = ((current_equity - initial_balance) / initial_balance) * 100
-    
-    # Calculate today's return rate (simplified: use today's PnL vs initial balance)
+    # Baselines
+    initial_balance = float(state.balance.initial_balance or 0.0)
+    try:
+        from engine.live.perf_epoch import epoch_initial_balance, load_perf_epoch
+
+        _ep_ini = epoch_initial_balance(load_perf_epoch(STATE_DIR))
+        if _ep_ini > 0:
+            initial_balance = _ep_ini
+    except Exception:
+        pass
+    current_balance = float(state.balance.total_balance or 0.0)
+    current_equity = current_balance + float(state.balance.unrealized_pnl or 0.0)
+    day_win = _equity_day_window() or {}
+    day_w0 = day_win.get("wallet0")
+    day_e0 = day_win.get("equity0")
+    _e_day = day_win.get("equity_delta")
+    stale_init = _baseline_looks_stale(initial_balance, current_balance, day_w0 if isinstance(day_w0, (int, float)) else None)
+
+    # 今日收益率：分子必须与「今日盈亏」同一口径；分母用今日开盘钱包/权益
     today_return_rate = 0.0
-    if initial_balance > 0:
-        today_return_rate = (today_pnl / initial_balance) * 100
+    today_ret_label = "今日收益率"
+    day_den = None
+    if isinstance(day_w0, (int, float)) and float(day_w0) > 0 and today_pnl_wallet is not None:
+        day_den = float(day_w0)
+        today_return_rate = (float(today_pnl) / day_den) * 100.0
+        today_ret_label = "今日收益率(钱包)"
+    elif isinstance(day_e0, (int, float)) and float(day_e0) > 0 and _e_day is not None:
+        day_den = float(day_e0)
+        today_return_rate = (float(_e_day) / day_den) * 100.0
+        today_ret_label = "今日收益率(权益)"
+    elif initial_balance > 0 and not stale_init:
+        today_return_rate = (float(today_pnl) / initial_balance) * 100.0
 
-    equity_pnl = (current_equity - initial_balance) if initial_balance > 0 else realized_pnl
+    # 累计：业绩起点生效时只用该基准，不再回落到今晨快照。
+    _epoch_active = False
+    try:
+        from engine.live.perf_epoch import epoch_since_ts, load_perf_epoch
+
+        _epoch_active = epoch_since_ts(load_perf_epoch(STATE_DIR)) > 0 and initial_balance > 0
+    except Exception:
+        _epoch_active = False
+    if (not _epoch_active) and stale_init and isinstance(day_e0, (int, float)) and float(day_e0) > 0:
+        total_return_rate = ((current_equity - float(day_e0)) / float(day_e0)) * 100.0
+        equity_pnl = current_equity - float(day_e0)
+        cum_ret_label = "今晨以来收益率"
+        cum_pnl_label = "今晨以来盈亏"
+    elif initial_balance > 0:
+        total_return_rate = ((current_equity - initial_balance) / initial_balance) * 100.0
+        equity_pnl = current_equity - initial_balance
+        cum_ret_label = "累计收益率"
+        cum_pnl_label = "累计盈亏"
+    else:
+        total_return_rate = 0.0
+        equity_pnl = realized_pnl
+        cum_ret_label = "累计收益率"
+        cum_pnl_label = "累计盈亏"
+
+    wallet_pnl = (current_balance - initial_balance) if initial_balance > 0 else 0.0
+    pnl_residual = wallet_pnl - realized_pnl
+
+    # Win rates on net PnL when fees exist; UNKNOWN pnl is not a sample
+    wins = sum(1 for t in wr_trades if _trade_pnl_net(t) > 0.0)
+    win_rate = (wins / len(wr_trades) * 100) if wr_trades else 0.0
+    if int(life_wallet_stats.get("n") or 0) > 0:
+        win_rate = float(life_wallet_stats.get("wr") or 0.0)
+        total_trades = int(life_wallet_stats.get("n") or 0)
+    strat_wins = sum(1 for t in wr_strat if _trade_pnl_net(t) > 0.0)
+    strat_win_rate = (strat_wins / len(wr_strat) * 100) if wr_strat else 0.0
 
     mode_label = "Demo" if state.dry_run else "Live"
     mode_color = StarGold.BLUE if state.dry_run else StarGold.RED
 
-    st.markdown(f"""
-    <div class="summary-banner">
-        <div class="summary-banner__title">
-            ⚡ MealKey Trading Console
-            <span style="font-size:0.5em; color:{mode_color}; border:1px solid {mode_color};
-                         padding:2px 8px; border-radius:10px; margin-left:12px;">{mode_label}</span>
-        </div>
-        <div class="summary-banner__grid">
-            <div class="summary-stat">
-                <div class="summary-stat__value" style="color:{StarGold.GREEN if total_return_rate >= 0 else StarGold.RED}">
-                    {total_return_rate:+.2f}%
-                </div>
-                <div class="summary-stat__label">累计收益率</div>
-            </div>
-            <div class="summary-stat">
-                <div class="summary-stat__value" style="color:{StarGold.GREEN if today_return_rate >= 0 else StarGold.RED}">
-                    {today_return_rate:+.2f}%
-                </div>
-                <div class="summary-stat__label">今日收益率</div>
-            </div>
-            <div class="summary-stat">
-                <div class="summary-stat__value" style="color:{StarGold.GREEN if equity_pnl >= 0 else StarGold.RED}">
-                    {_pnl_sign(equity_pnl)}
-                </div>
-                <div class="summary-stat__label">累计盈亏</div>
-            </div>
-            <div class="summary-stat">
-                <div class="summary-stat__value" style="color:{StarGold.GREEN if today_pnl >= 0 else StarGold.RED}">
-                    {_pnl_sign(today_pnl)}
-                </div>
-                <div class="summary-stat__label">今日盈亏</div>
-            </div>
-            <div class="summary-stat">
-                <div class="summary-stat__value">{open_count}</div>
-                <div class="summary-stat__label">当前持仓</div>
-            </div>
-            <div class="summary-stat">
-                <div class="summary-stat__value" style="color:{StarGold.GREEN if win_rate >= 55 else StarGold.ORANGE}">
-                    {win_rate:.1f}%/{total_trades}
-                </div>
-                <div class="summary-stat__label">累计胜率/交易</div>
-            </div>
-            <div class="summary-stat">
-                <div class="summary-stat__value" style="color:{StarGold.GREEN if today_win_rate >= 55 else StarGold.ORANGE}">
-                    {today_win_rate:.1f}%/{len(today_trades)}
-                </div>
-                <div class="summary-stat__label">今日胜率/交易</div>
-            </div>
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
+    if wallet_meta:
+        local_txt = f"本地策略毛利: {_pnl_sign(today_pnl_local)}"
+        if today_fee_missing:
+            local_txt += "（fee未记账≠净利）"
+        elif today_fee > 0:
+            local_txt = f"本地策略净: {_pnl_sign(today_pnl_local)}（已扣fee {_pnl_sign(-today_fee)}）"
+        bits = [
+            f"钱包真账 Σincome: {_pnl_sign(wallet_meta.get('income_total'))}"
+            if wallet_meta.get("income_total") is not None
+            else "",
+            f"已实现: {_pnl_sign(wallet_meta.get('realized'))}" if wallet_meta.get("realized") is not None else "",
+            f"手续费: {_pnl_sign(wallet_meta.get('commission'))}" if wallet_meta.get("commission") is not None else "",
+            f"资金费: {_pnl_sign(wallet_meta.get('funding'))}" if wallet_meta.get("funding") is not None else "",
+            f"快照Δ钱包: {_pnl_sign(wallet_meta.get('wallet_delta'))}"
+            if wallet_meta.get("wallet_delta") is not None
+            else "",
+            f"残差: {_pnl_sign(wallet_meta.get('residual'))}" if wallet_meta.get("residual") is not None else "",
+            "对齐✓" if wallet_meta.get("aligned") else ("对齐中…" if wallet_meta.get("income_total") is not None else ""),
+            local_txt,
+            f"基准已校正(弃用initial={initial_balance:.0f})" if stale_init else "",
+        ]
+        recon_txt = " | ".join([b for b in bits if b])
+    else:
+        recon_txt = (
+            f"交易净PnL(扣手续费): {_pnl_sign(realized_pnl)} | 手续费: {_pnl_sign(-realized_fee)} | 钱包差: {_pnl_sign(wallet_pnl)} | 残差(资金费等): {_pnl_sign(pnl_residual)}"
+            if initial_balance > 0
+            else ""
+        )
+
+    def _kpi_stat(val_html: str, label: str) -> str:
+        return (
+            f'<div class="summary-stat">'
+            f'<div class="summary-stat__value">{val_html}</div>'
+            f'<div class="summary-stat__label">{label}</div>'
+            f"</div>"
+        )
+
+    today_label = "今日盈亏(钱包)" if today_pnl_wallet is not None else "今日盈亏"
+    perf_html = (
+        '<div class="kpi-card">'
+        '<div class="kpi-card__head">'
+        f'<span>⚡ 业绩总览'
+        f'<span style="font-size:0.72em;color:{mode_color};border:1px solid {mode_color};'
+        f'padding:1px 7px;border-radius:8px;margin-left:8px;vertical-align:middle">{mode_label}</span></span>'
+        f'<span class="kpi-card__meta">策略 {strat_win_rate:.1f}%/{strat_total_trades} · '
+        f'今日策略 {today_strat_win_rate:.1f}%/{len(today_strat_trades)} · Up {uptime_str}</span>'
+        '</div>'
+        + (f'<div class="kpi-card__note">{recon_txt}</div>' if recon_txt else '')
+        + '<div class="kpi-card__grid cols-7">'
+        + _kpi_stat(
+            f'<span style="color:{StarGold.GREEN if total_return_rate >= 0 else StarGold.RED}">{total_return_rate:+.2f}%</span>',
+            cum_ret_label,
+        )
+        + _kpi_stat(
+            f'<span style="color:{StarGold.GREEN if today_return_rate >= 0 else StarGold.RED}">{today_return_rate:+.2f}%</span>',
+            today_ret_label,
+        )
+        + _kpi_stat(
+            f'<span style="color:{StarGold.GREEN if equity_pnl >= 0 else StarGold.RED}">{_pnl_sign(equity_pnl)}</span>',
+            cum_pnl_label,
+        )
+        + _kpi_stat(
+            f'<span style="color:{StarGold.GREEN if today_pnl >= 0 else StarGold.RED}">{_pnl_sign(today_pnl)}</span>',
+            today_label,
+        )
+        + _kpi_stat(f"{open_count}", "当前持仓")
+        + _kpi_stat(
+            f'<span style="color:{StarGold.GREEN if win_rate >= 55 else StarGold.ORANGE}">{win_rate:.1f}%/{total_trades}</span>',
+            "真实胜率/交易",
+        )
+        + _kpi_stat(
+            f'<span style="color:{StarGold.GREEN if today_win_rate >= 55 else StarGold.ORANGE}">{today_win_rate:.1f}%/{today_truth_n}</span>',
+            "今日胜率/交易(真)",
+        )
+        + "</div></div>"
+    )
+    st.markdown(perf_html, unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1726,6 +2651,11 @@ def render_agent_cards(
     if not agents:
         st.info("暂无交易状态数据，请检查后端是否运行。")
         return
+
+    book_status = str(getattr(state, "positions_book_status", "") or "")
+    book_ts = float(getattr(state, "positions_book_ts", 0.0) or 0.0)
+    now_ts = time.time()
+    exch = getattr(state, "exchange_positions", {}) or {}
     
     # Display agents in a grid
     for row_start in range(0, len(agents), cols_per_row):
@@ -1736,35 +2666,63 @@ def render_agent_cards(
                 break
             snap = agents[idx]
             with col:
+                ep = exch.get(snap.symbol)
+                try:
+                    eqty = float(getattr(ep, "quantity", 0.0) or 0.0) if ep is not None else None
+                except Exception:
+                    eqty = 0.0 if ep is not None else None
+                view, _label = agent_position_view(
+                    position_open=bool(getattr(snap, "position_open", False)),
+                    snap_ts=float(getattr(snap, "timestamp", 0.0) or 0.0),
+                    now=now_ts,
+                    exchange_qty=eqty,
+                    book_status=book_status,
+                    book_ts=book_ts,
+                )
                 pos0 = snap.v5_state.get("position") if isinstance(snap.v5_state, dict) else None
                 pos = pos0 if isinstance(pos0, dict) else {}
                 lev = _safe_float(pos.get("actual_leverage"), 0.0)
                 if lev <= 0:
                     lev = _safe_float(getattr(snap, "leverage", 0), 0.0)
                 roi = _price_gain_to_roi_pct(_safe_float(pos.get("current_gain_pct"), 0.0), lev) if lev > 0 else 0.0
-                pin = bool(getattr(snap, "position_open", False) and lev >= 60 and roi <= -30.0)
+                pin = bool(view == "CURRENT" and lev >= 60 and roi <= -30.0)
                 if pin:
                     if st.button("平仓（置顶）", use_container_width=True, key=f"pin_exit_card_{snap.symbol}"):
                         _request_event_mode("PANIC_EXIT", state.event_state if state else None, f"pin_exit_{snap.symbol}")
                         st.rerun()
-                else:
-                    st.markdown("<div style='height:38px'></div>", unsafe_allow_html=True)
-                _render_single_card(snap, compact=compact)
+                _render_single_card(snap, compact=compact, position_view=view, book_ts=book_ts)
 
 
 def render_agent_table_simple(state: DashboardState, symbols: list[str] | None = None) -> None:
     st.markdown('<div class="section-header">📡 交易状态</div>', unsafe_allow_html=True)
 
     symbols = symbols or DEFAULT_SYMBOLS
+    book_status = str(getattr(state, "positions_book_status", "") or "")
+    book_ts = float(getattr(state, "positions_book_ts", 0.0) or 0.0)
+    now_ts = time.time()
+    exch = getattr(state, "exchange_positions", {}) or {}
     rows = []
     for sym in symbols:
         snap = state.agents.get(sym)
         if not snap:
             continue
-        _, status_text = _agent_status_class(snap)
+        ep = exch.get(sym)
+        try:
+            eqty = float(getattr(ep, "quantity", 0.0) or 0.0) if ep is not None else None
+        except Exception:
+            eqty = 0.0 if ep is not None else None
+        view, _label = agent_position_view(
+            position_open=bool(getattr(snap, "position_open", False)),
+            snap_ts=float(getattr(snap, "timestamp", 0.0) or 0.0),
+            now=now_ts,
+            exchange_qty=eqty,
+            book_status=book_status,
+            book_ts=book_ts,
+        )
+        _, status_text = _agent_status_class(snap, view=view)
         pos = "—"
         pnl = 0.0
-        if snap.position_open:
+        if view == "CURRENT":
             side = "多" if str(snap.position_side or "").upper() in {"BUY", "LONG"} else "空"
             pos = f"{side}@{snap.position_entry:,.2f}"
             pnl = float(snap.position_pnl or 0.0)
@@ -1790,7 +2748,13 @@ def render_agent_table_simple(state: DashboardState, symbols: list[str] | None =
         st.json(rows)
 
 
-def _render_single_card(snap: AgentSnapshot, compact: bool = False) -> None:
+def _render_single_card(
+    snap: AgentSnapshot,
+    compact: bool = False,
+    *,
+    position_view: str = "",
+    book_ts: float = 0.0,
+) -> None:
     sym_color = SYMBOL_COLORS.get(snap.symbol, StarGold.GOLD)
     signal_label, signal_color = _omega_signal_label(snap.omega)
     pos0 = snap.v5_state.get("position") if isinstance(snap.v5_state, dict) else None
@@ -1798,8 +2762,9 @@ def _render_single_card(snap: AgentSnapshot, compact: bool = False) -> None:
     lev = _safe_float(pos.get("actual_leverage"), 0.0)
     if lev <= 0:
         lev = _safe_float(getattr(snap, "leverage", 0), 0.0)
-    roi = _price_gain_to_roi_pct(_safe_float(pos.get("current_gain_pct"), 0.0), lev) if (snap.position_open and lev > 0) else 0.0
-    loss_mag = max(0.0, -roi) if snap.position_open else 0.0
+    show_live = position_view == "CURRENT" or (not position_view and snap.position_open)
+    roi = _price_gain_to_roi_pct(_safe_float(pos.get("current_gain_pct"), 0.0), lev) if (show_live and lev > 0) else 0.0
+    loss_mag = max(0.0, -roi) if show_live else 0.0
     
     # Border style based on omega level
     if snap.omega >= OMEGA_THRESHOLD:
@@ -1810,7 +2775,7 @@ def _render_single_card(snap: AgentSnapshot, compact: bool = False) -> None:
         border_style = ""
 
     bg_style = ""
-    if snap.position_open:
+    if show_live:
         if loss_mag >= 70.0:
             bg_style = "background: linear-gradient(135deg, rgba(207,102,121,0.22) 0%, rgba(11,14,17,0.0) 70%);"
         elif loss_mag >= 50.0:
@@ -1822,28 +2787,40 @@ def _render_single_card(snap: AgentSnapshot, compact: bool = False) -> None:
         elif loss_mag >= 10.0:
             bg_style = "background: linear-gradient(135deg, rgba(251,191,36,0.08) 0%, rgba(11,14,17,0.0) 70%);"
 
-    if snap.position_open and loss_mag >= 49.0:
+    if show_live and loss_mag >= 49.0:
         border_style = "border: 1px solid #CF6679; box-shadow: 0 0 0 2px rgba(207, 102, 121, 0.20);"
     
     # Row 3: Position status
+    snap_ts = float(getattr(snap, "timestamp", 0.0) or 0.0)
+    src_ts = float(book_ts or 0.0) or snap_ts
+    age_txt = ""
+    if src_ts > 0:
+        age_s = max(0, int(time.time() - src_ts))
+        age_txt = f" · 快照{age_s}s前"
     if snap.cooldown_active:
         pos_label = "冷静期"
         pos_color = "#f39c12"
-    elif snap.position_open:
+    elif position_view == "UNKNOWN":
+        pos_label = "未知" + age_txt
+        pos_color = "#f39c12"
+    elif position_view == "HISTORICAL":
+        pos_label = "历史" + age_txt
+        pos_color = "#8a8580"
+    elif show_live:
         is_long = str(snap.position_side or "").upper() in {"BUY", "LONG"}
-        pos_label = ("多" if is_long else "空") + " @ " + str(round(snap.position_entry, 2))
+        pos_label = ("多" if is_long else "空") + " @ " + str(round(snap.position_entry, 2)) + age_txt
         pos_color = "#2ecc71" if is_long else "#e74c3c"
     else:
-        pos_label = "无持仓"
+        pos_label = "无持仓" + age_txt
         pos_color = "#8a8580"
     
     # PnL display
     pnl_display = ""
-    if snap.position_open and snap.position_pnl is not None:
+    if show_live and snap.position_pnl is not None:
         pnl_display = " ← → " + _pnl_sign(snap.position_pnl)
     
-    # Create HTML content - 3 rows layout
-    html_content = '<div class="agent-card" style="' + border_style + bg_style + '">'
+    # Create HTML content - 3 rows layout (slot padding = gap between row cards)
+    html_content = '<div class="agent-card-slot"><div class="agent-card" style="' + border_style + bg_style + '">'
     
     # Row 1: Symbol + Signal
     coin0 = snap.symbol.replace("USDT", "").upper()
@@ -1851,20 +2828,26 @@ def _render_single_card(snap: AgentSnapshot, compact: bool = False) -> None:
     sym_disp = (coin0 + "/USDT" + (f" · {grade}" if grade else ""))
     html_content += '<div class="agent-card__header">'
     html_content += '<span class="agent-card__symbol" style="color:' + sym_color + '">' + sym_disp + '</span>'
-    html_content += '<span style="font-size:0.7em; color:' + signal_color + '; font-weight:bold;">' + signal_label + '</span>'
+    html_content += '<span class="agent-card__signal" style="color:' + signal_color + ';">' + signal_label + '</span>'
     html_content += '</div>'
     
     # Row 2: Omega gauge + value
-    html_content += '<div style="display:flex; align-items:center; gap:8px; padding:4px 0;">'
-    html_content += '<span style="font-size:0.7em; color:#8a8580; white-space:nowrap;">Ω</span>'
+    html_content += '<div class="agent-card__omega">'
+    html_content += '<span style="color:#8a8580; white-space:nowrap;">Ω</span>'
     html_content += _omega_gauge_html(snap.omega)
-    html_content += '<span style="font-size:0.8em; font-weight:bold; color:' + StarGold.GOLD + ';">' + str(round(snap.omega, 2)) + '</span>'
+    html_content += '<span class="agent-card__omega-val">' + f"{_safe_float(snap.omega, 0.0):.2f}" + '</span>'
     html_content += '</div>'
     
     # Row 3: Position status
-    html_content += '<div style="font-size:0.75em; color:' + pos_color + '; padding:2px 0;">' + pos_label + pnl_display + '</div>'
+    _pnl_html = (
+        f'<span>{pnl_display}</span>' if pnl_display else ""
+    )
+    html_content += (
+        '<div class="agent-card__pos" style="color:' + pos_color + ';">'
+        + pos_label + _pnl_html + '</div>'
+    )
 
-    if snap.position_open:
+    if show_live:
         cap = 70.0
         p = min(cap, loss_mag)
         w = (p / cap * 100.0) if cap > 0 else 0.0
@@ -1897,18 +2880,17 @@ def _render_single_card(snap: AgentSnapshot, compact: bool = False) -> None:
         t70 = tick_on if loss_mag >= 70.0 else tick_color
         mono = "font-family:'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace"
 
-        html_content += "<div style='margin-top:8px;'>"
-        html_content += f"<div style='display:flex; justify-content:space-between; align-items:center; color:#8A8580; font-size:0.70em; {mono}'>"
-        html_content += f"<span>HermesState</span><span>{stage_code} | {roi:+.1f}%</span></div>"
-        html_content += "<div style='position:relative; height:8px; border-radius:6px; background: rgba(255,255,255,0.06); overflow:hidden;'>"
+        html_content += "<div style='margin-top:2px; flex-shrink:0;'>"
+        html_content += f"<div class='agent-card__hermes'>"
+        html_content += f"<span>Hermes {stage_code} | {roi:+.1f}%</span><span style='color:{life_color}'>-10/-20/-35/-50/-70</span></div>"
+        html_content += "<div style='position:relative; height:4px; border-radius:2px; background: rgba(255,255,255,0.06); overflow:hidden; margin-top:3px;'>"
         html_content += f"<div style='height:100%; width:{w:.1f}%; background:{life_color};'></div>"
-        html_content += f"<div style='position:absolute; top:-2px; left:{(10.0/70.0)*100.0:.2f}%; width:1px; height:12px; background:{t10};'></div>"
-        html_content += f"<div style='position:absolute; top:-2px; left:{(20.0/70.0)*100.0:.2f}%; width:1px; height:12px; background:{t20};'></div>"
-        html_content += f"<div style='position:absolute; top:-2px; left:{(35.0/70.0)*100.0:.2f}%; width:1px; height:12px; background:{t35};'></div>"
-        html_content += f"<div style='position:absolute; top:-2px; left:{(50.0/70.0)*100.0:.2f}%; width:1px; height:12px; background:{t50};'></div>"
-        html_content += f"<div style='position:absolute; top:-2px; left:99.2%; width:1px; height:12px; background:{t70};'></div>"
+        html_content += f"<div style='position:absolute; top:0; left:{(10.0/70.0)*100.0:.2f}%; width:1px; height:4px; background:{t10};'></div>"
+        html_content += f"<div style='position:absolute; top:0; left:{(20.0/70.0)*100.0:.2f}%; width:1px; height:4px; background:{t20};'></div>"
+        html_content += f"<div style='position:absolute; top:0; left:{(35.0/70.0)*100.0:.2f}%; width:1px; height:4px; background:{t35};'></div>"
+        html_content += f"<div style='position:absolute; top:0; left:{(50.0/70.0)*100.0:.2f}%; width:1px; height:4px; background:{t50};'></div>"
+        html_content += f"<div style='position:absolute; top:0; left:99.2%; width:1px; height:4px; background:{t70};'></div>"
         html_content += "</div>"
-        html_content += f"<div style='margin-top:4px; color:{life_color}; font-size:0.70em; {mono}'>锚点: -10/-20/-35/-50/-70</div>"
         html_content += "</div>"
     else:
         cap = 70.0
@@ -1917,21 +2899,20 @@ def _render_single_card(snap: AgentSnapshot, compact: bool = False) -> None:
         stage_code = "SAFE"
         tick_color = "#2a2a2a"
         mono = "font-family:'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace"
-        html_content += "<div style='margin-top:8px;'>"
-        html_content += f"<div style='display:flex; justify-content:space-between; align-items:center; color:#8A8580; font-size:0.70em; {mono}'>"
-        html_content += f"<span>HermesState</span><span>{stage_code} | {roi:+.1f}%</span></div>"
-        html_content += "<div style='position:relative; height:8px; border-radius:6px; background: rgba(255,255,255,0.06); overflow:hidden;'>"
+        html_content += "<div style='margin-top:2px; flex-shrink:0;'>"
+        html_content += "<div class='agent-card__hermes'>"
+        html_content += f"<span>Hermes {stage_code} | {roi:+.1f}%</span><span>-10/-20/-35/-50/-70</span></div>"
+        html_content += "<div style='position:relative; height:4px; border-radius:2px; background: rgba(255,255,255,0.06); overflow:hidden; margin-top:3px;'>"
         html_content += f"<div style='height:100%; width:{w:.1f}%; background:{life_color};'></div>"
-        html_content += f"<div style='position:absolute; top:-2px; left:{(10.0/70.0)*100.0:.2f}%; width:1px; height:12px; background:{tick_color};'></div>"
-        html_content += f"<div style='position:absolute; top:-2px; left:{(20.0/70.0)*100.0:.2f}%; width:1px; height:12px; background:{tick_color};'></div>"
-        html_content += f"<div style='position:absolute; top:-2px; left:{(35.0/70.0)*100.0:.2f}%; width:1px; height:12px; background:{tick_color};'></div>"
-        html_content += f"<div style='position:absolute; top:-2px; left:{(50.0/70.0)*100.0:.2f}%; width:1px; height:12px; background:{tick_color};'></div>"
-        html_content += f"<div style='position:absolute; top:-2px; left:99.2%; width:1px; height:12px; background:{tick_color};'></div>"
+        html_content += f"<div style='position:absolute; top:0; left:{(10.0/70.0)*100.0:.2f}%; width:1px; height:4px; background:{tick_color};'></div>"
+        html_content += f"<div style='position:absolute; top:0; left:{(20.0/70.0)*100.0:.2f}%; width:1px; height:4px; background:{tick_color};'></div>"
+        html_content += f"<div style='position:absolute; top:0; left:{(35.0/70.0)*100.0:.2f}%; width:1px; height:4px; background:{tick_color};'></div>"
+        html_content += f"<div style='position:absolute; top:0; left:{(50.0/70.0)*100.0:.2f}%; width:1px; height:4px; background:{tick_color};'></div>"
+        html_content += f"<div style='position:absolute; top:0; left:99.2%; width:1px; height:4px; background:{tick_color};'></div>"
         html_content += "</div>"
-        html_content += f"<div style='margin-top:4px; color:#8A8580; font-size:0.70em; {mono}'>锚点: -10/-20/-35/-50/-70</div>"
         html_content += "</div>"
     
-    html_content += '</div>'
+    html_content += '</div></div>'
     
     st.markdown(html_content, unsafe_allow_html=True)
 
@@ -2053,7 +3034,8 @@ def render_today_trade_pnl_charts(
 ) -> None:
     if not HAS_PLOTLY:
         return
-    st.markdown('<div class="section-header">📊 当日开仓收益K线</div>', unsafe_allow_html=True)
+    section_title = "持仓币种收益K线" if open_only_current_positions else "当日开仓收益K线"
+    st.markdown(f'<div class="section-header">📊 {section_title}</div>', unsafe_allow_html=True)
 
     now_ts = time.time()
     today0 = datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -2126,7 +3108,17 @@ def render_today_trade_pnl_charts(
         if abs(qty) <= 1e-12:
             continue
         open_ts = _opened_at_ts(state, sym2, p)
-        if open_ts <= 0 or open_ts < day_start:
+        if open_only_current_positions:
+            # Show all live exchange positions (not only those opened today).
+            if open_ts <= 0:
+                hist0 = state.price_history.get(sym2, []) if state else []
+                for t0, p0 in hist0:
+                    if float(p0 or 0.0) > 0 and float(t0 or 0.0) > 0:
+                        open_ts = float(t0)
+                        break
+                if open_ts <= 0:
+                    open_ts = max(day_start, now_ts - 6.0 * 3600.0)
+        elif open_ts <= 0 or open_ts < day_start:
             continue
         prev = seg_by_sym.get(sym2)
         if prev is not None and float(prev.get("open_ts") or 0.0) >= open_ts:
@@ -2146,7 +3138,7 @@ def render_today_trade_pnl_charts(
     segs = list(seg_by_sym.values())
     segs.sort(key=lambda x: float(x.get("open_ts") or 0.0), reverse=True)
     if not segs:
-        st.info("今日暂无开仓中的币种")
+        st.info("当前暂无持仓币种" if open_only_current_positions else "今日暂无开仓中的币种")
         return
 
     cols = min(3, max(1, len(segs)))
@@ -2182,6 +3174,11 @@ def render_today_trade_pnl_charts(
             continue
         history = state.price_history.get(sym, [])
         hist2 = [(float(t0), float(p0)) for (t0, p0) in history if float(p0 or 0.0) > 0 and open_ts <= float(t0 or 0.0) <= end_ts]
+        # Adopted / overnight positions may open before local price_history window.
+        if len(hist2) < 2 and open_only_current_positions:
+            hist2 = [(float(t0), float(p0)) for (t0, p0) in history if float(p0 or 0.0) > 0 and float(t0 or 0.0) <= end_ts]
+            if hist2:
+                open_ts = float(hist2[0][0])
         if len(hist2) < 2:
             continue
 
@@ -2660,17 +3657,117 @@ def render_signal_history(state: DashboardState) -> None:
 def render_trade_history(state: DashboardState) -> None:
     st.markdown('<div class="section-header">💰 交易记录</div>', unsafe_allow_html=True)
 
-    trades = list(reversed(state.trades[-50:]))
+    evs0 = list(state.execution_events)[-8000:] if getattr(state, "execution_events", None) else []
+    close_src_by_coid: dict[str, str] = {}
+    close_src_fallback: list[tuple[float, str, str, str]] = []
+
+    def _parse_src_from_reason(reason: str) -> str:
+        s = str(reason or "")
+        if not s:
+            return ""
+        for part in s.split("|"):
+            p = part.strip()
+            if p.startswith("src="):
+                return p[len("src="):].strip()
+        return ""
+
+    for e in reversed(evs0):
+        if str(e.get("event", "") or "") != "POSITION_CLOSED":
+            continue
+        coid = str(e.get("client_order_id", "") or "").strip()
+        src = _parse_src_from_reason(str(e.get("reason", "") or ""))
+        sym = str(e.get("symbol", "") or "").upper().strip()
+        side = str(e.get("side", "") or "").upper().strip()
+        try:
+            ts = float(e.get("ts", 0.0) or 0.0)
+        except Exception:
+            ts = 0.0
+        if coid and coid not in close_src_by_coid:
+            close_src_by_coid[coid] = src
+        if ts > 0 and sym:
+            close_src_fallback.append((ts, sym, side, src))
+
+    def _exit_source_label(t: Any) -> str:
+        coid = str(getattr(t, "close_client_order_id", "") or "").strip()
+        src = close_src_by_coid.get(coid, "") if coid else ""
+        if not src:
+            try:
+                sym = str(getattr(t, "symbol", "") or "").upper().strip()
+                side = str(getattr(t, "side", "") or "").upper().strip()
+                ts0 = float(getattr(t, "closed_at", 0.0) or 0.0)
+            except Exception:
+                sym, side, ts0 = "", "", 0.0
+            if sym and ts0 > 0:
+                best_src = ""
+                best_dt = 1e18
+                for ts, esym, eside, esrc in close_src_fallback:
+                    if esym != sym:
+                        continue
+                    if side and eside and side != eside:
+                        continue
+                    dt = abs(float(ts) - float(ts0))
+                    if dt < best_dt:
+                        best_dt = dt
+                        best_src = esrc
+                if best_dt <= 10.0:
+                    src = best_src
+
+        s = str(src or "").strip().lower()
+        if s == "hermes_stoploss":
+            return "Hermes(SL)"
+        if s == "hermes_takeprofit":
+            return "Hermes(TP)"
+        if s:
+            return "策略"
+        return "—"
+
+    def _is_real_trade(t: Any) -> bool:
+        try:
+            oid = int(getattr(t, "order_id", 0) or 0)
+        except Exception:
+            oid = 0
+        try:
+            qty = float(getattr(t, "quantity", 0.0) or 0.0)
+        except Exception:
+            qty = 0.0
+        if oid <= 0 or qty <= 0.0:
+            return False
+        st = str(getattr(t, "signal_type", "") or "").upper()
+        if "SYNC" in st or "HIST" in st:
+            return False
+        if bool(getattr(t, "invalid_for_parity", False)):
+            return False
+        reason = str(getattr(t, "exit_reason_cn", "") or "")
+        if reason in {"断线同步", "历史补账"}:
+            return False
+        return True
+
+    visible_trades_all = [t for t in state.trades if _is_real_trade(t)]
+    hidden_sync_like = [t for t in state.trades if not _is_real_trade(t)]
+    trades = list(reversed(visible_trades_all[-50:]))
     if not trades:
-        st.info("暂无交易记录")
+        st.info("暂无真实交易记录（当前仅有同步/兜底记录）" if hidden_sync_like else "暂无交易记录")
+        if hidden_sync_like:
+            with st.expander(f"查看同步/兜底记录（不代表钱包成交） · {len(hidden_sync_like)}", expanded=False):
+                for t in list(reversed(hidden_sync_like[-30:])):
+                    st.write(
+                        {
+                            "time": _ts_fmt(getattr(t, "closed_at", 0.0) or 0.0),
+                            "symbol": getattr(t, "symbol", ""),
+                            "side": getattr(t, "side", ""),
+                            "signal_type": getattr(t, "signal_type", ""),
+                            "order_id": getattr(t, "order_id", 0),
+                            "quantity": getattr(t, "quantity", 0.0),
+                        }
+                    )
         return
 
     # PnL distribution chart
-    if HAS_PLOTLY and len(state.trades) > 0:
+    if HAS_PLOTLY and len(visible_trades_all) > 0:
         col1, col2 = st.columns([2, 1])
 
         with col1:
-            pnls = [t.pnl_usd for t in state.trades]
+            pnls = [t.pnl_usd for t in visible_trades_all]
             colors = [StarGold.GREEN if p >= 0 else StarGold.RED for p in pnls]
             fig = go.Figure(go.Bar(
                 x=list(range(len(pnls))),
@@ -2693,7 +3790,7 @@ def render_trade_history(state: DashboardState) -> None:
             # Cumulative PnL
             cum = []
             s = 0.0
-            for t in state.trades:
+            for t in visible_trades_all:
                 s += t.pnl_usd
                 cum.append(s)
             fig2 = go.Figure(go.Scatter(
@@ -2719,8 +3816,9 @@ def render_trade_history(state: DashboardState) -> None:
     # Trade table
     rows_html = []
     for t in trades:
-        pnl_cls = "trade-win" if t.outcome == "tp" else "trade-loss"
+        pnl_cls = "trade-win" if _trade_pnl_net(t) >= 0 else "trade-loss"
         sym_color = SYMBOL_COLORS.get(t.symbol, StarGold.TEXT)
+        exit_src_label = _exit_source_label(t)
         signal_type = str(t.signal_type or "")
         if signal_type == "V5_SYNC_TRADE_MATCH":
             source_label = "成交匹配"
@@ -2751,27 +3849,34 @@ def render_trade_history(state: DashboardState) -> None:
             f"<td>{t.entry_price:,.2f}</td>"
             f"<td>{t.exit_price:,.2f}</td>"
             f"<td>{t.quantity:.4f}</td>"
-            f"<td class='{pnl_cls}'>{_pnl_sign(t.pnl_usd)}</td>"
+            f"<td class='{pnl_cls}'>{_pnl_sign(_trade_pnl_net(t))}</td>"
+            f"<td style='color:{StarGold.MUTED};font-size:0.9em'>{_pnl_sign(-_trade_fee_usd(t)) if _trade_fee_usd(t) > 0 else '—'}</td>"
             f"<td>Ω {t.omega_at_entry:.2f}</td>"
             f"<td><span style='color:{tier_color}; font-weight:700'>[{tier}]</span></td>"
             f"<td>{(getattr(t, 'exit_reason_cn', '') or '').strip() or '—'}</td>"
+            f"<td>{exit_src_label}</td>"
             f"<td><span style='color:{source_color}; font-weight:700'>{source_label}</span></td>"
             f"</tr>"
         )
 
-    st.markdown(f"""
-    <table class="signal-table">
-        <thead>
-            <tr>
-                <th>平仓时间</th><th>币种</th><th>方向</th><th>入场</th>
-                <th>出场</th><th>数量</th><th>PnL</th><th>入场Ω</th><th>Tier</th><th>平仓原因</th><th>来源</th>
-            </tr>
-        </thead>
-        <tbody>
-            {"".join(rows_html)}
-        </tbody>
-    </table>
-    """, unsafe_allow_html=True)
+    st.markdown(
+        f"""
+    <div style="overflow-x:auto; width:100%">
+      <table class="signal-table compact">
+          <thead>
+              <tr>
+                  <th>平仓时间</th><th>币种</th><th>方向</th><th>入场</th>
+                  <th>出场</th><th>数量</th><th>净PnL</th><th>手续费</th><th>入场Ω</th><th>Tier</th><th>平仓原因</th><th>退出来源</th><th>成交来源</th>
+              </tr>
+          </thead>
+          <tbody>
+              {"".join(rows_html)}
+          </tbody>
+      </table>
+    </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2840,24 +3945,26 @@ def render_coin_detail(state: DashboardState) -> None:
     coin_stats: dict[str, dict] = {}
     for agent in agents:
         sym = agent.symbol
-        sym_trades = [t for t in state.trades if t.symbol == sym]
+        wr_trades = [
+            t for t in state.trades
+            if t.symbol == sym and trade_pnl_known(t) and not _is_hist_or_sync_trade(t)
+        ]
         sym_signals = [s for s in state.signals if s.symbol == sym]
         snap = agent
-
-        total = len(sym_trades)
-        wins = [t for t in sym_trades if t.outcome == "tp"]
-        losses = [t for t in sym_trades if t.outcome == "sl"]
+        total = len(wr_trades)
+        wins = [t for t in wr_trades if _trade_pnl_net(t) > 0.0]
+        losses = [t for t in wr_trades if _trade_pnl_net(t) < 0.0]
         win_count = len(wins)
         loss_count = len(losses)
         
         # Debug logging
         logger = logging.getLogger("dashboard")
         logger.info(f"[STATS_DEBUG] {sym}: total_trades={total}, wins={win_count}, losses={loss_count}")
-        logger.info(f"[STATS_DEBUG] {sym}: trade_list={[(t.signal_id, t.outcome, t.pnl_usd) for t in sym_trades[:5]]}")
+        logger.info(f"[STATS_DEBUG] {sym}: trade_list={[(t.signal_id, t.outcome, t.pnl_usd) for t in wr_trades[:5]]}")
         
         win_rate = (win_count / total * 100) if total > 0 else 0.0
 
-        realized_pnl = sum(t.pnl_usd for t in sym_trades)
+        realized_pnl = sum(t.pnl_usd for t in wr_trades)
         unrealized_pnl = snap.position_pnl if snap.position_open else 0.0
         total_pnl = realized_pnl + unrealized_pnl
 
@@ -2880,7 +3987,7 @@ def render_coin_detail(state: DashboardState) -> None:
         return_rate = (total_pnl / base_capital * 100.0) if base_capital > 0 else 0.0
 
         # Avg holding time
-        hold_times = [(t.closed_at - t.opened_at) for t in sym_trades if t.closed_at > 0 and t.opened_at > 0]
+        hold_times = [(t.closed_at - t.opened_at) for t in wr_trades if t.closed_at > 0 and t.opened_at > 0]
         avg_hold = (sum(hold_times) / len(hold_times)) if hold_times else 0.0
 
         # Executed vs rejected signals
@@ -2889,13 +3996,13 @@ def render_coin_detail(state: DashboardState) -> None:
         cooldown_blocked = sum(1 for s in sym_signals if s.action == "cooldown")
 
         # Avg omega at entry
-        entry_omegas = [t.omega_at_entry for t in sym_trades if t.omega_at_entry > 0]
+        entry_omegas = [t.omega_at_entry for t in wr_trades if t.omega_at_entry > 0]
         avg_omega = (sum(entry_omegas) / len(entry_omegas)) if entry_omegas else 0.0
 
         # Cumulative PnL series
         cum_pnl: list[float] = []
         cum = 0.0
-        for t in sym_trades:
+        for t in wr_trades:
             cum += t.pnl_usd
             cum_pnl.append(cum)
 
@@ -2931,7 +4038,7 @@ def render_coin_detail(state: DashboardState) -> None:
             "avg_omega": avg_omega,
             "cum_pnl": cum_pnl,
             "max_dd": max_dd,
-            "trades": sym_trades,
+            "trades": wr_trades,
             "signals": sym_signals,
         }
 
@@ -2960,23 +4067,38 @@ def _render_coin_summary_table(coin_stats: dict[str, dict]) -> None:
         rr_color = StarGold.GREEN if rr >= 0 else StarGold.RED
 
         snap = s["snap"]
-        status_text = "持仓中" if snap.position_open else ("冷静期" if snap.cooldown_active else "待机")
-        status_color = StarGold.GREEN if snap.position_open else (StarGold.ORANGE if snap.cooldown_active else StarGold.BLUE)
+        book = str(getattr(state, "positions_book_status", "") or "")
+        ep = (state.exchange_positions or {}).get(str(getattr(snap, "symbol", "") or ""))
+        try:
+            exch_qty = float(getattr(ep, "quantity", 0.0) or 0.0) if ep is not None else 0.0
+        except Exception:
+            exch_qty = 0.0
+        exch_open = abs(exch_qty) > 1e-12
+        if book == "POSITIONS_UNKNOWN":
+            status_text = "UNKNOWN"
+            status_color = StarGold.ORANGE
+        elif exch_open:
+            status_text = "持仓中"
+            status_color = StarGold.GREEN
+        else:
+            status_text = "冷静期" if snap.cooldown_active else "待机"
+            status_color = StarGold.ORANGE if snap.cooldown_active else StarGold.BLUE
 
         direction_text = "—"
         direction_color = StarGold.MUTED
-        if snap.position_open:
-            if str(snap.position_side).upper() == "BUY":
+        if exch_open:
+            side_u = str(getattr(ep, "side", "") or getattr(snap, "position_side", "") or "").upper()
+            if side_u in {"BUY", "LONG"}:
                 direction_text = "多"
                 direction_color = StarGold.GREEN
-            elif str(snap.position_side).upper() == "SELL":
+            elif side_u in {"SELL", "SHORT"}:
                 direction_text = "空"
                 direction_color = StarGold.RED
 
         lev_val = int(getattr(snap, "leverage", 0) or 0)
         lev_text = f"{lev_val}x" if lev_val > 0 else "—"
 
-        display_price = snap.position_entry if (snap.position_open and getattr(snap, "position_entry", 0) > 0) else snap.price
+        display_price = snap.position_entry if (exch_open and getattr(snap, "position_entry", 0) > 0) else snap.price
 
         # 开仓时间
         entry_time_str = "—"
@@ -3275,7 +4397,8 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
                 f"<td>{t.entry_price:,.2f}</td>"
                 f"<td>{t.exit_price:,.2f}</td>"
                 f"<td>{t.quantity:.4f}</td>"
-                f"<td class='{pnl_cls}'>{_pnl_sign(t.pnl_usd)}</td>"
+                f"<td class='{pnl_cls}'>{_pnl_sign(_trade_pnl_net(t))}</td>"
+                f"<td style='color:{StarGold.MUTED}'>{_pnl_sign(-_trade_fee_usd(t)) if _trade_fee_usd(t) > 0 else '—'}</td>"
                 f"<td class='{pnl_cls}'>{pnl_pct:+.2f}%</td>"
                 f"<td>Ω {t.omega_at_entry:.2f}</td>"
                 f"<td>{hold_str}</td>"
@@ -3288,7 +4411,7 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
             <thead>
                 <tr>
                     <th>平仓时间</th><th>方向</th><th>入场</th><th>出场</th>
-                    <th>数量</th><th>PnL</th><th>收益率</th><th>入场Ω</th>
+                    <th>数量</th><th>净PnL</th><th>手续费</th><th>收益率</th><th>入场Ω</th>
                     <th>持仓</th><th>信号</th>
                 </tr>
             </thead>
@@ -3306,7 +4429,22 @@ def _render_single_coin_detail(sym: str, stats: dict, state: DashboardState) -> 
 # ---------------------------------------------------------------------------
 def render_balance_panel(state: DashboardState) -> None:
     bal = state.balance
-    st.markdown('<div class="section-header">💰 账户余额</div>', unsafe_allow_html=True)
+    sync_ok = bool(getattr(bal, "sync_ok", False))
+    sync_error = str(getattr(bal, "sync_error", "") or "").strip()
+    if not sync_ok:
+        msg = sync_error or "尚未成功同步币安账户余额（请检查 API Key / IP 白名单 / Futures 权限）"
+        try:
+            last_wallet = float(getattr(bal, "total_balance", 0.0) or 0.0)
+        except Exception:
+            last_wallet = 0.0
+        if last_wallet > 0:
+            # Soften timeout/jitter — numbers are still last-good cache, not a dead account.
+            if "timeout" in msg.lower() or msg in {"account_info_unavailable", "account_info_timeout_using_cache"}:
+                st.info(f"账户同步短暂超时（沿用上次余额 ${last_wallet:,.2f}），持仓与下单不受影响。")
+            else:
+                st.warning(f"账户同步抖动（沿用上次余额 ${last_wallet:,.2f}）：{msg}")
+        else:
+            st.warning(f"账户未接通：{msg}")
     open_budget_ratio = 0.5
     try:
         v = float(os.environ.get("V5_OPEN_BUDGET_RATIO", "0.5") or 0.5)
@@ -3319,109 +4457,260 @@ def render_balance_panel(state: DashboardState) -> None:
     margin_pct = (bal.margin_used / bal.total_balance * 100) if bal.total_balance > 0 else 0
     margin_color = StarGold.GREEN if margin_pct < 50 else (StarGold.ORANGE if margin_pct < 80 else StarGold.RED)
     upnl_color = StarGold.GREEN if bal.unrealized_pnl >= 0 else StarGold.RED
+    bal_color = StarGold.GOLD if sync_ok else StarGold.ORANGE
 
-    st.markdown(f"""
-    <div class="summary-banner" style="margin-bottom:16px">
-        <div class="summary-banner__grid">
-            <div class="summary-stat">
-                <div class="summary-stat__value" style="color:{StarGold.GOLD}">${bal.total_balance:,.2f}</div>
-                <div class="summary-stat__label">钱包余额</div>
-            </div>
-            <div class="summary-stat">
-                <div class="summary-stat__value" style="color:{StarGold.GREEN}">${bal.available_balance:,.2f}</div>
-                <div class="summary-stat__label">可用余额</div>
-            </div>
-            <div class="summary-stat">
-                <div class="summary-stat__value" style="color:{margin_color}">${bal.margin_used:,.2f}</div>
-                <div class="summary-stat__label">已用保证金 ({margin_pct:.1f}%)</div>
-            </div>
-            <div class="summary-stat">
-                <div class="summary-stat__value" style="color:{upnl_color}">{_pnl_sign(bal.unrealized_pnl)}</div>
-                <div class="summary-stat__label">未实现盈亏</div>
-            </div>
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
+    try:
+        equity_now = float(bal.total_balance or 0.0) + float(bal.unrealized_pnl or 0.0)
+    except Exception:
+        equity_now = 0.0
+    try:
+        equity_start = float(bal.initial_balance or 0.0)
+    except Exception:
+        equity_start = 0.0
+    epoch_since = 0.0
+    try:
+        from engine.live.perf_epoch import epoch_initial_balance, epoch_since_ts, load_perf_epoch
 
-    allocations_to_render: dict[str, FundAllocation] = dict(state.allocations or {})
-    allocation_mode = state.allocation_mode
-    is_fallback = False
-    lev_for_table = 30.0
-    if not allocations_to_render:
-        run_env_path = STATE_DIR / "run_env.json"
-        run_env = _read_json_file(run_env_path) if run_env_path.exists() else None
-        sym_list: list[str] = []
-        allow_path = STATE_DIR / "open_allow_symbols.json"
-        allow_obj = _read_json_file(allow_path) if allow_path.exists() else None
-        if allow_obj and isinstance(allow_obj.get("symbols"), list) and allow_obj.get("symbols"):
-            sym_list = [str(s).upper().strip() for s in (allow_obj.get("symbols") or []) if s]
-        if not sym_list and run_env and isinstance(run_env.get("symbols"), list):
-            sym_list = [str(s).upper().strip() for s in (run_env.get("symbols") or []) if s]
-        if not sym_list:
-            sym_list = list(state.agents.keys()) if state and state.agents else []
-        sym_list = [s for s in sym_list if s and s.endswith("USDT") and s.upper() != "BTCUSDT"]
-        lev = 0.0
-        try:
-            if run_env and run_env.get("leverage") is not None:
-                lev = float(run_env.get("leverage") or 0.0)
-        except Exception:
-            lev = 0.0
-        if lev <= 0:
-            lev = 30.0
-        lev_for_table = float(lev)
-        reserve_ratio = 0.0
-        base = float(bal.total_balance or 0.0)
-        if base <= 0 and run_env and run_env.get("risk_usd") is not None:
-            try:
-                base = float(run_env.get("risk_usd") or 0.0) * 50.0
-            except Exception:
-                base = 0.0
-        available_total = max(0.0, base * open_budget_ratio * (1.0 - reserve_ratio))
-        n = len(sym_list)
-        if n > 0 and available_total > 0:
-            grade_weight_map: dict[str, float] = {"A1": 1.0, "A2": 0.8, "B1": 0.7, "B2": 0.7, "C1": 0.5, "C2": 0.4}
-            try:
-                from engine.global_risk_manager import COIN_GRADE_MAP
-            except Exception:
-                COIN_GRADE_MAP = {}  # type: ignore[assignment]
-            raw_w: dict[str, float] = {}
-            for sym in sym_list:
-                coin = sym.replace("USDT", "").upper()
-                grade = str(COIN_GRADE_MAP.get(coin, "B2") or "B2").upper()
-                raw_w[sym] = float(grade_weight_map.get(grade, 0.7))
-            s_w = float(sum(raw_w.values()) or 0.0)
-            if s_w <= 0:
-                s_w = float(n)
-            for sym in sym_list:
-                used = 0.0
-                pos = state.exchange_positions.get(sym) if state and state.exchange_positions else None
-                if pos is not None:
+        _ep = load_perf_epoch(STATE_DIR)
+        _ep_ini = epoch_initial_balance(_ep)
+        if _ep_ini > 0:
+            equity_start = _ep_ini
+        epoch_since = epoch_since_ts(_ep)
+    except Exception:
+        epoch_since = 0.0
+    equity_24h_delta = None
+    try:
+        snap_path = STATE_DIR / "equity_snapshots.jsonl"
+        if snap_path.exists():
+            import time as _time
+            now_ts = _time.time()
+            cutoff = max(now_ts - 24.0 * 3600.0, float(epoch_since or 0.0))
+            snap_rows = _read_jsonl_tail(snap_path, limit=5000, tail_bytes=3_000_000)
+            best_ts = 0.0
+            best_eq = None
+            for obj in snap_rows:
+                try:
+                    ts = float(obj.get("ts") or 0.0)
+                except Exception:
+                    ts = 0.0
+                if ts < cutoff:
+                    continue
+                if best_eq is None or ts < best_ts:
+                    best_ts = ts
                     try:
-                        used = float(getattr(pos, "isolated_margin", 0.0) or 0.0)
+                        best_eq = float(obj.get("equity") or 0.0)
                     except Exception:
-                        used = 0.0
-                w = float(raw_w.get(sym, 1.0)) / s_w
-                allocated = available_total * w
-                allocations_to_render[sym] = FundAllocation(
-                    symbol=sym,
-                    weight=w,
-                    allocated_usd=allocated,
-                    used_usd=used,
-                    available_usd=max(0.0, allocated - used),
-                    max_position_usd=allocated * lev,
-                )
-            allocation_mode = "weighted"
-            is_fallback = True
+                        best_eq = None
+            if best_eq is not None:
+                equity_24h_delta = float(equity_now) - float(best_eq)
+    except Exception:
+        equity_24h_delta = None
+
+    eq_color = StarGold.GREEN if equity_now >= equity_start else StarGold.RED
+    delta_start = equity_now - equity_start if equity_start > 0 else 0.0
+    delta_start_color = StarGold.GREEN if delta_start >= 0 else StarGold.RED
+    eq24_txt = _pnl_sign(equity_24h_delta) if equity_24h_delta is not None else "--"
+    eq24_color = (
+        StarGold.GREEN
+        if equity_24h_delta is not None and float(equity_24h_delta) >= 0
+        else (StarGold.RED if equity_24h_delta is not None else StarGold.MUTED)
+    )
+    wallet_label = "钱包·未同步" if not sync_ok else "钱包"
+
+    run_env_path = STATE_DIR / "run_env.json"
+    run_env = _read_json_file(run_env_path) if run_env_path.exists() else None
+    sym_list: list[str] = []
+    allow_path = STATE_DIR / "open_allow_symbols.json"
+    allow_obj = _read_json_file(allow_path) if allow_path.exists() else None
+    if run_env and isinstance(run_env.get("symbols"), list):
+        sym_list = [str(s).upper().strip() for s in (run_env.get("symbols") or []) if s]
+    if not sym_list and state and state.agents:
+        sym_list = list(state.agents.keys()) if state and state.agents else []
+    if (
+        not sym_list
+        and allow_obj
+        and isinstance(allow_obj.get("symbols"), list)
+        and allow_obj.get("symbols")
+    ):
+        sym_list = [str(s).upper().strip() for s in (allow_obj.get("symbols") or []) if s]
+    if state and state.agents:
+        agent_set = {str(s).upper().strip() for s in state.agents.keys() if s}
+        sym_list = [s for s in sym_list if s in agent_set]
+    sym_list = [s for s in sym_list if s and s.endswith("USDT") and s.upper() != "BTCUSDT"]
+
+    lev = 0.0
+    try:
+        if run_env and run_env.get("leverage") is not None:
+            lev = float(run_env.get("leverage") or 0.0)
+    except Exception:
+        lev = 0.0
+    if lev <= 0:
+        lev = 30.0
+    lev_for_table = float(lev)
+
+    slots_total = 0
+    slots_active = 0
+    slots_remaining = 0
+    base_budget_per_slot = 0.0
+    try:
+        if run_env and run_env.get("V5_GRM_TOTAL_SLOTS") is not None:
+            slots_total = int(float(run_env.get("V5_GRM_TOTAL_SLOTS") or 0))
+    except Exception:
+        slots_total = 0
+    if slots_total <= 0:
+        try:
+            slots_total = int(float(os.environ.get("V5_GRM_TOTAL_SLOTS", "0") or 0))
+        except Exception:
+            slots_total = 0
+    if slots_total <= 0:
+        slots_total = 3
+
+    open_syms: list[str] = []
+    if state and state.exchange_positions:
+        for p in state.exchange_positions.values():
+            try:
+                if abs(float(getattr(p, "quantity", 0.0) or 0.0)) > 1e-12:
+                    slots_active += 1
+            except Exception:
+                continue
+        try:
+            for sym in sym_list:
+                p = state.exchange_positions.get(sym)
+                if p is None:
+                    continue
+                if abs(float(getattr(p, "quantity", 0.0) or 0.0)) > 1e-12:
+                    open_syms.append(sym)
+        except Exception:
+            open_syms = []
+    slots_remaining = max(int(slots_total) - int(slots_active), 1)
+
+    reserve_ratio = 0.0
+    base = float(bal.total_balance or 0.0)
+    if base <= 0 and run_env and run_env.get("risk_usd") is not None:
+        try:
+            base = float(run_env.get("risk_usd") or 0.0) * 50.0
+        except Exception:
+            base = 0.0
+    base_pool = max(0.0, base * open_budget_ratio * (1.0 - reserve_ratio))
+    borrow_amt = 0.0
+    port_roi = 0.0
+    try:
+        used_m = float(bal.margin_used or 0.0)
+        upnl_m = float(bal.unrealized_pnl or 0.0)
+        port_roi = (upnl_m / used_m) if used_m > 1e-12 else 0.0
+        borrow_roi_thr = 0.20
+        borrow_ratio = 0.50
+        try:
+            borrow_roi_thr = float(os.environ.get("V5_PROFIT_BORROW_ROI", "0.20") or 0.20)
+        except Exception:
+            borrow_roi_thr = 0.20
+        try:
+            borrow_ratio = float(os.environ.get("V5_PROFIT_BORROW_RATIO", "0.50") or 0.50)
+        except Exception:
+            borrow_ratio = 0.50
+        if port_roi >= borrow_roi_thr and upnl_m > 0:
+            outside0 = max(0.0, float(base) - float(base_pool))
+            borrow_amt = min(float(upnl_m) * float(borrow_ratio), outside0)
+    except Exception:
+        borrow_amt = 0.0
+        port_roi = 0.0
+    total_pool = float(base_pool) + float(borrow_amt)
+    available_total = max(0.0, float(total_pool) - float(bal.margin_used or 0.0))
+    base_budget_per_slot = float(available_total) / float(slots_remaining)
+
+    pool_util_pct = (float(bal.margin_used or 0.0) / total_pool * 100) if total_pool > 0 else 0.0
+    pool_idle = max(0.0, float(total_pool) - float(bal.margin_used or 0.0))
+    outside_pool = max(0.0, float(base) - float(total_pool))
+    pool_util_color = StarGold.GREEN if pool_util_pct >= 60 else (StarGold.ORANGE if pool_util_pct >= 35 else StarGold.MUTED)
+    # Single-line HTML: Streamlit markdown breaks HTML blocks on blank lines and may show raw tags.
+    def _stat(val_html: str, label: str) -> str:
+        return (
+            f'<div class="summary-stat">'
+            f'<div class="summary-stat__value">{val_html}</div>'
+            f'<div class="summary-stat__label">{label}</div>'
+            f"</div>"
+        )
+
+    # 账户余额长卡；资金池摘要放入下方「资金分配」expander
+    bal_html = (
+        '<div class="kpi-card">'
+        '<div class="kpi-card__head"><span>💰 账户余额</span></div>'
+        '<div class="kpi-card__grid cols-7">'
+        + _stat(f'<span style="color:{bal_color}">${bal.total_balance:,.2f}</span>', wallet_label)
+        + _stat(f'<span style="color:{StarGold.GREEN}">${bal.available_balance:,.2f}</span>', "可用余额")
+        + _stat(f'<span style="color:{margin_color}">${bal.margin_used:,.2f}</span>', f"已用保证金 ({margin_pct:.1f}%)")
+        + _stat(f'<span style="color:{upnl_color}">{_pnl_sign(bal.unrealized_pnl)}</span>', "未实现盈亏")
+        + _stat(f'<span style="color:{eq_color}">${equity_now:,.2f}</span>', "权益（钱包+未实现）")
+        + _stat(f'<span style="color:{delta_start_color}">{_pnl_sign(delta_start)}</span>', "相对启动盈亏")
+        + _stat(f'<span style="color:{eq24_color}">{eq24_txt}</span>', "24h 权益变化")
+        + "</div></div>"
+    )
+    st.markdown(bal_html, unsafe_allow_html=True)
+
+    borrow_color = StarGold.GREEN if borrow_amt > 0 else StarGold.MUTED
+    pool_html = (
+        '<div class="kpi-card" style="margin-bottom:8px">'
+        '<div class="kpi-card__head"><span>🏦 资金池</span>'
+        f'<span class="kpi-card__meta">开仓预算 {int(open_budget_ratio * 100)}%'
+        f' · 全仓ROI {port_roi*100:.1f}%'
+        f'{" · 已借支" if borrow_amt > 0 else ""}</span></div>'
+        '<div class="kpi-card__grid cols-5">'
+        + _stat(f'<span style="color:{StarGold.GOLD}">${total_pool:,.2f}</span>', f"有效资金池 (基{int(open_budget_ratio * 100)}%+借支)")
+        + _stat(f'<span style="color:{borrow_color}">${borrow_amt:,.2f}</span>', "收益借支额度")
+        + _stat(f'<span style="color:{pool_util_color}">{pool_util_pct:.1f}%</span>', "资金池使用率")
+        + _stat(f'<span style="color:{StarGold.GREEN}">${pool_idle:,.2f}</span>', "资金池闲置")
+        + _stat(f'<span style="color:{StarGold.MUTED}">${outside_pool:,.2f}</span>', "资金池外余额")
+        + "</div></div>"
+    )
+
+    allocations_to_render: dict[str, FundAllocation] = {}
+    allocation_mode = "slots"
+    is_fallback = True
+    if allocation_mode == "slots":
+        if open_syms:
+            sym_list = open_syms
+        elif sym_list:
+            sym_list = sym_list[: max(1, min(int(slots_total), len(sym_list)))]
+    if sym_list and base_budget_per_slot > 0:
+        grade_weight_map: dict[str, float] = {"A1": 1.0, "A2": 0.8, "B1": 0.7, "B2": 0.7, "C1": 0.5, "C2": 0.4}
+        try:
+            from engine.global_risk_manager import COIN_GRADE_MAP
+        except Exception:
+            COIN_GRADE_MAP = {}  # type: ignore[assignment]
+        for sym in sym_list:
+            used = 0.0
+            pos = state.exchange_positions.get(sym) if state and state.exchange_positions else None
+            if pos is not None:
+                try:
+                    used = float(getattr(pos, "isolated_margin", 0.0) or 0.0)
+                except Exception:
+                    used = 0.0
+            coin = sym.replace("USDT", "").upper()
+            grade = str(COIN_GRADE_MAP.get(coin, "B2") or "B2").upper()
+            gm = float(grade_weight_map.get(grade, 0.7))
+            allocated = float(base_budget_per_slot) * gm
+            allocations_to_render[sym] = FundAllocation(
+                symbol=sym,
+                weight=gm,
+                allocated_usd=allocated,
+                used_usd=used,
+                available_usd=max(0.0, allocated - used),
+                max_position_usd=allocated * lev,
+            )
 
     # Fund allocation (per-coin)
-    mode_labels = {"equal": "等额", "weighted": "加权", "dynamic": "动态"}
+    mode_labels = {"equal": "等额", "weighted": "加权", "dynamic": "动态", "slots": "按槽位"}
     mode_label = mode_labels.get(allocation_mode, allocation_mode or "—")
     suffix = f"{mode_label}·{'估算' if is_fallback else '实值'}·{len(allocations_to_render)}" if allocations_to_render else "无数据"
 
-    with st.expander(f"📊 资金分配（按币） ({suffix})", expanded=False):
+    title_mode = "按槽位" if allocation_mode == "slots" else "按币"
+    with st.expander(f"📊 资金分配（{title_mode}） ({suffix})", expanded=False):
+        st.markdown(pool_html, unsafe_allow_html=True)
         if not allocations_to_render:
             st.info("暂无可展示的资金分配：allocations 为空，且无法从 run_env/symbols 与余额推导分配。")
             return
+        if allocation_mode == "slots":
+            st.caption("按槽位展示：优先展示当前持仓币；若无持仓，则仅展示前 N=槽位数 个币种作为“单槽位预算”的参考。")
 
         rows_html = []
         mono = "font-family:'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace"
@@ -3437,11 +4726,12 @@ def render_balance_panel(state: DashboardState) -> None:
             except Exception:
                 grade_txt = ""
 
+            w_txt = f"{alloc.weight * 100:.1f}%" if allocation_mode != "slots" else f"{alloc.weight:.2f}x"
             rows_html.append(
                 f"<tr>"
                 f"<td style='color:{sym_color}; font-weight:bold'>{sym.replace('USDT','')}</td>"
                 f"<td>{grade_txt}</td>"
-                f"<td>{alloc.weight * 100:.1f}%</td>"
+                f"<td>{w_txt}</td>"
                 f"<td style='{mono}'>${alloc.allocated_usd:,.2f}</td>"
                 f"<td style='color:{usage_color}; {mono}'>${alloc.used_usd:,.2f}</td>"
                 f"<td style='color:{StarGold.GREEN}; {mono}'>${alloc.available_usd:,.2f}</td>"
@@ -3449,15 +4739,18 @@ def render_balance_panel(state: DashboardState) -> None:
                 f"</tr>"
             )
 
+        slot_hint = ""
+        if is_fallback and allocation_mode == "slots":
+            slot_hint = f" | 槽位: {int(slots_active)}/{int(slots_total)} | 下一笔基准保证金: ${base_budget_per_slot:,.2f}"
         st.markdown(f"""
         <div style="margin-bottom:8px; color:{StarGold.MUTED}; font-size:0.85em">
             分配模式: <span style="color:{StarGold.GOLD}">{mode_label}</span> |
-            开仓预算: {int(open_budget_ratio * 100)}% | 杠杆: {int(lev_for_table)}x
+            开仓预算: {int(open_budget_ratio * 100)}% | 杠杆: {int(lev_for_table)}x{slot_hint}
         </div>
         <table class="signal-table">
             <thead>
                 <tr>
-                    <th>币种</th><th>等级</th><th>权重</th><th>分配</th>
+                    <th>币种</th><th>等级</th><th>{'倍率' if allocation_mode == 'slots' else '权重'}</th><th>分配</th>
                     <th>已用</th><th>可用</th><th>最大持仓</th>
                 </tr>
             </thead>
@@ -3485,7 +4778,21 @@ def _opened_at_ts(state: DashboardState, sym: str, p: Any) -> float:
     return float(opened_at)
 
 
-def render_coin_performance_panel(state: DashboardState, *, symbols: list[str]) -> None:
+def render_coin_performance_history(state: DashboardState, *, symbols: list[str]) -> None:
+    """Historical closed positions under 币种表现 (outside fixed-height card)."""
+
+    def _fmt_num(x: float, digits: int = 2) -> str:
+        try:
+            return f"{float(x):,.{int(digits)}f}"
+        except Exception:
+            return "—"
+
+    def _fmt_roi(x: float) -> str:
+        try:
+            return f"{float(x):+.2f}%"
+        except Exception:
+            return "—"
+
     run_env_lev = 1.0
     try:
         run_env_path = STATE_DIR / "run_env.json"
@@ -3497,6 +4804,193 @@ def render_coin_performance_panel(state: DashboardState, *, symbols: list[str]) 
     if run_env_lev <= 0:
         run_env_lev = 1.0
 
+    def _lev_for_sym(sym_u: str) -> float:
+        snap = state.agents.get(sym_u) if state and state.agents else None
+        if snap:
+            lv = float(getattr(snap, "leverage", 0.0) or 0.0)
+            if lv > 0:
+                return lv
+        p0 = state.exchange_positions.get(sym_u) if state and state.exchange_positions else None
+        if p0 is not None:
+            lv = float(getattr(p0, "leverage", 0.0) or 0.0)
+            if lv > 0:
+                return lv
+        return float(run_env_lev) if run_env_lev > 0 else 1.0
+
+    def _hist_is_wallet_close(t: Any) -> bool:
+        """Show exchange-true closes. WALLET rows skip order_id/qty (income has neither)."""
+        stype0 = str(getattr(t, "signal_type", "") or "").upper()
+        if stype0 == "WALLET":
+            try:
+                return float(getattr(t, "closed_at", 0.0) or 0.0) > 0
+            except Exception:
+                return False
+        try:
+            oid = int(getattr(t, "order_id", 0) or 0)
+        except Exception:
+            oid = 0
+        try:
+            qty = float(getattr(t, "quantity", 0.0) or getattr(t, "close_fill_qty", 0.0) or 0.0)
+        except Exception:
+            qty = 0.0
+        if oid <= 0 or qty <= 0.0:
+            return False
+        stype = str(getattr(t, "signal_type", "") or "").upper()
+        # Pure price-fallback ghosts have no trustworthy exchange match
+        if stype == "V5_SYNC_PRICE_FALLBACK":
+            return False
+        try:
+            from engine.live.helpers import is_implausible_hist_sync_fill
+            if is_implausible_hist_sync_fill(
+                client_order_id=str(getattr(t, "client_order_id", "") or getattr(t, "close_client_order_id", "") or ""),
+                entry_price=float(getattr(t, "entry_price", 0.0) or 0.0),
+                exit_price=float(getattr(t, "exit_price", 0.0) or 0.0),
+                realized_pnl=float(getattr(t, "pnl_usd", 0.0) or 0.0),
+            ):
+                return False
+        except Exception:
+            pass
+        return True
+
+    src_trades = list(state.trades or [])
+    if not src_trades:
+        try:
+            from dashboard.state import _read_jsonl_tail, _state_sidecar_paths, _trade_kwargs
+
+            _rows = _read_jsonl_tail(_state_sidecar_paths(STATE_DIR)["trades"], 1000)
+            src_trades = [TradeRecord(**_trade_kwargs(t)) for t in _rows]
+        except Exception:
+            src_trades = []
+    wallet_rows = wallet_realized_rows(_load_wallet_day_ledger())
+    close_ts = []
+    for wr in wallet_rows:
+        try:
+            t0 = float(wr.get("ts") or 0.0)
+        except (TypeError, ValueError):
+            t0 = 0.0
+        if t0 > 0:
+            close_ts.append(t0)
+    oldest_close = min(close_ts) if close_ts else time.time()
+    fills: list[dict[str, Any]] = []
+    try:
+        ev_path = STATE_DIR / "execution_events.jsonl"
+        if ev_path.exists():
+            fills = scan_order_fills_from_jsonl(ev_path, oldest_ts=oldest_close)
+    except Exception:
+        fills = []
+    if not fills:
+        fills = [
+            ev
+            for ev in list(getattr(state, "execution_events", None) or [])
+            if isinstance(ev, dict) and str(ev.get("event") or "") == "ORDER_FILLED"
+        ]
+    trades_all = merge_history_trades(
+        local_trades=src_trades,
+        wallet_rows=wallet_rows,
+        fills=fills,
+        symbols=symbols,
+    )
+    trades_real = sorted(
+        [t for t in trades_all if _hist_is_wallet_close(t)],
+        key=lambda x: float(getattr(x, "closed_at", 0.0) or 0.0),
+        reverse=True,
+    )[:40]
+
+    with st.expander(f"历史持仓（可折叠） · {len(trades_real)} 笔", expanded=True):
+        if trades_real:
+            trh: list[str] = []
+            thead_hist = (
+                "<thead><tr>"
+                "<th>合约</th><th>方向</th><th>杠杆</th><th>数量</th><th>开仓</th><th>平仓</th>"
+                "<th>盈亏</th><th>收益</th><th>开仓时间</th><th>平仓时间</th><th>原因</th>"
+                "</tr></thead>"
+            )
+            for t in trades_real:
+                sym0 = str(getattr(t, "symbol", "") or "").upper()
+                coin0 = sym0.replace("USDT", "")
+                grade = str(_COIN_GRADE_MAP.get(coin0, "") or "")
+                coin_txt = coin0 + (f" · {grade}" if grade else "")
+                side = str(getattr(t, "side", "") or "").upper()
+                side_txt = "多" if side in {"BUY", "LONG"} else ("空" if side in {"SELL", "SHORT"} else "—")
+                lev_g = _lev_for_sym(sym0)
+                lev_badge = f"{int(lev_g)}x" if lev_g > 0 else "—"
+                qty0 = abs(float(getattr(t, "quantity", 0.0) or 0.0))
+                ep0 = float(getattr(t, "entry_price", 0.0) or 0.0)
+                xp0 = float(getattr(t, "exit_price", 0.0) or 0.0)
+                oa = float(getattr(t, "opened_at", 0.0) or 0.0)
+                ca = float(getattr(t, "closed_at", 0.0) or 0.0)
+                if oa > 1_000_000_000_000:
+                    oa = oa / 1000.0
+                if ca > 1_000_000_000_000:
+                    ca = ca / 1000.0
+                pnl0 = float(_safe_float(getattr(t, "pnl_usd", 0.0), 0.0))
+                roi_c = history_roi_pct(pnl0, qty0, ep0, lev_g)
+                qty_txt = _fmt_num(qty0, 2) if qty0 > 0 else "—"
+                ep_txt = _fmt_num(ep0, 2) if ep0 > 0 else "—"
+                xp_txt = _fmt_num(xp0, 2) if xp0 > 0 else "—"
+                roi_txt = _fmt_roi(float(roi_c)) if roi_c is not None else "—"
+                pc = StarGold.GREEN if pnl0 > 0 else (StarGold.RED if pnl0 < 0 else StarGold.MUTED)
+                reason = str(getattr(t, "exit_reason_cn", "") or "").strip()
+                stype = str(getattr(t, "signal_type", "") or "").upper()
+                if reason in {"断线同步", ""} and "SYNC_TRADE" in stype:
+                    reason = "交易所平仓"
+                elif reason in {"断线同步", ""} and "SYNC_ORDER" in stype:
+                    reason = "交易所平仓"
+                reason = reason[:120]
+                trh.append(
+                    "<tr>"
+                    f"<td style='color:{pc}; font-weight:900'>{html.escape(coin_txt)}</td>"
+                    f"<td style='color:{pc}; font-weight:800'>{html.escape(side_txt)}</td>"
+                    f"<td style='color:{pc}'>{html.escape(lev_badge)}</td>"
+                    f"<td style='color:{pc}'>{html.escape(qty_txt)}</td>"
+                    f"<td style='color:{pc}'>{html.escape(ep_txt)}</td>"
+                    f"<td style='color:{pc}'>{html.escape(xp_txt)}</td>"
+                    f"<td style='color:{pc}; font-weight:900'>{_fmt_num(pnl0, 2)}</td>"
+                    f"<td style='color:{pc}; font-weight:900'>{html.escape(roi_txt)}</td>"
+                    f"<td style='color:{StarGold.MUTED}'>{html.escape(_ts_fmt(oa))}</td>"
+                    f"<td style='color:{StarGold.MUTED}'>{html.escape(_ts_fmt(ca))}</td>"
+                    f"<td style='color:{StarGold.MUTED}'>{html.escape(reason)}</td>"
+                    "</tr>"
+                )
+            st.markdown(
+                f"<div style='max-height:260px; overflow:auto'><table class='signal-table compact'>{thead_hist}<tbody>{''.join(trh)}</tbody></table></div>",
+                unsafe_allow_html=True,
+            )
+        else:
+            st.info("暂无历史持仓（需有交易所成交 order_id）。")
+
+
+def _position_mark_and_upnl(state: DashboardState | None, sym: str, p: Any) -> tuple[float, float]:
+    """Mark / uPnL for the coin table. Account snapshot often omits markPrice."""
+    mp = float(getattr(p, "mark_price", 0.0) or 0.0) if p is not None else 0.0
+    upnl = float(getattr(p, "unrealized_pnl", 0.0) or 0.0) if p is not None else 0.0
+    if mp <= 0 and state is not None:
+        snap = (state.agents or {}).get(str(sym))
+        try:
+            mp = float(getattr(snap, "price", 0.0) or 0.0) if snap is not None else 0.0
+        except Exception:
+            mp = 0.0
+    if abs(upnl) <= 1e-15 and p is not None and mp > 0:
+        try:
+            ep = float(getattr(p, "entry_price", 0.0) or 0.0)
+            qty = abs(float(getattr(p, "quantity", 0.0) or 0.0))
+            side = str(getattr(p, "side", "") or "").upper()
+        except Exception:
+            ep, qty, side = 0.0, 0.0, ""
+        if ep > 0 and qty > 0:
+            if side in {"LONG", "BUY"}:
+                upnl = (mp - ep) * qty
+            elif side in {"SHORT", "SELL"}:
+                upnl = (ep - mp) * qty
+    return mp, upnl
+
+
+def render_coin_performance_panel(
+    state: DashboardState,
+    *,
+    symbols: list[str],
+    include_history: bool = True,
+) -> None:
     def _entry_cat_cn(x: str) -> str:
         s = str(x or "").upper().strip()
         m = {
@@ -3508,28 +5002,46 @@ def render_coin_performance_panel(state: DashboardState, *, symbols: list[str]) 
         }
         return m.get(s, s or "—")
 
+    _render_positions_book_banner(state)
     rows: list[dict[str, Any]] = []
-    for sym in symbols:
+    for sym in ui_symbols_for_open_book(
+        symbols,
+        getattr(state, "exchange_positions", None) if state else None,
+        getattr(state, "agents", None) if state else None,
+    ):
         if str(sym).upper() == "BTCUSDT":
             continue
         p = state.exchange_positions.get(sym) if state and state.exchange_positions else None
-        if p is None:
-            continue
-        try:
-            qty = float(getattr(p, "quantity", 0.0) or 0.0)
-        except Exception:
-            qty = 0.0
+        snap = state.agents.get(sym) if state and state.agents else None
+        qty, side, ep_ui, _upnl_ui = ui_open_position_qty_side(p, snap)
         if abs(qty) <= 1e-12:
             continue
-        side = str(getattr(p, "side", "") or "").upper()
+        if not side:
+            side = str(getattr(p, "side", "") or "").upper() if p is not None else ""
         side_cn = "多" if side in {"LONG", "BUY"} else ("空" if side in {"SHORT", "SELL"} else side)
         coin0 = str(sym).replace("USDT", "").upper()
         grade = str(_COIN_GRADE_MAP.get(coin0, "") or "")
-        ep0 = float(getattr(p, "entry_price", 0.0) or 0.0)
-        mp0 = float(getattr(p, "mark_price", 0.0) or 0.0)
-        lev0 = float(getattr(p, "leverage", 0.0) or 0.0)
+        try:
+            ep0 = float(ep_ui or 0.0) if ep_ui else float(getattr(p, "entry_price", 0.0) or 0.0)
+        except Exception:
+            ep0 = float(getattr(p, "entry_price", 0.0) or 0.0) if p is not None else 0.0
+        mp0, upnl = _position_mark_and_upnl(state, str(sym), p)
+        try:
+            lev0 = float(getattr(p, "leverage", 0.0) or 0.0) if p is not None else 0.0
+        except Exception:
+            lev0 = 0.0
+        if lev0 <= 0 and snap is not None:
+            try:
+                lev0 = float(getattr(snap, "leverage", 0.0) or 0.0)
+            except Exception:
+                lev0 = 0.0
         if lev0 <= 0:
             lev0 = 1.0
+        if abs(upnl) <= 1e-15 and ep0 > 0 and mp0 > 0 and qty > 0:
+            if side in {"LONG", "BUY"}:
+                upnl = (mp0 - ep0) * qty
+            elif side in {"SHORT", "SELL"}:
+                upnl = (ep0 - mp0) * qty
         price_gain_pct = 0.0
         if ep0 > 0 and mp0 > 0:
             if side in {"LONG", "BUY"}:
@@ -3537,7 +5049,13 @@ def render_coin_performance_panel(state: DashboardState, *, symbols: list[str]) 
             elif side in {"SHORT", "SELL"}:
                 price_gain_pct = (ep0 - mp0) / ep0 * 100.0
         roi_pct = float(price_gain_pct) * float(lev0)
-        upnl = float(getattr(p, "unrealized_pnl", 0.0) or 0.0)
+        # Show opening margin (notional/lev), not exchange isolatedMargin which
+        # shrinks/grows with unrealized PnL and breaks 盈亏/保证 mental checks.
+        margin_open = (abs(qty) * ep0 / lev0) if ep0 > 0 and lev0 > 0 else 0.0
+        if margin_open <= 0 and p is not None:
+            margin_open = float(getattr(p, "isolated_margin", 0.0) or 0.0)
+        if margin_open > 0:
+            roi_pct = (upnl / margin_open) * 100.0
         opened_at = _opened_at_ts(state, str(sym), p)
         dd_peak_pct = None
         try:
@@ -3558,9 +5076,9 @@ def render_coin_performance_panel(state: DashboardState, *, symbols: list[str]) 
                 "qty": qty,
                 "entry": ep0,
                 "mark": mp0,
-                "liq": float(getattr(p, "liquidation_price", 0.0) or 0.0),
+                "liq": float(getattr(p, "liquidation_price", 0.0) or 0.0) if p is not None else 0.0,
                 "lev": int(lev0),
-                "margin": float(getattr(p, "isolated_margin", 0.0) or 0.0),
+                "margin": float(margin_open),
                 "upnl": upnl,
                 "roi": roi_pct,
                 "dd_peak": dd_peak_pct,
@@ -3582,27 +5100,14 @@ def render_coin_performance_panel(state: DashboardState, *, symbols: list[str]) 
 
     thead_perf = (
         "<thead><tr>"
-        "<th>合约</th><th>数量</th><th>开仓</th><th>标记</th><th>强平</th>"
-        "<th>保证</th><th>盈亏</th><th>收益</th><th>回撤</th><th>时间</th>"
+        "<th>合约</th><th>方向</th><th>杠杆</th><th>数量</th><th>开仓</th><th>标记</th><th>强平</th>"
+        "<th>开仓保证</th><th>盈亏</th><th>收益</th><th>回撤</th><th>时间</th>"
         "<th>审计</th>"
         "</tr></thead>"
     )
 
-    def _lev_for_sym(sym_u: str) -> float:
-        snap = state.agents.get(sym_u) if state and state.agents else None
-        if snap:
-            lv = float(getattr(snap, "leverage", 0.0) or 0.0)
-            if lv > 0:
-                return lv
-        p0 = state.exchange_positions.get(sym_u) if state and state.exchange_positions else None
-        if p0 is not None:
-            lv = float(getattr(p0, "leverage", 0.0) or 0.0)
-            if lv > 0:
-                return lv
-        return float(run_env_lev) if run_env_lev > 0 else 1.0
-
     head = "<div class='section-header'>📈 币种表现</div>"
-    sub = "<div class='section-subheader'>持仓表现（来自交易所钱包）</div>"
+    sub = "<div class='section-subheader'>持仓表现（来自交易所钱包；开仓保证=数量×开仓÷杠杆）</div>"
     if not rows:
         body = f"{sub}<div style='color:{StarGold.MUTED}; padding:8px 0'>当前无持仓</div>"
     else:
@@ -3685,10 +5190,10 @@ def render_coin_performance_panel(state: DashboardState, *, symbols: list[str]) 
             sl_txt = sl_last.get(coin_raw, "无") if coin_raw else "无"
             tp_txt = tp_last.get(coin_raw, "无") if coin_raw else "无"
             audit_html = (
-                "<div style='display:flex; gap:6px; align-items:center; flex-wrap:wrap'>"
-                f"<span style='padding:1px 7px; border-radius:999px; border:1px solid #3d3528; color:{StarGold.MUTED}; font-weight:900'>开仓 {html.escape(entry_txt)}</span>"
-                f"<span style='padding:1px 7px; border-radius:999px; border:1px solid #3d3528; color:{StarGold.MUTED}; font-weight:900'>止损 {html.escape(sl_txt)}</span>"
-                f"<span style='padding:1px 7px; border-radius:999px; border:1px solid #3d3528; color:{StarGold.MUTED}; font-weight:900'>止盈 {html.escape(tp_txt)}</span>"
+                "<div style='display:flex; gap:6px; align-items:center; flex-wrap:nowrap; white-space:nowrap'>"
+                f"<span style='padding:0px 6px; border-radius:999px; border:1px solid #3d3528; color:{StarGold.MUTED}; font-weight:900; font-size:9px'>开仓 {html.escape(entry_txt)}</span>"
+                f"<span style='padding:0px 6px; border-radius:999px; border:1px solid #3d3528; color:{StarGold.MUTED}; font-weight:900; font-size:9px'>止损 {html.escape(sl_txt)}</span>"
+                f"<span style='padding:0px 6px; border-radius:999px; border:1px solid #3d3528; color:{StarGold.MUTED}; font-weight:900; font-size:9px'>止盈 {html.escape(tp_txt)}</span>"
                 "</div>"
             )
             side_color = StarGold.GOLD
@@ -3715,104 +5220,31 @@ def render_coin_performance_panel(state: DashboardState, *, symbols: list[str]) 
                 dd_txt = "—"
             tr.append(
                 "<tr>"
-                f"<td style='color:{side_color}; font-weight:800'>"
-                f"{html.escape(str(r['coin']))}"
-                f"<div style='margin-top:6px; display:flex; gap:6px; align-items:center; flex-wrap:nowrap; white-space:nowrap'>"
-                f"<span style='padding:1px 7px; border-radius:999px; border:1px solid #3d3528; color:{side_color}; font-weight:900'>{html.escape(side_txt)}</span>"
-                f"<span style='padding:1px 7px; border-radius:999px; border:1px solid #3d3528; color:{StarGold.TEXT}; font-weight:900'>{html.escape(lev_badge)}</span>"
-                f"</div>"
-                f"</td>"
-                f"<td>{_fmt_num(float(r['qty']), 2)}</td>"
-                f"<td>{_fmt_num(float(r['entry']), 2)}</td>"
-                f"<td>{_fmt_num(float(r['mark']), 2)}</td>"
-                f"<td>{_fmt_num(float(r['liq']), 2)}</td>"
-                f"<td>{_fmt_num(float(r['margin']), 2)}</td>"
-                f"<td>{_fmt_num(float(r['upnl']), 2)}</td>"
-                f"<td>{_fmt_roi(float(r['roi']))}</td>"
-                f"<td>{html.escape(dd_txt)}</td>"
-                f"<td>{html.escape(_ts_fmt(float(r['opened_at']) or 0.0))}</td>"
+                f"<td style='color:{c}; font-weight:900'>{html.escape(str(r['coin']))}</td>"
+                f"<td><span style='padding:0px 6px; border-radius:999px; border:1px solid #3d3528; color:{c}; font-weight:900; font-size:9px'>{html.escape(side_txt)}</span></td>"
+                f"<td><span style='padding:0px 6px; border-radius:999px; border:1px solid #3d3528; color:{c}; font-weight:900; font-size:9px'>{html.escape(lev_badge)}</span></td>"
+                f"<td><span style='color:{c}; font-weight:800'>{_fmt_num(float(r['qty']), 2)}</span></td>"
+                f"<td><span style='color:{c}; font-weight:800'>{_fmt_num(float(r['entry']), 2)}</span></td>"
+                f"<td><span style='color:{c}; font-weight:800'>{_fmt_num(float(r['mark']), 2)}</span></td>"
+                f"<td><span style='color:{c}; font-weight:800'>{_fmt_num(float(r['liq']), 2)}</span></td>"
+                f"<td><span style='color:{c}; font-weight:800'>{_fmt_num(float(r['margin']), 2)}</span></td>"
+                f"<td><span style='color:{c}; font-weight:900'>{_fmt_num(float(r['upnl']), 2)}</span></td>"
+                f"<td><span style='color:{c}; font-weight:900'>{_fmt_roi(float(r['roi']))}</span></td>"
+                f"<td><span style='color:{c}; font-weight:800'>{html.escape(dd_txt)}</span></td>"
+                f"<td style='color:{StarGold.MUTED}'>{html.escape(_ts_fmt(float(r['opened_at']) or 0.0))}</td>"
                 f"<td>{audit_html}</td>"
                 "</tr>"
             )
-        body = f"{sub}<table class='signal-table'>{thead_perf}<tbody>{''.join(tr)}</tbody></table>"
+        body = f"{sub}<table class='signal-table compact'>{thead_perf}<tbody>{''.join(tr)}</tbody></table>"
 
-    today0 = datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
-    day_start = float(today0.timestamp())
-    sym_set = {str(s).upper() for s in symbols if s}
-    trades_closed_today = []
-    for t in (state.trades or []):
-        if not t or not getattr(t, "symbol", ""):
-            continue
-        sym0 = str(t.symbol or "").upper()
-        if sym0 not in sym_set:
-            continue
-        ca = float(getattr(t, "closed_at", 0.0) or 0.0)
-        oa = float(getattr(t, "opened_at", 0.0) or 0.0)
-        if ca > 1_000_000_000_000:
-            ca = ca / 1000.0
-        if oa > 1_000_000_000_000:
-            oa = oa / 1000.0
-        if ca >= day_start:
-            trades_closed_today.append((ca, oa, t))
-    trades_closed_today.sort(key=lambda x: float(x[0] or 0.0), reverse=True)
-
-    closed_block = ""
-    if trades_closed_today:
-        trh: list[str] = []
-        for _ca, oa, t in trades_closed_today[:80]:
-            sym0 = str(getattr(t, "symbol", "") or "").upper()
-            coin0 = sym0.replace("USDT", "")
-            grade = str(_COIN_GRADE_MAP.get(coin0, "") or "")
-            coin_txt = coin0 + (f" · {grade}" if grade else "")
-            side = str(getattr(t, "side", "") or "").upper()
-            side_color = StarGold.RED if side in {"BUY", "LONG"} else (StarGold.GREEN if side in {"SELL", "SHORT"} else StarGold.GOLD)
-            side_txt = "多" if side in {"BUY", "LONG"} else ("空" if side in {"SELL", "SHORT"} else "—")
-            lev_g = _lev_for_sym(sym0)
-            lev_badge = f"{int(lev_g)}x" if lev_g > 0 else "—"
-            qty0 = abs(float(getattr(t, "quantity", 0.0) or 0.0))
-            ep0 = float(getattr(t, "entry_price", 0.0) or 0.0)
-            xp0 = float(getattr(t, "exit_price", 0.0) or 0.0)
-            margin_est = (qty0 * ep0) / float(lev_g) if lev_g > 0 else (qty0 * ep0)
-            if margin_est <= 0:
-                margin_est = 1.0
-            pnl0 = float(_safe_float(getattr(t, "pnl_usd", 0.0), 0.0))
-            roi_c = (pnl0 / margin_est) * 100.0 if margin_est > 0 else 0.0
-            pc = StarGold.GREEN if pnl0 > 0 else (StarGold.RED if pnl0 < 0 else StarGold.MUTED)
-            reason = str(getattr(t, "exit_reason_cn", "") or "")[:120]
-            trh.append(
-                "<tr>"
-                f"<td style='color:{side_color}; font-weight:800'>"
-                f"{html.escape(coin_txt)}"
-                f"<div style='margin-top:6px; display:flex; gap:6px; align-items:center; flex-wrap:nowrap; white-space:nowrap'>"
-                f"<span style='padding:1px 7px; border-radius:999px; border:1px solid #3d3528; color:{side_color}; font-weight:900'>{html.escape(side_txt)}</span>"
-                f"<span style='padding:1px 7px; border-radius:999px; border:1px solid #3d3528; color:{StarGold.TEXT}; font-weight:900'>{html.escape(lev_badge)}</span>"
-                f"</div>"
-                f"</td>"
-                f"<td>{_fmt_num(qty0, 2)}</td>"
-                f"<td>{_fmt_num(ep0, 2)}</td>"
-                f"<td>{_fmt_num(xp0, 2)}</td>"
-                f"<td>—</td>"
-                f"<td>{_fmt_num(margin_est, 2)}</td>"
-                f"<td style='color:{pc}'>{_fmt_num(pnl0, 2)}</td>"
-                f"<td>{_fmt_roi(float(roi_c))}</td>"
-                f"<td>—</td>"
-                f"<td>{html.escape(_ts_fmt(float(oa or 0.0)))}</td>"
-                f"<td>{html.escape(reason)}</td>"
-                "</tr>"
-            )
-        closed_block = (
-            "<div style='height:220px'></div>"
-            "<div class='section-subheader' style='margin-top:0'>结束（滚动可见）</div>"
-            f"<table class='signal-table'>{thead_perf}<tbody>{''.join(trh)}</tbody></table>"
-        )
-    else:
-        closed_block = f"<div style='height:220px'></div><div style='color:{StarGold.MUTED}'>结束：暂无</div>"
-
-    scroll = f"<div style='padding-right:4px; margin-top:4px; height:520px; overflow:auto'>{body}{closed_block}</div>"
+    # Open positions only in the card; history is rendered outside fixed-height box.
+    scroll = f"<div style='padding-right:4px; margin-top:4px; max-height:280px; overflow:auto'>{body}</div>"
     st.markdown(
-        f"<div style='border:1px solid rgba(61,53,40,0.85); border-radius:10px; padding:10px 12px; background:rgba(10,10,10,0.28)'>{head}{scroll}</div>",
+        f"<div class='perf-console-panel' style='border:1px solid rgba(61,53,40,0.85); border-radius:10px; padding:8px 10px; background:rgba(10,10,10,0.28)'>{head}{scroll}</div>",
         unsafe_allow_html=True,
     )
+    if include_history:
+        render_coin_performance_history(state, symbols=symbols)
 
 
 def render_today_trade_summary_by_coin(state: DashboardState, *, symbols: list[str]) -> None:
@@ -3840,7 +5272,34 @@ def render_today_trade_summary_by_coin(state: DashboardState, *, symbols: list[s
         except Exception:
             return 50.0
 
+    def _has_qty_or_order(t: Any) -> bool:
+        try:
+            oid = int(getattr(t, "order_id", 0) or 0)
+        except Exception:
+            oid = 0
+        coid = str(getattr(t, "client_order_id", "") or "").strip()
+        try:
+            qty = float(getattr(t, "quantity", 0.0) or 0.0)
+        except Exception:
+            qty = 0.0
+        if qty <= 0.0:
+            try:
+                qty = float(getattr(t, "open_fill_qty", 0.0) or 0.0)
+            except Exception:
+                qty = 0.0
+        if qty <= 0.0:
+            try:
+                qty = float(getattr(t, "close_fill_qty", 0.0) or 0.0)
+            except Exception:
+                qty = 0.0
+        if qty <= 0.0:
+            return False
+        if oid <= 0 and not coid:
+            return False
+        return True
+
     trades_today = []
+    skipped_book = 0
     for t in (state.trades or []):
         if not t or not getattr(t, "symbol", ""):
             continue
@@ -3853,17 +5312,106 @@ def render_today_trade_summary_by_coin(state: DashboardState, *, symbols: list[s
             oa = oa / 1000.0
         if ca > 1_000_000_000_000:
             ca = ca / 1000.0
-        if oa >= day_start or ca >= day_start:
-            trades_today.append(t)
+        if not (oa >= day_start or ca >= day_start):
+            continue
+        if _is_hist_or_sync_trade(t) or (not _has_qty_or_order(t)):
+            skipped_book += 1
+            continue
+        trades_today.append(t)
 
-    if not trades_today:
+    wallet_day, equity_day = _equity_day_deltas()
+    wallet_ledger = _load_wallet_day_ledger()
+    _, wallet_meta = _wallet_today_pnl_from_ledger(wallet_ledger)
+    try:
+        upnl_now = float(getattr(state.balance, "unrealized_pnl", 0.0) or 0.0)
+    except Exception:
+        upnl_now = 0.0
+
+    # Prefer exchange income by-symbol when available (wallet-true)
+    ex_by_sym = wallet_by_symbol_pnl(wallet_ledger)
+    if not ex_by_sym and isinstance(wallet_meta.get("by_symbol_pnl"), dict):
+        ex_by_sym = {str(k).upper(): float(v or 0.0) for k, v in wallet_meta["by_symbol_pnl"].items() if k}
+    if ex_by_sym:
+        rows_ex = []
+        tot_ex = 0.0
+        for sym_u, pnl_v in sorted(ex_by_sym.items(), key=lambda kv: float(kv[1] or 0.0), reverse=True):
+            coin0 = str(sym_u).replace("USDT", "").replace("_", "")
+            if coin0 == "_" or not coin0:
+                coin0 = str(sym_u)
+            grade = str(_COIN_GRADE_MAP.get(coin0, "") or "")
+            key0 = coin0 + (f" · {grade}" if grade else "")
+            pv = float(pnl_v or 0.0)
+            tot_ex += pv
+            c0 = StarGold.GREEN if pv > 0 else (StarGold.RED if pv < 0 else StarGold.MUTED)
+            rows_ex.append(
+                "<tr>"
+                f"<td style='color:{c0}; font-weight:700'>{html.escape(key0)}</td>"
+                f"<td style='color:{c0}'>{_fmt_num(pv, 2)}</td>"
+                f"<td colspan='4' style='color:{StarGold.MUTED};font-size:0.85em'>交易所 REALIZED_PNL</td>"
+                "</tr>"
+            )
+        c_tot = StarGold.GREEN if tot_ex > 0 else (StarGold.RED if tot_ex < 0 else StarGold.MUTED)
+        rows_ex.append(
+            "<tr style='border-top:1px solid #333'>"
+            f"<td style='font-weight:800'>交易所已实现汇总</td>"
+            f"<td style='font-weight:800;color:{c_tot}'>{_fmt_num(tot_ex, 2)}</td>"
+            f"<td colspan='4'></td></tr>"
+        )
+        bits = [
+            "口径：钱包对齐 · 币安 income REALIZED_PNL（按币）",
+            f"Σincome {_pnl_sign(wallet_meta.get('income_total'))}" if wallet_meta.get("income_total") is not None else "",
+            f"手续费 {_pnl_sign(wallet_meta.get('commission'))}" if wallet_meta.get("commission") is not None else "",
+            f"资金费 {_pnl_sign(wallet_meta.get('funding'))}" if wallet_meta.get("funding") is not None else "",
+            f"快照Δ钱包 {_pnl_sign(wallet_meta.get('wallet_delta'))}" if wallet_meta.get("wallet_delta") is not None else "",
+            f"残差 {_pnl_sign(wallet_meta.get('residual'))}" if wallet_meta.get("residual") is not None else "",
+            "对齐✓" if wallet_meta.get("aligned") else "",
+            f"当前浮盈 {_pnl_sign(upnl_now)}",
+        ]
+        tm = wallet_meta.get("trade_match") if isinstance(wallet_meta.get("trade_match"), dict) else {}
+        if tm:
+            bits.append(
+                f"逐笔匹配 {tm.get('matched_n', 0)} · 仅本地 {tm.get('local_only_n', 0)} · 仅交易所 {tm.get('exchange_only_n', 0)}"
+            )
+        recon_line = " · ".join([b for b in bits if b])
+        st.markdown(
+            "<div style='border:1px solid #3d3528; border-radius:10px; padding:10px; background:rgba(10,10,10,0.30)'>"
+            "<div style='color:#d4af37; font-weight:900; margin-bottom:4px'>当日交易汇总（钱包对齐 · 按币）</div>"
+            f"<div style='margin-top:0; color:{StarGold.MUTED}; font-size:0.85em'>{html.escape(recon_line)}</div>"
+            "<div style='margin-top:8px'>"
+            "<table class='signal-table'>"
+            "<thead><tr><th>币种</th><th>已实现(U)</th><th colspan='4'>来源</th></tr></thead>"
+            f"<tbody>{''.join(rows_ex)}</tbody>"
+            "</table>"
+            "</div>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+        # Still show strategy local table below if we have strategy fills
+        if not trades_today:
+            return
+
+    if not trades_today and not ex_by_sym:
+        recon = ""
+        if wallet_day is not None or equity_day is not None or wallet_meta:
+            recon = (
+                f"<div style='color:{StarGold.MUTED}; font-size:0.85em; margin-top:6px'>"
+                f"真钱对照：钱包今日 {_pnl_sign(wallet_meta.get('wallet_delta') if wallet_meta.get('wallet_delta') is not None else wallet_day) if (wallet_meta.get('wallet_delta') is not None or wallet_day is not None) else '—'} "
+                f"| Σincome {_pnl_sign(wallet_meta.get('income_total')) if wallet_meta.get('income_total') is not None else '—'} "
+                f"| 权益今日 {_pnl_sign(equity_day) if equity_day is not None else '—'} "
+                f"| 当前浮盈 {_pnl_sign(upnl_now)}"
+                f"</div>"
+            )
         st.markdown(
             f"<div style='border:1px solid #3d3528; border-radius:10px; padding:10px; background:rgba(10,10,10,0.30)'>"
             f"<div style='color:{StarGold.GOLD}; font-weight:900; margin-bottom:6px'>当日交易汇总（按币）</div>"
-            f"<div style='color:{StarGold.MUTED}'>今日暂无开/平仓记录</div>"
+            f"<div style='color:{StarGold.MUTED}'>今日暂无策略成交（已排除历史补账/同步 {skipped_book} 笔）</div>"
+            f"{recon}"
             f"</div>",
             unsafe_allow_html=True,
         )
+        return
+
+    if not trades_today:
         return
 
     by_coin: dict[str, dict[str, Any]] = {}
@@ -3875,7 +5423,7 @@ def render_today_trade_summary_by_coin(state: DashboardState, *, symbols: list[s
         notional = abs(float(getattr(t, "quantity", 0.0) or 0.0) * float(getattr(t, "entry_price", 0.0) or 0.0))
         lev = max(1.0, _lev_guess(sym_u))
         principal = notional / lev
-        pnl = float(getattr(t, "pnl_usd", 0.0) or 0.0)
+        pnl = float(getattr(t, "pnl_usd", 0.0) or 0.0) - float(_trade_fee_usd(t) or 0.0)
         agg = by_coin.get(key0)
         if agg is None:
             agg = {"coin": key0, "trades": 0, "win": 0, "pnl": 0.0, "principal": 0.0}
@@ -3917,7 +5465,7 @@ def render_today_trade_summary_by_coin(state: DashboardState, *, symbols: list[s
     win_all = (float(tot_wins) / float(tot_trades) * 100.0) if tot_trades > 0 else 0.0
     tr3.append(
         "<tr style='border-top:1px solid #333'>"
-        f"<td style='font-weight:800'>汇总</td>"
+        f"<td style='font-weight:800'>策略本地汇总</td>"
         f"<td style='font-weight:800'>{tot_trades}</td>"
         f"<td style='font-weight:800'>{_fmt_roi(float(win_all))}</td>"
         f"<td style='font-weight:800'>{_fmt_num(tot_pnl, 2)}</td>"
@@ -3925,13 +5473,24 @@ def render_today_trade_summary_by_coin(state: DashboardState, *, symbols: list[s
         f"<td style='font-weight:800'>{_fmt_roi(float(roi_all))}</td>"
         "</tr>"
     )
+    recon_bits = [
+        "口径：策略真实成交（已排除 HIST_SYNC；盈亏已扣本地 fee）",
+        f"排除补账 {skipped_book} 笔" if skipped_book else "",
+        f"钱包今日 {_pnl_sign(wallet_meta.get('wallet_delta') if wallet_meta.get('wallet_delta') is not None else wallet_day)}"
+        if (wallet_meta.get("wallet_delta") is not None or wallet_day is not None)
+        else "",
+        f"Σincome {_pnl_sign(wallet_meta.get('income_total'))}" if wallet_meta.get("income_total") is not None else "",
+        f"权益今日 {_pnl_sign(equity_day)}" if equity_day is not None else "",
+        f"当前浮盈 {_pnl_sign(upnl_now)}",
+    ]
+    recon_line = " · ".join([b for b in recon_bits if b])
     st.markdown(
-        "<div style='border:1px solid #3d3528; border-radius:10px; padding:10px; background:rgba(10,10,10,0.30)'>"
-        "<div style='color:#d4af37; font-weight:900; margin-bottom:4px'>当日交易汇总（按币）</div>"
-        f"<div style='margin-top:0; color:{StarGold.MUTED}; font-size:0.85em'>口径：今日(本地)开/平仓记录；使用本金=名义金额÷杠杆（按当前 agent 杠杆估算）</div>"
+        "<div style='border:1px solid #3d3528; border-radius:10px; padding:10px; background:rgba(10,10,10,0.30); margin-top:8px'>"
+        "<div style='color:#d4af37; font-weight:900; margin-bottom:4px'>策略本地成交（对照）</div>"
+        f"<div style='margin-top:0; color:{StarGold.MUTED}; font-size:0.85em'>{html.escape(recon_line)}</div>"
         "<div style='margin-top:8px'>"
         "<table class='signal-table'>"
-        "<thead><tr><th>币种</th><th>笔数</th><th>胜率</th><th>盈亏(U)</th><th>使用本金(U)</th><th>收益率</th></tr></thead>"
+        "<thead><tr><th>币种</th><th>笔数</th><th>胜率</th><th>净盈亏(U)</th><th>使用本金(U)</th><th>收益率</th></tr></thead>"
         f"<tbody>{''.join(tr3)}</tbody>"
         "</table>"
         "</div>"
@@ -3956,17 +5515,6 @@ def render_hermes_panel(state: DashboardState, *, symbols: list[str]) -> None:
         except Exception:
             qty = 0.0
         if abs(qty) <= 1e-12:
-            continue
-        sym_u = str(sym or "").upper().strip()
-        if not sym_u.endswith("USDT"):
-            continue
-        open_syms.add(sym_u)
-        open_coins.add(sym_u.replace("USDT", ""))
-    for sym, snap in (state.agents or {}).items():
-        try:
-            if not bool(getattr(snap, "position_open", False)):
-                continue
-        except Exception:
             continue
         sym_u = str(sym or "").upper().strip()
         if not sym_u.endswith("USDT"):
@@ -4062,13 +5610,13 @@ def render_hermes_panel(state: DashboardState, *, symbols: list[str]) -> None:
             mkt_hint += f"（最近审计：{mkt_coin} {_short_ts(mkt_ts)}）"
 
     top = (
-        f"<div style='color:{StarGold.MUTED}; font-size:0.9em; margin-bottom:6px'>{caption}</div>"
-        f"<div style='color:{StarGold.MUTED}; font-size:0.85em; margin-bottom:8px'>"
+        f"<div style='color:{StarGold.MUTED}; font-size:9px; margin-bottom:4px'>{caption}</div>"
+        f"<div style='color:{StarGold.MUTED}; font-size:9px; margin-bottom:3px; line-height:1.25'>"
         f"今日 Hermes 动作（已执行）：止损 收紧 {sl_tighten_today} / 退出 {sl_exit_today} · 止盈 退出 {tp_exit_today} · 决策："
         f"<span style='background:{StarGold.GREEN}; color:#111; font-weight:800; padding:1px 8px; border-radius:999px; margin-left:6px'>放行</span>"
         f"<span style='background:{StarGold.GOLD}; color:#111; font-weight:800; padding:1px 8px; border-radius:999px; margin-left:6px'>止损</span>"
         f"</div>"
-        f"<div style='color:{StarGold.MUTED}; font-size:0.85em; margin-top:-4px; margin-bottom:10px'>{html.escape(mkt_hint)}</div>"
+        f"<div style='color:{StarGold.MUTED}; font-size:9px; margin-top:-2px; margin-bottom:6px'>{html.escape(mkt_hint)}</div>"
     )
 
     def _reason_cn(s: str) -> str:
@@ -4168,7 +5716,7 @@ def render_hermes_panel(state: DashboardState, *, symbols: list[str]) -> None:
                 coin_color = StarGold.GOLD
             tr.append(
                 "<tr>"
-                f"<td style='font-size:0.78em; color:{StarGold.MUTED}'>{html.escape(str(r.get('时间') or '—'))}</td>"
+                f"<td style='color:{StarGold.MUTED}'>{html.escape(str(r.get('时间') or '—'))}</td>"
                 f"<td style='color:{coin_color}; font-weight:800'>{html.escape(str(r.get('币种') or ''))}</td>"
                 f"<td>{html.escape(str(r.get('档位') or ''))}</td>"
                 f"<td><span style='background:{dec_color}; color:#111; font-weight:800; padding:2px 8px; border-radius:999px'>{html.escape(dec_txt)}</span></td>"
@@ -4231,13 +5779,13 @@ def render_hermes_panel(state: DashboardState, *, symbols: list[str]) -> None:
     sl_rows = _audit_rows(sl_items_all, kind="sl", limit=80)
     tp_rows = _audit_rows(tp_items_all, kind="tp", limit=80)
 
-    sl_head = f"<div style='color:{StarGold.GOLD}; font-weight:900; margin-bottom:6px'>提前止损（当下）</div>"
-    tp_head = f"<div style='color:{StarGold.GOLD}; font-weight:900; margin-bottom:6px'>提前止盈（当下）</div>"
+    sl_head = f"<div style='color:{StarGold.GOLD}; font-weight:900; font-size:10px; margin-bottom:4px'>提前止损（当下）</div>"
+    tp_head = f"<div style='color:{StarGold.GOLD}; font-weight:900; font-size:10px; margin-bottom:4px'>提前止盈（当下）</div>"
     sl_box = f"<div class='hermes-audit-card'>{sl_head}{_audit_table(sl_now, '暂无')}</div>"
     tp_box = f"<div class='hermes-audit-card'>{tp_head}{_audit_table(tp_now, '暂无')}</div>"
 
-    sl_h_head = f"<div style='color:{StarGold.MUTED}; font-weight:900; margin-bottom:6px'>止损历史（滚动可见）</div>"
-    tp_h_head = f"<div style='color:{StarGold.MUTED}; font-weight:900; margin-bottom:6px'>止盈历史（滚动可见）</div>"
+    sl_h_head = f"<div style='color:{StarGold.MUTED}; font-weight:900; font-size:10px; margin-bottom:4px'>止损历史（滚动可见）</div>"
+    tp_h_head = f"<div style='color:{StarGold.MUTED}; font-weight:900; font-size:10px; margin-bottom:4px'>止盈历史（滚动可见）</div>"
     sl_hist_box = f"<div class='hermes-audit-card'>{sl_h_head}{_audit_table(sl_rows, '暂无')}</div>"
     tp_hist_box = f"<div class='hermes-audit-card'>{tp_h_head}{_audit_table(tp_rows, '暂无')}</div>"
 
@@ -4252,29 +5800,75 @@ def render_hermes_panel(state: DashboardState, *, symbols: list[str]) -> None:
     )
 
 
+def _positions_book_mismatch(state: DashboardState | None) -> list[str]:
+    if state is None:
+        return []
+    mismatches: list[str] = []
+    exch = getattr(state, "exchange_positions", {}) or {}
+    agents = getattr(state, "agents", {}) or {}
+    for sym, snap in agents.items():
+        agent_open = bool(getattr(snap, "position_open", False))
+        ep = exch.get(sym)
+        qty = 0.0
+        if ep is not None:
+            try:
+                qty = float(getattr(ep, "quantity", 0.0) or 0.0)
+            except Exception:
+                qty = 0.0
+        exch_open = abs(qty) > 1e-12
+        if agent_open != exch_open:
+            mismatches.append(str(sym).replace("USDT", ""))
+    return mismatches
+
+
+def _render_positions_book_banner(state: DashboardState | None) -> None:
+    book = str(getattr(state, "positions_book_status", "") or "") if state else ""
+    ts = float(getattr(state, "positions_book_ts", 0.0) or 0.0) if state else 0.0
+    age_s = (time.time() - ts) if ts > 0 else None
+    age_txt = f"{int(age_s)}s 前" if age_s is not None else "无同步时间"
+    if book == "POSITIONS_UNKNOWN":
+        st.error(f"持仓账本 UNKNOWN（{age_txt}）。交易所查询失败，不展示无来源历史仓，也不当作空仓。")
+        return
+    if book == "AUTHORITATIVE":
+        st.caption(f"持仓权威来源：交易所 · 上次同步 {age_txt}")
+    else:
+        st.warning(f"持仓账本未确认（status={book or 'empty'} · {age_txt}）。仅显示交易所快照，不回退本地 HOLDING。")
+    mismatches = _positions_book_mismatch(state)
+    if mismatches:
+        st.warning(f"本地 agent 与交易所持仓不一致：{', '.join(mismatches)}")
+
+
 def render_coin_performance(state: DashboardState, *, symbols: list[str]) -> None:
     st.markdown('<div class="section-header">📈 币种表现</div>', unsafe_allow_html=True)
+    _render_positions_book_banner(state)
 
     pos_rows: list[dict[str, Any]] = []
     for sym in symbols:
         if sym.upper() == "BTCUSDT":
             continue
         p = state.exchange_positions.get(sym) if state and state.exchange_positions else None
-        if p is None:
-            continue
-        try:
-            qty = float(getattr(p, "quantity", 0.0) or 0.0)
-        except Exception:
-            qty = 0.0
+        snap = state.agents.get(sym) if state and state.agents else None
+        qty, side, ep0, upnl0 = ui_open_position_qty_side(p, snap)
+        mp0 = lev0 = liq0 = 0.0
+        if p is not None:
+            mp0, upnl_ex = _position_mark_and_upnl(state, str(sym), p)
+            if abs(upnl0) <= 1e-15:
+                upnl0 = upnl_ex
+            try:
+                lev0 = float(getattr(p, "leverage", 0.0) or 0.0)
+            except Exception:
+                lev0 = 0.0
+            liq0 = float(getattr(p, "liquidation_price", 0.0) or 0.0)
         if abs(qty) <= 1e-12:
             continue
-        side = str(getattr(p, "side", "") or "").upper()
+        if abs(upnl0) <= 1e-15 and ep0 > 0 and mp0 > 0:
+            if side in {"LONG", "BUY"}:
+                upnl0 = (mp0 - ep0) * qty
+            elif side in {"SHORT", "SELL"}:
+                upnl0 = (ep0 - mp0) * qty
         side_cn = "多" if side in {"LONG", "BUY"} else ("空" if side in {"SHORT", "SELL"} else side)
         coin0 = sym.replace("USDT", "").upper()
         grade = str(_COIN_GRADE_MAP.get(coin0, "") or "")
-        ep0 = float(getattr(p, "entry_price", 0.0) or 0.0)
-        mp0 = float(getattr(p, "mark_price", 0.0) or 0.0)
-        lev0 = float(getattr(p, "leverage", 0.0) or 0.0)
         if lev0 <= 0:
             lev0 = 1.0
         price_gain_pct = 0.0
@@ -4283,7 +5877,10 @@ def render_coin_performance(state: DashboardState, *, symbols: list[str]) -> Non
                 price_gain_pct = (mp0 - ep0) / ep0 * 100.0
             elif side in {"SHORT", "SELL"}:
                 price_gain_pct = (ep0 - mp0) / ep0 * 100.0
-        roi_pct = float(price_gain_pct) * float(lev0)
+        margin_open = (abs(qty) * ep0 / lev0) if ep0 > 0 and lev0 > 0 else 0.0
+        if margin_open <= 0 and p is not None:
+            margin_open = float(getattr(p, "isolated_margin", 0.0) or 0.0)
+        roi_pct = (upnl0 / margin_open) * 100.0 if margin_open > 0 else float(price_gain_pct) * float(lev0)
         opened_at = 0.0
         snap = state.agents.get(sym) if state and state.agents else None
         if snap and isinstance(getattr(snap, "v5_state", None), dict):
@@ -4293,33 +5890,34 @@ def render_coin_performance(state: DashboardState, *, symbols: list[str]) -> Non
                 opened_at = _safe_float(pos.get(k), 0.0)
                 if opened_at > 0:
                     break
-        if opened_at <= 0:
+        if opened_at <= 0 and p is not None:
             opened_at = _safe_float(getattr(p, "update_time", 0.0), 0.0)
         if opened_at > 1_000_000_000_000:
             opened_at = opened_at / 1000.0
 
+        source = "exchange"
         pos_rows.append(
             {
-                "币种": (coin0 + (f" · {grade}" if grade else "")),
+                "币种": (coin0 + (f" · {grade}" if grade else "") + ("" if source == "exchange" else " ·本地")),
                 "方向": side_cn,
                 "数量": qty,
                 "开仓均价": ep0,
                 "标记价格": mp0,
-                "强平价": float(getattr(p, "liquidation_price", 0.0) or 0.0),
+                "强平价": liq0,
                 "杠杆": int(lev0),
-                "保证金": float(getattr(p, "isolated_margin", 0.0) or 0.0),
-                "未实现盈亏": float(getattr(p, "unrealized_pnl", 0.0) or 0.0),
+                "开仓保证": float(margin_open),
+                "未实现盈亏": upnl0,
                 "收益率": float(roi_pct),
                 "开仓时间": _ts_fmt(opened_at) if opened_at > 0 else "—",
             }
         )
 
-    st.markdown('<div class="section-subheader">持仓表现（来自交易所钱包）</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-subheader">持仓表现（来自交易所钱包；开仓保证=数量×开仓÷杠杆）</div>', unsafe_allow_html=True)
     if pos_rows:
         if HAS_PANDAS:
             import pandas as pd
             df = pd.DataFrame(pos_rows)
-            cols = ["币种", "方向", "数量", "开仓均价", "标记价格", "强平价", "杠杆", "保证金", "未实现盈亏", "收益率", "开仓时间"]
+            cols = ["币种", "方向", "数量", "开仓均价", "标记价格", "强平价", "杠杆", "开仓保证", "未实现盈亏", "收益率", "开仓时间"]
             cols = [c for c in cols if c in df.columns]
             df2 = df[cols]
             def _style_row(r):
@@ -4354,8 +5952,55 @@ def render_coin_performance(state: DashboardState, *, symbols: list[str]) -> Non
         st.info("当前无持仓")
 
     with st.expander("历史持仓（可折叠）", expanded=False):
-        trades = [t for t in (state.trades or []) if t and t.symbol and (t.symbol.upper() in set(symbols))]
-        trades = sorted(trades, key=lambda x: float(getattr(x, "closed_at", 0.0) or 0.0), reverse=True)[:40]
+        def _is_real_trade(t: Any) -> bool:
+            try:
+                oid = int(getattr(t, "order_id", 0) or 0)
+            except Exception:
+                oid = 0
+            try:
+                qty = float(getattr(t, "quantity", 0.0) or 0.0)
+            except Exception:
+                qty = 0.0
+            if oid <= 0 or qty <= 0.0:
+                return False
+            st = str(getattr(t, "signal_type", "") or "").upper()
+            if "SYNC" in st or "HIST" in st:
+                return False
+            return True
+
+        evs0 = list(state.execution_events)[-8000:] if getattr(state, "execution_events", None) else []
+        close_src_by_coid: dict[str, str] = {}
+        def _parse_src_from_reason(reason: str) -> str:
+            s = str(reason or "")
+            if not s:
+                return ""
+            for part in s.split("|"):
+                p = part.strip()
+                if p.startswith("src="):
+                    return p[len("src="):].strip()
+            return ""
+        for e in reversed(evs0):
+            if str(e.get("event", "") or "") != "POSITION_CLOSED":
+                continue
+            coid = str(e.get("client_order_id", "") or "").strip()
+            if not coid or coid in close_src_by_coid:
+                continue
+            close_src_by_coid[coid] = _parse_src_from_reason(str(e.get("reason", "") or ""))
+
+        def _exit_source_label(t: Any) -> str:
+            coid = str(getattr(t, "close_client_order_id", "") or "").strip()
+            s = str(close_src_by_coid.get(coid, "") or "").strip().lower()
+            if s == "hermes_stoploss":
+                return "Hermes(SL)"
+            if s == "hermes_takeprofit":
+                return "Hermes(TP)"
+            if s:
+                return "策略"
+            return "—"
+
+        trades_all = [t for t in (state.trades or []) if t and t.symbol and (t.symbol.upper() in set(symbols))]
+        trades_real = [t for t in trades_all if _is_real_trade(t)]
+        trades = sorted(trades_real, key=lambda x: float(getattr(x, "closed_at", 0.0) or 0.0), reverse=True)[:40]
         rows: list[dict[str, Any]] = []
         for t in trades:
             sym0 = str(t.symbol or "").upper()
@@ -4372,6 +6017,7 @@ def render_coin_performance(state: DashboardState, *, symbols: list[str]) -> Non
                     "数量": float(t.quantity or 0.0),
                     "盈亏": float(t.pnl_usd or 0.0),
                     "原因": str(t.exit_reason_cn or ""),
+                    "退出来源": _exit_source_label(t),
                 }
             )
         if rows:
@@ -4382,6 +6028,32 @@ def render_coin_performance(state: DashboardState, *, symbols: list[str]) -> Non
                 st.json(rows)
         else:
             st.info("暂无历史持仓记录")
+
+        hidden = [t for t in trades_all if not _is_real_trade(t)]
+        if hidden:
+            with st.expander(f"查看同步/兜底记录（不代表钱包成交） · {len(hidden)}", expanded=False):
+                show = sorted(hidden, key=lambda x: float(getattr(x, "closed_at", 0.0) or 0.0), reverse=True)[:40]
+                rows2: list[dict[str, Any]] = []
+                for t in show:
+                    sym0 = str(t.symbol or "").upper()
+                    coin0 = sym0.replace("USDT", "")
+                    grade = str(_COIN_GRADE_MAP.get(coin0, "") or "")
+                    rows2.append(
+                        {
+                            "币种": (coin0 + (f" · {grade}" if grade else "")),
+                            "方向": ("多" if str(t.side or "").upper() in {"BUY", "LONG"} else ("空" if str(t.side or "").upper() in {"SELL", "SHORT"} else str(t.side or ""))),
+                            "时间": _ts_fmt(float(t.closed_at or 0.0)),
+                            "order_id": int(getattr(t, "order_id", 0) or 0),
+                            "quantity": float(getattr(t, "quantity", 0.0) or 0.0),
+                            "原因": str(getattr(t, "exit_reason_cn", "") or ""),
+                            "signal_type": str(getattr(t, "signal_type", "") or ""),
+                        }
+                    )
+                if HAS_PANDAS:
+                    import pandas as pd
+                    st.dataframe(pd.DataFrame(rows2), width="stretch", hide_index=True)
+                else:
+                    st.json(rows2)
 
 
 def render_hermes_right_panel(state: DashboardState, *, symbols: list[str]) -> None:
@@ -4595,6 +6267,582 @@ def render_hermes_right_panel(state: DashboardState, *, symbols: list[str]) -> N
         st.markdown(_audit_table(rows_cur2, "当前持仓暂无 Hermes 止盈动作"), unsafe_allow_html=True)
 
 
+def _hermes_hub_make_chat_handlers(
+    state: DashboardState,
+    run_env: Any,
+    history_path: Path,
+    history: list[dict[str, Any]],
+) -> tuple[Callable[..., None], Callable[..., None], Callable[..., str]]:
+    """策略链 / 交易链共用：同一 hermes_chat_history.jsonl 与同一套复盘、事件指令逻辑。"""
+
+    def _append_chat(role: str, text: str, *, image_count: int = 0) -> None:
+        body = str(text or "").strip()
+        if role == "assistant" and not body:
+            body = "（Hermes 未生成可见正文，请重试或查看终端日志。）"
+        rec: dict[str, Any] = {
+            "ts": time.time(),
+            "msg_id": uuid.uuid4().hex,
+            "role": role,
+            "text": body,
+        }
+        if int(image_count or 0) > 0:
+            rec["image_count"] = int(image_count)
+        _append_jsonl(history_path, rec)
+
+    def _coin_from_text(t: str) -> str | None:
+        tl = str(t or "").upper()
+        run24 = [str(c).upper() for c in RUN24_COINS if c]
+        run24.sort(key=len, reverse=True)
+        for c in run24:
+            if c in tl:
+                return c
+        extra = ["BTC", "ETH", "SOL", "XRP", "LTC", "ADA", "TIA", "RENDER", "WLD", "HYPE", "SUI", "FET", "ORDI", "AAVE"]
+        extra.sort(key=len, reverse=True)
+        for c in extra:
+            if c in tl:
+                return c
+        return None
+
+    def _audit_counts_today(*, coin: str, kind: str) -> dict[str, Any]:
+        p = STATE_DIR / "hermes_audit" / ("stoploss_audit.jsonl" if kind == "sl" else "takeprofit_audit.jsonl")
+        items = _read_jsonl_tail(p, limit=4000) if p.exists() else []
+        today0 = datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+        day_start = float(today0.timestamp())
+        coin_u = str(coin).upper()
+        sel = [it for it in items if str(it.get("coin") or "").upper() == coin_u and _safe_float(it.get("ts"), 0.0) >= day_start]
+        d: dict[str, Any] = {"total": len(sel), "KEEP": 0, "TIGHTEN": 0, "EXIT": 0}
+        for it in sel:
+            dec = str(it.get("decision") or "").upper().strip()
+            if dec in d:
+                d[dec] = int(d.get(dec) or 0) + 1
+        last = sel[-1] if sel else None
+        if isinstance(last, dict):
+            d["last_ts"] = _ts_fmt(_safe_float(last.get("ts"), 0.0))
+            d["last_step"] = int(_safe_float(last.get("step_pct"), 0.0))
+            d["last_decision"] = str(last.get("decision") or "").upper()
+            mc = last.get("market_context") if isinstance(last.get("market_context"), dict) else {}
+            snap = last.get("snapshot") if isinstance(last.get("snapshot"), dict) else {}
+            d["btc_bias"] = _trend_cn(str((mc.get("btc_trend_bias") or snap.get("btc_trend_bias") or "")).upper())
+            d["sym_bias"] = _trend_cn(str((mc.get("symbol_bias") or snap.get("symbol_bias") or "")).upper())
+        return d
+
+    def _entry_audit_counts_today(*, coin: str) -> dict[str, Any]:
+        p = STATE_DIR / "hermes_audit" / "entry_audit.jsonl"
+        items = _read_jsonl_tail(p, limit=4000) if p.exists() else []
+        today0 = datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+        day_start = float(today0.timestamp())
+        coin_u = str(coin).upper()
+        sel = [it for it in items if str(it.get("coin") or "").upper() == coin_u and _safe_float(it.get("ts"), 0.0) >= day_start]
+        d: dict[str, Any] = {"total": len(sel)}
+        last = sel[-1] if sel else None
+        if isinstance(last, dict):
+            cat_map = {
+                "TREND_FOLLOW": "顺势",
+                "COUNTER_TREND": "逆势",
+                "RANGE_CHOP": "震荡",
+                "BREAKOUT": "突破",
+                "UNKNOWN": "未知",
+            }
+            d["last_ts"] = _ts_fmt(_safe_float(last.get("ts"), 0.0))
+            raw_cat = str(last.get("category") or "").upper().strip()
+            d["last_category"] = cat_map.get(raw_cat, "未知")
+            try:
+                d["last_score"] = float(last.get("score") or 0.0)
+            except Exception:
+                d["last_score"] = 0.0
+            snap = last.get("snapshot") if isinstance(last.get("snapshot"), dict) else {}
+            d["btc_bias"] = _trend_cn(str((snap.get("btc_trend_bias") or "")).upper())
+            d["sym_bias"] = _trend_cn(str((snap.get("symbol_bias") or "")).upper())
+        else:
+            d["last_ts"] = "—"
+            d["last_category"] = "—"
+            d["last_score"] = None
+            d["btc_bias"] = "—"
+            d["sym_bias"] = "—"
+        return d
+
+    def _coin_review_reply(coin: str) -> str:
+        today0 = datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+        day_start = float(today0.timestamp())
+        sym_u = f"{coin}USDT"
+        trades_today: list[tuple[float, float, Any]] = []
+        for t in (state.trades or []):
+            sym = str(getattr(t, "symbol", "") or "").upper()
+            if sym != sym_u:
+                continue
+            oa = _safe_float(getattr(t, "opened_at", 0.0), 0.0)
+            ca = _safe_float(getattr(t, "closed_at", 0.0), 0.0)
+            if oa > 1_000_000_000_000:
+                oa = oa / 1000.0
+            if ca > 1_000_000_000_000:
+                ca = ca / 1000.0
+            if max(oa, ca) >= day_start:
+                trades_today.append((oa, ca, t))
+        trades_today.sort(key=lambda x: float(x[0] or 0.0), reverse=True)
+        pnl_sum = 0.0
+        for _, __, t in trades_today:
+            pnl_sum += _safe_float(getattr(t, "pnl_usd", 0.0), 0.0)
+        en = _entry_audit_counts_today(coin=coin)
+        sl = _audit_counts_today(coin=coin, kind="sl")
+        tp = _audit_counts_today(coin=coin, kind="tp")
+        last_lines: list[str] = []
+        for oa, ca, t in trades_today[:3]:
+            side = str(getattr(t, "side", "") or "").upper()
+            side_cn = "多" if side in {"BUY", "LONG"} else ("空" if side in {"SELL", "SHORT"} else side)
+            pnl = _safe_float(getattr(t, "pnl_usd", 0.0), 0.0)
+            reason = str(getattr(t, "exit_reason_cn", "") or getattr(t, "exit_reason", "") or "")
+            last_lines.append(f"- {side_cn} {pnl:+.2f}U  {reason or '—'}  {_short_ts(oa)}→{_short_ts(ca)}")
+        s1 = f"{coin} 今日：{len(trades_today)} 笔，PnL合计 {pnl_sum:+.2f}U"
+        if int(en.get("total") or 0) <= 0:
+            s2 = (
+                "开仓审计：当日该币种在 entry_audit.jsonl 中无记录（可能未触发 maybe_entry_audit、"
+                "引擎未跑、或成交为补账/非本路径）。含义是「没有审计行」，不要解读为 score=0。"
+            )
+        else:
+            s2 = (
+                f"开仓审计：total {en.get('total')}（最近 {en.get('last_ts','—')} "
+                f"{en.get('last_category','—')} score {float(en.get('last_score') or 0.0):.0f} "
+                f"BTC:{en.get('btc_bias','—')} {coin}:{en.get('sym_bias','—')}）"
+            )
+        last_sl = str(sl.get("last_decision") or "").upper().strip()
+        last_tp = str(tp.get("last_decision") or "").upper().strip()
+        dec_map = {"KEEP": "放行", "TIGHTEN": "收紧", "EXIT": "退出"}
+        s3 = (
+            f"止损审计：放行 {sl.get('KEEP')} / 收紧 {sl.get('TIGHTEN')} / 退出 {sl.get('EXIT')} / total {sl.get('total')}"
+            f"（最近 {sl.get('last_ts','—')} step {sl.get('last_step','—')} {dec_map.get(last_sl,'未知')} BTC:{sl.get('btc_bias','—')} {coin}:{sl.get('sym_bias','—')}）"
+        )
+        s4 = (
+            f"止盈监控：放行 {tp.get('KEEP')} / 退出 {tp.get('EXIT')} / total {tp.get('total')}"
+            f"（最近 {tp.get('last_ts','—')} step {tp.get('last_step','—')} {dec_map.get(last_tp,'未知')} BTC:{tp.get('btc_bias','—')} {coin}:{tp.get('sym_bias','—')}）"
+        )
+        recent_txt = "\n".join(last_lines) if last_lines else "- 今日暂无可用交易记录"
+        coin_trades = [t for t in (state.trades or []) if str(getattr(t, "symbol", "") or "").upper() == sym_u]
+        coin_trades.sort(key=_trade_close_ts_unix, reverse=True)
+        att_parts: list[str] = []
+        for t in coin_trades[:10]:
+            stp = str(getattr(t, "signal_type", "") or "").strip() or "(无类型)"
+            pnl = _safe_float(getattr(t, "pnl_usd", 0.0), 0.0)
+            att_parts.append(f"{stp}:{pnl:+.2f}U")
+        s5 = "最近10笔(币种)按signal_type→PnL: " + ("; ".join(att_parts) if att_parts else "无")
+        return "\n".join([s1, s2, s3, s4, "最近交易：", recent_txt, s5])
+
+    def _coin_infer_from_positions() -> str | None:
+        coins: list[str] = []
+        for sym, p in (state.exchange_positions or {}).items():
+            try:
+                qty = float(getattr(p, "quantity", 0.0) or 0.0)
+            except Exception:
+                qty = 0.0
+            if abs(qty) <= 1e-12:
+                continue
+            s = str(sym or "").upper().replace("USDT", "").strip()
+            if s:
+                coins.append(s)
+        if len(coins) == 1:
+            return coins[0]
+        return None
+
+    def _text_has_optimize_intent(t: str) -> bool:
+        tl = str(t or "")
+        return any(k in tl for k in ["优化", "调参", "跑30天", "跑 30 天", "30d优化", "30天优化", "搜参"])
+
+    def _parse_iters(t: str) -> int:
+        tl = str(t or "").lower()
+        for key in ["iters", "iter", "迭代"]:
+            if key in tl:
+                try:
+                    tail = tl.split(key, 1)[1]
+                    digits = ""
+                    for ch in tail:
+                        if ch.isdigit():
+                            digits += ch
+                        elif digits:
+                            break
+                    if digits:
+                        v = int(digits)
+                        return max(50, min(2000, v))
+                except Exception:
+                    pass
+        digits = ""
+        for ch in str(t or ""):
+            if ch.isdigit():
+                digits += ch
+            elif digits:
+                break
+        if digits:
+            try:
+                v = int(digits)
+                if v >= 50:
+                    return max(50, min(2000, v))
+            except Exception:
+                pass
+        return 300
+
+    def _parse_opt_scope(t: str) -> str:
+        tl = str(t or "")
+        if any(k in tl for k in ["24币", "全池", "跑24", "run24"]):
+            return "run24"
+        if any(k in tl for k in ["交易链", "上链", "上线", "chain"]):
+            return "chain"
+        return "chain"
+
+    def _opt_sync_requested(t: str) -> bool:
+        tl = str(t or "")
+        return any(k in tl for k in ["同步", "上链", "上线", "写入strategy_paths", "写入 strategy_paths"])
+
+    def _opt_sync_only(t: str) -> bool:
+        tl = str(t or "")
+        return any(k in tl for k in ["仅同步", "只同步", "sync-only", "sync only"])
+
+    def _opt_force(t: str) -> bool:
+        tl = str(t or "")
+        return any(k in tl for k in ["强制", "force"])
+
+    def _opt_restart_after_sync(t: str) -> bool:
+        tl = str(t or "")
+        return any(k in tl for k in ["重启", "立即生效", "restart"])
+
+    def _strip_leading_ctx_tag(t: str) -> str:
+        s = str(t or "").strip()
+        if s.startswith("[") and "]" in s[:24]:
+            return s.split("]", 1)[1].strip()
+        return s
+
+    def _text_has_pipeline_intent(t: str) -> bool:
+        tl = str(t or "")
+        return any(k in tl for k in ["跑全套", "全套", "日编排", "pipeline", "四模块", "策略链全套"])
+
+    def _text_has_replay_intent(t: str) -> bool:
+        tl = str(t or "")
+        return any(k in tl for k in ["回放", "对齐", "parity"])
+
+    def _text_has_loser_intent(t: str) -> bool:
+        tl = str(t or "")
+        return any(k in tl for k in ["亏损复盘", "亏损", "loser"])
+
+    def _text_has_factor_intent(t: str) -> bool:
+        tl = str(t or "")
+        return any(k in tl for k in ["因子库", "标签库", "k线库", "K线", "因子", "标签"])
+
+    def _factor_full_requested(t: str) -> bool:
+        tl = str(t or "")
+        return any(k in tl for k in ["全量", "重算", "full", "rebuild"])
+
+    def _factor_full_confirmed(t: str) -> bool:
+        return "REBUILD" in str(t or "").upper()
+
+    def _run_coin_review(*, coin: str, user_msg: str, image_paths: list[Path] | None = None) -> str:
+        try:
+            facts = _coin_review_reply(coin)
+        except Exception as e:
+            return f"汇总本地交易/审计数据失败：{type(e).__name__}: {e}"
+        if not (facts or "").strip():
+            facts = f"（{coin} 暂无可用当日事实摘要）"
+        if not _dashboard_hermes_llm_enabled():
+            return facts
+        narrative = ""
+        try:
+            prior_r = _hermes_hub_prior_for_llm(history)
+            with st.spinner("Hermes 正在执行复盘：汇总成交与审计，并调用大模型生成解读…"):
+                narrative = _hermes_llm_review_narrative(
+                    user_msg=user_msg,
+                    coin=coin,
+                    fact_sheet=facts,
+                    prior_transcript=prior_r,
+                    timeout_sec=75,
+                    image_paths=image_paths,
+                )
+        except Exception as e:
+            return (
+                facts
+                + "\n\n---\n（大模型调用异常，已保留事实表）\n"
+                + f"{type(e).__name__}: {e}"
+            )
+        if (narrative or "").strip():
+            return narrative.strip()
+        try:
+            last_err = str(st.session_state.get("hermes_last_llm_error") or "").strip()
+        except Exception:
+            last_err = ""
+        if last_err:
+            return facts + "\n\n---\n（大模型未返回正文；上为事实表。）\n" + last_err
+        return (
+            facts
+            + "\n\n---\n（大模型未返回正文：请检查 BAI_API_KEY、代理与网络；上为事实表。）"
+        )
+
+    def _handle_chat(text: str, image_uploads: Any = None) -> None:
+        paths = _persist_hermes_uploaded_images(image_uploads)
+        try:
+            t1 = str(text or "").strip()
+            if not t1 and not paths:
+                return
+            if not t1:
+                t1 = "（用户仅发送附图，请结合图片与当前中台上下文作答。）"
+            t_plain = _strip_leading_ctx_tag(t1)
+            if history:
+                last = history[-1]
+                if str(last.get("role") or last.get("from") or "") in {"user", "human"}:
+                    last_txt = str(last.get("text") or last.get("content") or "").strip()
+                    last_ts = _safe_float(last.get("ts"), 0.0)
+                    if last_txt == t1 and (time.time() - last_ts) < 12.0:
+                        return
+            _append_chat("user", t1, image_count=len(paths))
+            cmd = _parse_hermes_chat_command(t1)
+            if cmd is not None:
+                mode, reason = cmd
+                try:
+                    write_event_state(
+                        EventState(
+                            mode=mode,
+                            execution_mode="manual",
+                            requested_by="hermes_chat",
+                            reason=str(reason)[:400],
+                            updated_at=time.time(),
+                            status="requested",
+                            message="via_hermes_chat",
+                        ),
+                        state_dir=STATE_DIR,
+                    )
+                    extra = ""
+                    if paths:
+                        extra = "（本条事件指令未使用附图；附图已丢弃。）"
+                    _append_chat("assistant", f"已下发：{mode}（原因：{reason}）{extra}".strip())
+                except Exception as e:
+                    _append_chat("assistant", f"下发失败：{e}")
+            elif _text_has_pipeline_intent(t_plain):
+                cmd2 = [sys.executable, "scripts/run_strategy_chain_daily_pipeline.py"]
+                if _dashboard_hermes_llm_enabled():
+                    cmd2.append("--use-llm")
+                launched = _launch_bg_job(job="strategy_chain_pipeline_chat", cmd=cmd2)
+                if launched.get("ok"):
+                    _append_chat("assistant", "已启动：策略链日编排（因子库+回放对齐+亏损复盘）。30d优化默认不包含；如需请明确说“跑30d优化”。")
+                else:
+                    _append_chat("assistant", f"启动失败：{launched.get('error') or 'unknown'}")
+            elif _text_has_factor_intent(t_plain) and any(k in t_plain for k in ["运行", "日更", "更新", "跑"]):
+                if _factor_full_requested(t_plain) and (not _factor_full_confirmed(t_plain)):
+                    _append_chat("assistant", "收到“全量重算”请求。为避免误触发：请在对话里追加 REBUILD 作为二次确认。")
+                    return
+                cmd2 = [sys.executable, "scripts/run_daily_kline_factor_library.py"]
+                if _factor_full_requested(t_plain) and _factor_full_confirmed(t_plain):
+                    cmd2.append("--full-rebuild")
+                launched = _launch_bg_job(job="kline_factor_library_chat", cmd=cmd2)
+                if launched.get("ok"):
+                    _append_chat("assistant", "已启动：K线因子库日更。结果将写入 outputs/kline_factor_library/latest.json")
+                else:
+                    _append_chat("assistant", f"启动失败：{launched.get('error') or 'unknown'}")
+            elif _text_has_replay_intent(t_plain) and any(k in t_plain for k in ["运行", "跑", "执行", "开始"]):
+                cmd2 = [sys.executable, "scripts/strategy_chain_replay_24h_hermes.py"]
+                if _dashboard_hermes_llm_enabled():
+                    cmd2.append("--use-llm")
+                launched = _launch_bg_job(job="replay_24h_chat", cmd=cmd2)
+                if launched.get("ok"):
+                    _append_chat("assistant", "已启动：24h 回放对齐。结果将写入 outputs/strategy_chain_replay_24h/latest.json")
+                else:
+                    _append_chat("assistant", f"启动失败：{launched.get('error') or 'unknown'}")
+            elif _text_has_loser_intent(t_plain) and any(k in t_plain for k in ["运行", "跑", "执行", "开始"]):
+                cmd2 = [sys.executable, "scripts/hermes_daily_loser_review.py"]
+                if _dashboard_hermes_llm_enabled():
+                    cmd2.append("--use-llm")
+                launched = _launch_bg_job(job="loser_review_chat", cmd=cmd2)
+                if launched.get("ok"):
+                    _append_chat("assistant", "已启动：每日亏损复盘。结果将写入 outputs/hermes_daily_loser_review/latest.json")
+                else:
+                    _append_chat("assistant", f"启动失败：{launched.get('error') or 'unknown'}")
+            elif _text_has_optimize_intent(t1):
+                coin = _coin_from_text(t1)
+                scope = _parse_opt_scope(t1)
+                iters = _parse_iters(t1)
+                sync_only = _opt_sync_only(t1)
+                sync = _opt_sync_requested(t1)
+                if sync_only:
+                    _append_chat(
+                        "assistant",
+                        "收到「仅同步」请求。为避免误上链：对话入口不会直接写入 strategy_paths.json。"
+                        "请到「策略链 → MODULE 03」勾选确认并点击「仅同步」。",
+                    )
+                    return
+                cmd2 = [sys.executable, "scripts/run_coin_optimize_30d.py"]
+                cmd2 += ["--scope", scope, "--iters", str(int(iters))]
+                if coin:
+                    cmd2 += ["--coin", coin]
+                if _dashboard_hermes_llm_enabled():
+                    cmd2.append("--use-llm")
+                launched = _launch_bg_job(job="coin_optimize_chat", cmd=cmd2)
+                try:
+                    hub_state = _load_hub_state()
+                    hub_state["coin_opt_chat_launch"] = launched
+                    hub_state["coin_opt_chat_launch_ts"] = time.time()
+                    _save_hub_state(hub_state)
+                except Exception:
+                    pass
+                if launched.get("ok"):
+                    who = coin or ("24币" if scope == "run24" else "交易链币种")
+                    extra = "（未同步上链）"
+                    if sync:
+                        extra = "（已生成报告但未同步上链：请到「策略链 → MODULE 03」手工确认后再同步）"
+                    _append_chat("assistant", f"已启动：{who} 30d优化（iters={iters}）{extra}。结果将写入 outputs/coin_optimize_30d/latest.json")
+                else:
+                    _append_chat("assistant", f"启动失败：{launched.get('error') or 'unknown'}")
+            elif _text_has_review_intent(t1):
+                c = _coin_from_text(t1) or _coin_infer_from_positions()
+                if not c:
+                    _append_chat(
+                        "assistant",
+                        "无法执行复盘：请直接在话里写明币种（例如「复盘 TIA」）。"
+                        "若当前交易所侧有且仅有一个持仓，也会自动对该币复盘；多仓并存时请点名币种。",
+                    )
+                else:
+                    _append_chat(
+                        "assistant",
+                        _run_coin_review(coin=c, user_msg=t1, image_paths=paths or None),
+                    )
+            else:
+                if _dashboard_hermes_llm_enabled():
+                    ctx = _hermes_hub_context_lines(state, run_env)
+                    prior = _hermes_hub_prior_for_llm(history)
+                    with st.spinner("Hermes 正在推理…"):
+                        ans = _hermes_llm_general_reply(
+                            user_msg=t1,
+                            context_text=ctx,
+                            cmd_help="恢复正常 / 监控模式 / 强制做多 / 强制做空 / 紧急平仓",
+                            prior_transcript=prior,
+                            timeout_sec=60,
+                            image_paths=paths or None,
+                        )
+                    if ans.strip():
+                        _append_chat("assistant", ans.strip())
+                    else:
+                        last_err = ""
+                        try:
+                            last_err = str(st.session_state.get("hermes_last_llm_error") or "").strip()
+                        except Exception:
+                            last_err = ""
+                        extra = ("\n\n---\n" + last_err) if last_err else ""
+                        _append_chat(
+                            "assistant",
+                            f"模型未返回正文（网络/代理/Key 或限流）。可稍后重试。\n\n"
+                            + _hermes_fallback_without_llm(
+                                t1,
+                                "恢复正常 / 监控模式 / 强制做多 / 强制做空 / 紧急平仓",
+                            ),
+                        )
+                        if extra:
+                            _append_chat("assistant", extra.strip())
+                else:
+                    _append_chat(
+                        "assistant",
+                        _hermes_fallback_without_llm(
+                            t1,
+                            "恢复正常 / 监控模式 / 强制做多 / 强制做空 / 紧急平仓",
+                        ),
+                    )
+        except Exception as e:
+            tb = traceback.format_exc()
+            _append_chat(
+                "assistant",
+                "Hermes 处理这条消息时内部出错（不是「不回复」，而是被打断了）。\n\n"
+                f"{type(e).__name__}: {e}\n\n```\n{tb[-2200:]}\n```",
+            )
+        finally:
+            _cleanup_hermes_temp_paths(paths)
+        st.rerun()
+
+    return _append_chat, _handle_chat, _run_coin_review
+
+
+def render_hermes_shared_chat_column(
+    *,
+    history: list[dict[str, Any]],
+    handle_chat: Callable[..., None],
+    widget_prefix: str,
+    viewport_px: int,
+    compact_captions: bool = False,
+) -> None:
+    """气泡 + 输入区；widget_prefix 区分策略链(hub)与交易链(trade_tc) 等，避免 Streamlit key 冲突。"""
+    st.markdown('<div class="section-header">Hermes 对话</div>', unsafe_allow_html=True)
+    if compact_captions:
+        st.caption("与策略链共用 `hermes_chat_history.jsonl`；事件指令与复盘逻辑一致。")
+    else:
+        st.caption(
+            "布局 rev:native440 — 消息区为固定高度内滚动，附图与输入框在其下方。"
+            "若看不到本行说明，请**完全停止**当前 Streamlit 进程后，在本仓库执行 "
+            "`streamlit run dashboard/app.py`（勿指向其它目录的同名文件）。"
+        )
+        st.caption(
+            "上下文已注入归因摘要、当日已平仓路径回落、成本假设与拒单/执行事件频次；先对照「分工」口径再提问。统计 edge 用右侧回测；持续亏损优先查信号/成本/杠杆/regime。"
+        )
+    if history:
+        chunks: list[tuple[str, str, str]] = []
+        for m in history[-120:]:
+            role = str(m.get("role") or m.get("from") or "assistant")
+            who = "你" if role in {"user", "human"} else "Hermes"
+            ic = int(_safe_int(m.get("image_count"), 0))
+            if ic > 0 and who == "你":
+                who = f"你 · {ic}图"
+            ts = _short_ts(_safe_float(m.get("ts"), 0.0))
+            raw = str(m.get("text") or m.get("content") or "")
+            txt = raw.strip()
+            if txt:
+                chunks.append((ts, who, txt))
+        if chunks:
+            _hermes_strategy_hub_render_transcript(chunks, viewport_px=int(viewport_px))
+        else:
+            st.caption("暂无有效消息（记录为空或仅空白）。")
+    else:
+        st.info("暂无对话记录。")
+
+    st.markdown(
+        '<div id="hermes-hub-composer-anchor" style="height:1px;margin:0;padding:0;"></div>',
+        unsafe_allow_html=True,
+    )
+    hub_image_files = st.file_uploader(
+        "附图（可选，≤6 张，单张 ≤4MB）",
+        type=["png", "jpg", "jpeg", "webp", "gif"],
+        accept_multiple_files=True,
+        key=f"{widget_prefix}_hermes_image_upload",
+        help="与下方文字一并发送；大模型将尽量结合截图分析。",
+        label_visibility="visible",
+    )
+    with st.form(f"{widget_prefix}_chat_form", clear_on_submit=True):
+        fin, fbtn = st.columns([5, 1], gap="small")
+        with fin:
+            t0 = st.text_input(
+                "输入",
+                key=f"{widget_prefix}_chat_input",
+                placeholder="文字说明 + 可选上方附图；支持「复盘 币种」与自然语言问答。",
+                label_visibility="collapsed",
+            )
+        with fbtn:
+            submitted = st.form_submit_button("发送", use_container_width=True)
+    if submitted:
+        handle_chat(t0, image_uploads=hub_image_files)
+
+
+def render_trade_chain_hermes_chat_expander(state: DashboardState) -> None:
+    """交易链 K 线/回放之上：折叠块内 Hermes，与策略链共用 jsonl 与处理逻辑。"""
+    run_env_path = STATE_DIR / "run_env.json"
+    run_env_tc = _read_json_file(run_env_path) if run_env_path.exists() else None
+    history_path = STATE_DIR / "hermes_chat_history.jsonl"
+    legacy_path = STATE_DIR / "hermes_chat_history.json"
+    hist: list[dict[str, Any]] = []
+    if history_path.exists():
+        hist = _read_jsonl_tail(history_path, limit=400)
+    elif legacy_path.exists():
+        raw = _read_json_file(legacy_path)
+        if isinstance(raw, list):
+            hist = [x for x in raw if isinstance(x, dict)][-400:]
+    _append_tc, _handle_tc, _ = _hermes_hub_make_chat_handlers(state, run_env_tc, history_path, hist)
+    with st.expander("Hermes 对话（与策略链共用 hermes_chat_history.jsonl）", expanded=False):
+        render_hermes_shared_chat_column(
+            history=hist,
+            handle_chat=_handle_tc,
+            widget_prefix="trade_tc",
+            viewport_px=360,
+            compact_captions=True,
+        )
+
+
 def render_chain_panels(state: DashboardState) -> None:
     selected = st.session_state.get("top_area_selected", "交易链")
     if selected == "资金链":
@@ -4617,6 +6865,23 @@ def render_chain_panels(state: DashboardState) -> None:
         rows_cfg, cfg_by_sym = _load_strategy_cfg_rows(symbols=sym_list, cfg_dir=cfg_dir)
 
     if selected == "交易链":
+        _render_positions_book_banner(state)
+        try:
+            ext = []
+            agent_set = set((state.agents or {}).keys())
+            for sym, p in (state.exchange_positions or {}).items():
+                try:
+                    qty = float(getattr(p, "quantity", 0.0) or 0.0)
+                except Exception:
+                    qty = 0.0
+                if abs(qty) <= 1e-12:
+                    continue
+                if sym not in agent_set:
+                    ext.append(sym)
+            if ext:
+                st.warning(f"检测到交易所持仓未被系统接管（可能是手工单/断线回填/漏加币种）：{', '.join([s.replace('USDT','') for s in ext])}")
+        except Exception:
+            pass
         if state.exchange_positions:
             rows: list[dict[str, Any]] = []
             for sym, p in state.exchange_positions.items():
@@ -4650,6 +6915,9 @@ def render_chain_panels(state: DashboardState) -> None:
                 st.info("交易所侧无持仓（exchange_positions 为空或数量为 0）")
         else:
             st.info("暂无交易所侧持仓快照（exchange_positions 为空）")
+
+        # ── 今日结论卡（Gate 流水线产物） ──
+        _render_daily_conclusion_card()
 
         with st.expander("交易区/允许开仓", expanded=False):
             allow_path = STATE_DIR / "open_allow_symbols.json"
@@ -4725,16 +6993,7 @@ def render_chain_panels(state: DashboardState) -> None:
                     st.json(rows4)
 
     else:
-        latest_verify_path = _ROOT / "docs" / "baselines" / "daily_verify" / "latest.json"
-        latest_verify = _read_json_file(latest_verify_path) if latest_verify_path.exists() else None
-        latest_data_sync_path = _ROOT / "docs" / "baselines" / "data_sync_latest.json"
-        latest_data_sync = _read_json_file(latest_data_sync_path) if latest_data_sync_path.exists() else None
-        latest_grid_path = _ROOT / "docs" / "baselines" / "grid_daily" / "latest.json"
-        latest_grid = _read_json_file(latest_grid_path) if latest_grid_path.exists() else None
-        latest_backrun_path = _ROOT / "outputs" / "2y_portfolio" / "latest.json"
-        latest_backrun = _read_json_file(latest_backrun_path) if latest_backrun_path.exists() else None
-        hub_ui_state = _load_hub_state()
-
+        run_env_sc = run_env if isinstance(run_env, dict) else {}
         history_path = STATE_DIR / "hermes_chat_history.jsonl"
         legacy_path = STATE_DIR / "hermes_chat_history.json"
         history: list[dict[str, Any]] = []
@@ -4744,697 +7003,22 @@ def render_chain_panels(state: DashboardState) -> None:
             raw = _read_json_file(legacy_path)
             if isinstance(raw, list):
                 history = [x for x in raw if isinstance(x, dict)][-400:]
-
-        cmd_help = "恢复正常 / 监控模式 / 强制做多 / 强制做空 / 紧急平仓"
-
-        def _append_chat(role: str, text: str, *, image_count: int = 0) -> None:
-            body = str(text or "").strip()
-            if role == "assistant" and not body:
-                body = "（Hermes 未生成可见正文，请重试或查看终端日志。）"
-            rec: dict[str, Any] = {
-                "ts": time.time(),
-                "msg_id": uuid.uuid4().hex,
-                "role": role,
-                "text": body,
-            }
-            if int(image_count or 0) > 0:
-                rec["image_count"] = int(image_count)
-            _append_jsonl(history_path, rec)
-
-        def _coin_from_text(t: str) -> str | None:
-            tl = str(t or "").upper()
-            run24 = [str(c).upper() for c in RUN24_COINS if c]
-            run24.sort(key=len, reverse=True)
-            for c in run24:
-                if c in tl:
-                    return c
-            extra = ["BTC", "ETH", "SOL", "XRP", "LTC", "ADA", "TIA", "RENDER", "WLD", "HYPE", "SUI", "FET", "ORDI", "AAVE"]
-            extra.sort(key=len, reverse=True)
-            for c in extra:
-                if c in tl:
-                    return c
-            return None
-
-        def _audit_counts_today(*, coin: str, kind: str) -> dict[str, Any]:
-            p = STATE_DIR / "hermes_audit" / ("stoploss_audit.jsonl" if kind == "sl" else "takeprofit_audit.jsonl")
-            items = _read_jsonl_tail(p, limit=4000) if p.exists() else []
-            today0 = datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
-            day_start = float(today0.timestamp())
-            coin_u = str(coin).upper()
-            sel = [it for it in items if str(it.get("coin") or "").upper() == coin_u and _safe_float(it.get("ts"), 0.0) >= day_start]
-            d = {"total": len(sel), "KEEP": 0, "TIGHTEN": 0, "EXIT": 0}
-            for it in sel:
-                dec = str(it.get("decision") or "").upper().strip()
-                if dec in d:
-                    d[dec] = int(d.get(dec) or 0) + 1
-            last = sel[-1] if sel else None
-            if isinstance(last, dict):
-                d["last_ts"] = _ts_fmt(_safe_float(last.get("ts"), 0.0))
-                d["last_step"] = int(_safe_float(last.get("step_pct"), 0.0))
-                d["last_decision"] = str(last.get("decision") or "").upper()
-                mc = last.get("market_context") if isinstance(last.get("market_context"), dict) else {}
-                snap = last.get("snapshot") if isinstance(last.get("snapshot"), dict) else {}
-                d["btc_bias"] = _trend_cn(str((mc.get("btc_trend_bias") or snap.get("btc_trend_bias") or "")).upper())
-                d["sym_bias"] = _trend_cn(str((mc.get("symbol_bias") or snap.get("symbol_bias") or "")).upper())
-            return d
-
-        def _entry_audit_counts_today(*, coin: str) -> dict[str, Any]:
-            p = STATE_DIR / "hermes_audit" / "entry_audit.jsonl"
-            items = _read_jsonl_tail(p, limit=4000) if p.exists() else []
-            today0 = datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
-            day_start = float(today0.timestamp())
-            coin_u = str(coin).upper()
-            sel = [it for it in items if str(it.get("coin") or "").upper() == coin_u and _safe_float(it.get("ts"), 0.0) >= day_start]
-            d = {"total": len(sel)}
-            last = sel[-1] if sel else None
-            if isinstance(last, dict):
-                cat_map = {
-                    "TREND_FOLLOW": "顺势",
-                    "COUNTER_TREND": "逆势",
-                    "RANGE_CHOP": "震荡",
-                    "BREAKOUT": "突破",
-                    "UNKNOWN": "未知",
-                }
-                d["last_ts"] = _ts_fmt(_safe_float(last.get("ts"), 0.0))
-                raw_cat = str(last.get("category") or "").upper().strip()
-                d["last_category"] = cat_map.get(raw_cat, "未知")
-                try:
-                    d["last_score"] = float(last.get("score") or 0.0)
-                except Exception:
-                    d["last_score"] = 0.0
-                snap = last.get("snapshot") if isinstance(last.get("snapshot"), dict) else {}
-                d["btc_bias"] = _trend_cn(str((snap.get("btc_trend_bias") or "")).upper())
-                d["sym_bias"] = _trend_cn(str((snap.get("symbol_bias") or "")).upper())
-            else:
-                d["last_ts"] = "—"
-                d["last_category"] = "—"
-                d["last_score"] = None
-                d["btc_bias"] = "—"
-                d["sym_bias"] = "—"
-            return d
-
-        def _coin_review_reply(coin: str) -> str:
-            today0 = datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
-            day_start = float(today0.timestamp())
-            sym_u = f"{coin}USDT"
-            trades_today = []
-            for t in (state.trades or []):
-                sym = str(getattr(t, "symbol", "") or "").upper()
-                if sym != sym_u:
-                    continue
-                oa = _safe_float(getattr(t, "opened_at", 0.0), 0.0)
-                ca = _safe_float(getattr(t, "closed_at", 0.0), 0.0)
-                if oa > 1_000_000_000_000:
-                    oa = oa / 1000.0
-                if ca > 1_000_000_000_000:
-                    ca = ca / 1000.0
-                if max(oa, ca) >= day_start:
-                    trades_today.append((oa, ca, t))
-            trades_today.sort(key=lambda x: float(x[0] or 0.0), reverse=True)
-            pnl_sum = 0.0
-            for _, __, t in trades_today:
-                pnl_sum += _safe_float(getattr(t, "pnl_usd", 0.0), 0.0)
-            en = _entry_audit_counts_today(coin=coin)
-            sl = _audit_counts_today(coin=coin, kind="sl")
-            tp = _audit_counts_today(coin=coin, kind="tp")
-            last_lines = []
-            for oa, ca, t in trades_today[:3]:
-                side = str(getattr(t, "side", "") or "").upper()
-                side_cn = "多" if side in {"BUY", "LONG"} else ("空" if side in {"SELL", "SHORT"} else side)
-                pnl = _safe_float(getattr(t, "pnl_usd", 0.0), 0.0)
-                reason = str(getattr(t, "exit_reason_cn", "") or getattr(t, "exit_reason", "") or "")
-                last_lines.append(f"- {side_cn} {pnl:+.2f}U  {reason or '—'}  {_short_ts(oa)}→{_short_ts(ca)}")
-            s1 = f"{coin} 今日：{len(trades_today)} 笔，PnL合计 {pnl_sum:+.2f}U"
-            if int(en.get("total") or 0) <= 0:
-                s2 = (
-                    "开仓审计：当日该币种在 entry_audit.jsonl 中无记录（可能未触发 maybe_entry_audit、"
-                    "引擎未跑、或成交为补账/非本路径）。含义是「没有审计行」，不要解读为 score=0。"
-                )
-            else:
-                s2 = (
-                    f"开仓审计：total {en.get('total')}（最近 {en.get('last_ts','—')} "
-                    f"{en.get('last_category','—')} score {float(en.get('last_score') or 0.0):.0f} "
-                    f"BTC:{en.get('btc_bias','—')} {coin}:{en.get('sym_bias','—')}）"
-                )
-            last_sl = str(sl.get("last_decision") or "").upper().strip()
-            last_tp = str(tp.get("last_decision") or "").upper().strip()
-            dec_map = {"KEEP": "放行", "TIGHTEN": "收紧", "EXIT": "退出"}
-            s3 = (
-                f"止损审计：放行 {sl.get('KEEP')} / 收紧 {sl.get('TIGHTEN')} / 退出 {sl.get('EXIT')} / total {sl.get('total')}"
-                f"（最近 {sl.get('last_ts','—')} step {sl.get('last_step','—')} {dec_map.get(last_sl,'未知')} BTC:{sl.get('btc_bias','—')} {coin}:{sl.get('sym_bias','—')}）"
-            )
-            s4 = (
-                f"止盈监控：放行 {tp.get('KEEP')} / 退出 {tp.get('EXIT')} / total {tp.get('total')}"
-                f"（最近 {tp.get('last_ts','—')} step {tp.get('last_step','—')} {dec_map.get(last_tp,'未知')} BTC:{tp.get('btc_bias','—')} {coin}:{tp.get('sym_bias','—')}）"
-            )
-            recent_txt = "\n".join(last_lines) if last_lines else "- 今日暂无可用交易记录"
-            coin_trades = [t for t in (state.trades or []) if str(getattr(t, "symbol", "") or "").upper() == sym_u]
-            coin_trades.sort(key=_trade_close_ts_unix, reverse=True)
-            att_parts: list[str] = []
-            for t in coin_trades[:10]:
-                stp = str(getattr(t, "signal_type", "") or "").strip() or "(无类型)"
-                pnl = _safe_float(getattr(t, "pnl_usd", 0.0), 0.0)
-                att_parts.append(f"{stp}:{pnl:+.2f}U")
-            s5 = "最近10笔(币种)按signal_type→PnL: " + ("; ".join(att_parts) if att_parts else "无")
-            return "\n".join([s1, s2, s3, s4, "最近交易：", recent_txt, s5])
-
-        def _coin_infer_from_positions() -> str | None:
-            coins: list[str] = []
-            for sym, p in (state.exchange_positions or {}).items():
-                try:
-                    qty = float(getattr(p, "quantity", 0.0) or 0.0)
-                except Exception:
-                    qty = 0.0
-                if abs(qty) <= 1e-12:
-                    continue
-                s = str(sym or "").upper().replace("USDT", "").strip()
-                if s:
-                    coins.append(s)
-            if len(coins) == 1:
-                return coins[0]
-            return None
-
-        def _run_coin_review(*, coin: str, user_msg: str, image_paths: list[Path] | None = None) -> str:
-            try:
-                facts = _coin_review_reply(coin)
-            except Exception as e:
-                return f"汇总本地交易/审计数据失败：{type(e).__name__}: {e}"
-            if not (facts or "").strip():
-                facts = f"（{coin} 暂无可用当日事实摘要）"
-            if not _dashboard_hermes_llm_enabled():
-                return facts
-            narrative = ""
-            try:
-                prior_r = _hermes_hub_prior_for_llm(history)
-                with st.spinner("Hermes 正在执行复盘：汇总成交与审计，并调用大模型生成解读…"):
-                    narrative = _hermes_llm_review_narrative(
-                        user_msg=user_msg,
-                        coin=coin,
-                        fact_sheet=facts,
-                        prior_transcript=prior_r,
-                        timeout_sec=75,
-                        image_paths=image_paths,
-                    )
-            except Exception as e:
-                return (
-                    facts
-                    + "\n\n---\n（大模型调用异常，已保留事实表）\n"
-                    + f"{type(e).__name__}: {e}"
-                )
-            if (narrative or "").strip():
-                return narrative.strip()
-            return (
-                facts
-                + "\n\n---\n（大模型未返回正文：请检查 DEEPSEEK_API_KEY、代理与网络；上为事实表。）"
-            )
-
-        def _handle_chat(text: str, image_uploads: Any = None) -> None:
-            paths = _persist_hermes_uploaded_images(image_uploads)
-            try:
-                t1 = str(text or "").strip()
-                if not t1 and not paths:
-                    return
-                if not t1:
-                    t1 = "（用户仅发送附图，请结合图片与当前中台上下文作答。）"
-                # 防止连点发送/重复提交同一条（约 12s 内相同用户文只处理一次）
-                if history:
-                    last = history[-1]
-                    if str(last.get("role") or last.get("from") or "") in {"user", "human"}:
-                        last_txt = str(last.get("text") or last.get("content") or "").strip()
-                        last_ts = _safe_float(last.get("ts"), 0.0)
-                        if last_txt == t1 and (time.time() - last_ts) < 12.0:
-                            return
-                _append_chat("user", t1, image_count=len(paths))
-                cmd = _parse_hermes_chat_command(t1)
-                if cmd is not None:
-                    mode, reason = cmd
-                    try:
-                        write_event_state(
-                            EventState(
-                                mode=mode,
-                                execution_mode="manual",
-                                requested_by="hermes_chat",
-                                reason=str(reason)[:400],
-                                updated_at=time.time(),
-                                status="requested",
-                                message="via_hermes_chat",
-                            ),
-                            state_dir=STATE_DIR,
-                        )
-                        extra = ""
-                        if paths:
-                            extra = "（本条事件指令未使用附图；附图已丢弃。）"
-                        _append_chat("assistant", f"已下发：{mode}（原因：{reason}）{extra}".strip())
-                    except Exception as e:
-                        _append_chat("assistant", f"下发失败：{e}")
-                elif _text_has_review_intent(t1):
-                    c = _coin_from_text(t1) or _coin_infer_from_positions()
-                    if not c:
-                        _append_chat(
-                            "assistant",
-                            "无法执行复盘：请直接在话里写明币种（例如「复盘 TIA」）。"
-                            "若当前交易所侧有且仅有一个持仓，也会自动对该币复盘；多仓并存时请点名币种。",
-                        )
-                    else:
-                        _append_chat(
-                            "assistant",
-                            _run_coin_review(coin=c, user_msg=t1, image_paths=paths or None),
-                        )
-                else:
-                    if _dashboard_hermes_llm_enabled():
-                        ctx = _hermes_hub_context_lines(state, run_env)
-                        prior = _hermes_hub_prior_for_llm(history)
-                        with st.spinner("Hermes 正在推理…"):
-                            ans = _hermes_llm_general_reply(
-                                user_msg=t1,
-                                context_text=ctx,
-                                cmd_help=cmd_help,
-                                prior_transcript=prior,
-                                timeout_sec=60,
-                                image_paths=paths or None,
-                            )
-                        if ans.strip():
-                            _append_chat("assistant", ans.strip())
-                        else:
-                            _append_chat(
-                                "assistant",
-                                f"模型未返回正文（网络/代理/Key 或限流）。可稍后重试。\n\n"
-                                + _hermes_fallback_without_llm(t1, cmd_help),
-                            )
-                    else:
-                        _append_chat("assistant", _hermes_fallback_without_llm(t1, cmd_help))
-            except Exception as e:
-                tb = traceback.format_exc()
-                _append_chat(
-                    "assistant",
-                    "Hermes 处理这条消息时内部出错（不是「不回复」，而是被打断了）。\n\n"
-                    f"{type(e).__name__}: {e}\n\n```\n{tb[-2200:]}\n```",
-                )
-            finally:
-                _cleanup_hermes_temp_paths(paths)
-            st.rerun()
-
-        with st.expander("策略链分工：想清楚 · 对齐口径 · 统计交给回测", expanded=False):
-            st.markdown(
-                """
-**可测量闭环（越来越强）**  
-优先把 **输入质量** 做满（持仓、事件、当日 Hermes 执行计数、开关口径、**最近成交按 signal_type 的归因摘要**、**当日已平仓累计路径上的最大回落**、**费率/滑点假设**、当日信号执行/拒单、执行事件频次），再要模型输出；**不靠只堆参数**。
-
-**想清楚（交给 Hermes 对话）**  
-用自然语言把问题说完整；可先问「今天执行了多少次提前止损/止盈」等事实，再要判断。可附图。
-
-**建议权 vs 执行权**  
-- **建议权**：Hermes 用上下文事实把 **「若…则…」** 说清楚（例如某类事件后缩小仓位或暂停开仓），并帮你们 **归类** 问题出在信号、成本、杠杆、regime 哪一类。  
-- **执行权**：事件按钮 / V5 引擎；Hermes **不替你们改 alpha**。  
-- 若将来允许 **「建议→自动生效」**：必须带 **影子回放、限额、人工确认**，否则易与主策略打架。
-
-**对齐口径（本页与上下文已统一）**  
-- `V5_HERMES_STOPLOSS_ENABLE` / `TAKEPROFIT_ENABLE`：**审计/监控开关**（1/0），**不是**「今天已执行几笔」。  
-- `TODAY_HERMES_EXECUTED`：**当日已落地**的 Hermes 动作次数（以执行事件 `reason` 中 `src=hermes_*` 为准），与「交易链」Hermes 顶栏同一口径。  
-- **断线同步**：重连后对账补记标签，盈亏仍以交易所成交为准。
-
-**和收益挂钩的方式**  
-- **离线**：用历史段做「有/无某类 Hermes 审计强度或建议记录」的粗对照，看是否压低尾部亏损或改善退出质量（右侧回放/回跑 + `docs/baselines/`）。  
-- **在线**：先度量 **执行事件、拒单、延迟、断线/同步**——把 **非交易性亏损** 压下去，净值往往更稳。
-
-**统计优势（交给数据，不交给一句聊天）**  
-用右侧 **「对齐回放」「2 年回跑」** 和 `docs/baselines/` 下产物验证；Hermes **不替代**回测结论。
-
-**减少误操作**  
-若在对话中发送「恢复正常 / 监控模式 / 强制多·空 / 紧急平仓」等关键词，同样会写 `event_state` 并由引擎消费；**紧急平仓**后果极高，务必确认后再发。
-""".strip()
-            )
-
-        cols = st.columns([5, 5], gap="small")
-        with cols[0]:
-            st.markdown('<div class="section-header">Hermes 对话</div>', unsafe_allow_html=True)
-            st.caption(
-                "布局 rev:native440 — 消息区为固定高度内滚动，附图与输入框在其下方。"
-                "若看不到本行说明，请**完全停止**当前 Streamlit 进程后，在本仓库执行 "
-                "`streamlit run dashboard/app.py`（勿指向其它目录的同名文件）。"
-            )
-            st.caption(
-                "上下文已注入归因摘要、当日已平仓路径回落、成本假设与拒单/执行事件频次；先对照「分工」口径再提问。统计 edge 用右侧回测；持续亏损优先查信号/成本/杠杆/regime。"
-            )
-            if history:
-                chunks: list[tuple[str, str, str]] = []
-                for m in history[-120:]:
-                    role = str(m.get("role") or m.get("from") or "assistant")
-                    who = "你" if role in {"user", "human"} else "Hermes"
-                    ic = int(_safe_int(m.get("image_count"), 0))
-                    if ic > 0 and who == "你":
-                        who = f"你 · {ic}图"
-                    ts = _short_ts(_safe_float(m.get("ts"), 0.0))
-                    raw = str(m.get("text") or m.get("content") or "")
-                    txt = raw.strip()
-                    if txt:
-                        chunks.append((ts, who, txt))
-                if chunks:
-                    _hermes_strategy_hub_render_transcript(chunks, viewport_px=440)
-                else:
-                    st.caption("暂无有效消息（记录为空或仅空白）。")
-            else:
-                st.info("暂无对话记录。")
-
-            st.markdown(
-                '<div id="hermes-hub-composer-anchor" style="height:1px;margin:0;padding:0;"></div>',
-                unsafe_allow_html=True,
-            )
-            hub_image_files = st.file_uploader(
-                "附图（可选，≤6 张，单张 ≤4MB）",
-                type=["png", "jpg", "jpeg", "webp", "gif"],
-                accept_multiple_files=True,
-                key="hub_hermes_image_upload",
-                help="与下方文字一并发送；大模型将尽量结合截图分析。",
-                label_visibility="visible",
-            )
-            with st.form("hub_chat_form", clear_on_submit=True):
-                fin, fbtn = st.columns([5, 1], gap="small")
-                with fin:
-                    t0 = st.text_input(
-                        "输入",
-                        key="hub_chat_input",
-                        placeholder="文字说明 + 可选上方附图；支持「复盘 币种」与自然语言问答。",
-                        label_visibility="collapsed",
-                    )
-                with fbtn:
-                    submitted = st.form_submit_button("发送", use_container_width=True)
-            if submitted:
-                _handle_chat(t0, image_uploads=hub_image_files)
-
-        with cols[1]:
-            st.markdown('<div class="section-header">策略任务</div>', unsafe_allow_html=True)
-            st.caption(
-                "统计优势：用「对齐回放 / 2 年回跑」与 baseline 报告验证；此处拉起的是后台子进程，不是聊天结论。"
-            )
-            t1, t2, t3, t4 = st.columns(4)
-            task_click: str | None = None
-            with t1:
-                if st.button(
-                    "对齐回放",
-                    use_container_width=True,
-                    key="hub_task_verify",
-                    help="后台：scripts/run_daily_strategy_chain_verification.py → docs/baselines/daily_verify/latest.json",
-                ):
-                    task_click = "daily_verify"
-            with t2:
-                if st.button(
-                    "补齐K线",
-                    use_container_width=True,
-                    key="hub_task_sync",
-                    help="后台：scripts/sync_backtest_data_daily.py → docs/baselines/data_sync_latest.json",
-                ):
-                    task_click = "data_sync_2y"
-            with t3:
-                if st.button(
-                    "2年回跑",
-                    use_container_width=True,
-                    key="hub_task_2y",
-                    help="后台：scripts/run_strategy_chain_4y.py → outputs/2y_portfolio/latest.json",
-                ):
-                    task_click = "backrun_2y_24"
-            with t4:
-                if st.button(
-                    "网格化",
-                    use_container_width=True,
-                    key="hub_task_grid",
-                    help="后台：scripts/run_daily_grid_labeling.py → docs/baselines/grid_daily/latest.json（需 baseline）",
-                ):
-                    task_click = "grid_daily"
-            if task_click:
-                if task_click == "daily_verify":
-                    res = _launch_bg_job(job="daily_verify", cmd=[sys.executable, "scripts/run_daily_strategy_chain_verification.py"])
-                    hs0 = _load_hub_state()
-                    hs0["daily_verify_manual_ts"] = float(time.time())
-                    hs0["daily_verify_manual_launch"] = res
-                    _save_hub_state(hs0)
-                    _append_chat("assistant", "已在后台执行「每日对齐回放」（子进程已拉起，不是记任务；进度看终端/日志）。")
-                elif task_click == "data_sync_2y":
-                    coins_csv = ",".join([c for c in RUN24_COINS if c])
-                    res = _launch_bg_job(job="data_sync_2y", cmd=[sys.executable, "scripts/sync_backtest_data_daily.py", "--retention-years", "2.0", "--coins", coins_csv])
-                    hs0 = _load_hub_state()
-                    hs0["data_sync_manual_ts"] = float(time.time())
-                    hs0["data_sync_manual_launch"] = res
-                    _save_hub_state(hs0)
-                    _append_chat("assistant", "已在后台执行「补齐 K 线并保留 2 年」（子进程已拉起）。")
-                elif task_click == "backrun_2y_24":
-                    start_utc = (datetime.now(tz=timezone.utc) - timedelta(days=730)).strftime("%Y-%m-%d")
-                    syms_csv = ",".join(_run24_symbols())
-                    res = _launch_bg_job(job="backrun_2y_24", cmd=[sys.executable, "scripts/run_strategy_chain_4y.py", "--start", start_utc, "--symbols", syms_csv, "--out-dir", "outputs/2y_portfolio"])
-                    hs0 = _load_hub_state()
-                    hs0["backrun_2y_manual_ts"] = float(time.time())
-                    hs0["backrun_2y_manual_launch"] = res
-                    _save_hub_state(hs0)
-                    _append_chat("assistant", f"已在后台执行「24 币 2 年回跑」（start={start_utc}，子进程已拉起）。")
-                elif task_click == "grid_daily":
-                    res = _launch_bg_job(job="grid_daily", cmd=[sys.executable, "scripts/run_daily_grid_labeling.py"])
-                    hs0 = _load_hub_state()
-                    hs0["grid_manual_ts"] = float(time.time())
-                    hs0["grid_manual_launch"] = res
-                    _save_hub_state(hs0)
-                    _append_chat("assistant", "已在后台执行「标签网格化」（子进程已拉起）。")
-                st.rerun()
-
-            st.markdown('<div class="section-header">Hermes 审计中心</div>', unsafe_allow_html=True)
-            st.caption("开仓/止损/止盈审计日志统一在此查看；支持按类/按币筛选，并可一键复盘（输出到左侧对话）。")
-
-            def _entry_cat_cn(x: str) -> str:
-                s = str(x or "").upper().strip()
-                m = {
-                    "TREND_FOLLOW": "顺势",
-                    "COUNTER_TREND": "逆势",
-                    "RANGE_CHOP": "震荡",
-                    "BREAKOUT": "突破",
-                    "UNKNOWN": "未知",
-                }
-                return m.get(s, "未知")
-
-            def _dec2_cn(x: str) -> str:
-                s = str(x or "").upper().strip()
-                m = {"KEEP": "放行", "TIGHTEN": "收紧", "EXIT": "退出"}
-                return m.get(s, "未知")
-
-            def _trend2_cn(btc_bias: str, sym_bias: str) -> str:
-                a = _trend_cn(str(btc_bias or "").upper().strip())
-                b = _trend_cn(str(sym_bias or "").upper().strip())
-                if a == "—" and b == "—":
-                    return "—"
-                return f"{a}/{b}"
-
-            open_coins: set[str] = set()
-            for sym, p in (state.exchange_positions or {}).items():
-                try:
-                    qty = float(getattr(p, "quantity", 0.0) or 0.0)
-                except Exception:
-                    qty = 0.0
-                if abs(qty) <= 1e-12:
-                    continue
-                s = str(sym or "").upper().replace("USDT", "").strip()
-                if s:
-                    open_coins.add(s)
-            for sym, snap in (state.agents or {}).items():
-                try:
-                    if not bool(getattr(snap, "position_open", False)):
-                        continue
-                except Exception:
-                    continue
-                s = str(sym or "").upper().replace("USDT", "").strip()
-                if s:
-                    open_coins.add(s)
-
-            audit_kind = st.radio(
-                "类别",
-                options=["全部", "开仓", "止损", "止盈"],
-                horizontal=True,
-                label_visibility="visible",
-                key="hub_audit_kind",
-            )
-            only_open = st.checkbox("仅当前持仓", value=True, key="hub_audit_only_open")
-            only_today = st.checkbox("仅今日", value=True, key="hub_audit_only_today")
-
-            coins_from_audit: set[str] = set(open_coins)
-            entry_path = STATE_DIR / "hermes_audit" / "entry_audit.jsonl"
-            sl_path = STATE_DIR / "hermes_audit" / "stoploss_audit.jsonl"
-            tp_path = STATE_DIR / "hermes_audit" / "takeprofit_audit.jsonl"
-            entry_items = _read_jsonl_tail(entry_path, limit=4000) if entry_path.exists() else []
-            sl_items = _read_jsonl_tail(sl_path, limit=4000) if sl_path.exists() else []
-            tp_items = _read_jsonl_tail(tp_path, limit=4000) if tp_path.exists() else []
-            for it in entry_items + sl_items + tp_items:
-                if isinstance(it, dict):
-                    c0 = str(it.get("coin") or "").upper().strip()
-                    if c0:
-                        coins_from_audit.add(c0)
-
-            coin_opts = ["全部"] + sorted([c for c in coins_from_audit if c])
-            coin_sel = st.selectbox("币种", options=coin_opts, index=0, key="hub_audit_coin")
-
-            today0 = datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
-            day_start = float(today0.timestamp())
-
-            rows_a: list[dict[str, Any]] = []
-            if audit_kind in {"全部", "开仓"}:
-                for it in entry_items:
-                    if not isinstance(it, dict):
-                        continue
-                    coin0 = str(it.get("coin") or "").upper().strip()
-                    if not coin0:
-                        continue
-                    ts0 = _safe_float(it.get("ts"), 0.0)
-                    if only_today and ts0 < day_start:
-                        continue
-                    if only_open and open_coins and coin0 not in open_coins:
-                        continue
-                    if coin_sel != "全部" and coin0 != coin_sel:
-                        continue
-                    snap = it.get("snapshot") if isinstance(it.get("snapshot"), dict) else {}
-                    rows_a.append(
-                        {
-                            "时间": _ts_fmt(ts0) if ts0 > 0 else "—",
-                            "币种": coin0,
-                            "类型": "开仓",
-                            "决策": _entry_cat_cn(str(it.get("category") or "")),
-                            "评分": float(_safe_float(it.get("score"), 0.0)),
-                            "趋势": _trend2_cn(str(snap.get("btc_trend_bias") or ""), str(snap.get("symbol_bias") or "")),
-                            "原因": str(it.get("reason") or "")[:220],
-                        }
-                    )
-            if audit_kind in {"全部", "止损"}:
-                for it in sl_items:
-                    if not isinstance(it, dict):
-                        continue
-                    coin0 = str(it.get("coin") or "").upper().strip()
-                    if not coin0:
-                        continue
-                    ts0 = _safe_float(it.get("ts"), 0.0)
-                    if only_today and ts0 < day_start:
-                        continue
-                    if only_open and open_coins and coin0 not in open_coins:
-                        continue
-                    if coin_sel != "全部" and coin0 != coin_sel:
-                        continue
-                    mc = it.get("market_context") if isinstance(it.get("market_context"), dict) else {}
-                    snap = it.get("snapshot") if isinstance(it.get("snapshot"), dict) else {}
-                    rows_a.append(
-                        {
-                            "时间": _ts_fmt(ts0) if ts0 > 0 else "—",
-                            "币种": coin0,
-                            "类型": "止损",
-                            "决策": _dec2_cn(str(it.get("decision") or "")),
-                            "评分": float(_safe_float(it.get("score"), 0.0)),
-                            "趋势": _trend2_cn(str((mc.get("btc_trend_bias") or snap.get("btc_trend_bias") or "")), str((mc.get("symbol_bias") or snap.get("symbol_bias") or ""))),
-                            "原因": str(it.get("reason") or "")[:220],
-                        }
-                    )
-            if audit_kind in {"全部", "止盈"}:
-                for it in tp_items:
-                    if not isinstance(it, dict):
-                        continue
-                    coin0 = str(it.get("coin") or "").upper().strip()
-                    if not coin0:
-                        continue
-                    ts0 = _safe_float(it.get("ts"), 0.0)
-                    if only_today and ts0 < day_start:
-                        continue
-                    if only_open and open_coins and coin0 not in open_coins:
-                        continue
-                    if coin_sel != "全部" and coin0 != coin_sel:
-                        continue
-                    mc = it.get("market_context") if isinstance(it.get("market_context"), dict) else {}
-                    snap = it.get("snapshot") if isinstance(it.get("snapshot"), dict) else {}
-                    rows_a.append(
-                        {
-                            "时间": _ts_fmt(ts0) if ts0 > 0 else "—",
-                            "币种": coin0,
-                            "类型": "止盈",
-                            "决策": _dec2_cn(str(it.get("decision") or "")),
-                            "评分": float(_safe_float(it.get("score"), 0.0)),
-                            "趋势": _trend2_cn(str((mc.get("btc_trend_bias") or snap.get("btc_trend_bias") or "")), str((mc.get("symbol_bias") or snap.get("symbol_bias") or ""))),
-                            "原因": str(it.get("reason") or "")[:220],
-                        }
-                    )
-            rows_a.sort(key=lambda r: str(r.get("时间") or ""), reverse=True)
-            rows_a = rows_a[:140]
-
-            if rows_a:
-                tr = []
-                for r in rows_a:
-                    typ = str(r.get("类型") or "")
-                    if typ == "止损":
-                        typ_c = StarGold.GOLD
-                    elif typ == "止盈":
-                        typ_c = StarGold.GREEN
-                    else:
-                        typ_c = StarGold.BLUE
-                    sc_txt = f"{float(_safe_float(r.get('评分'), 0.0)):.0f}"
-                    tr.append(
-                        "<tr>"
-                        f"<td style='font-size:0.78em; color:{StarGold.MUTED}'>{html.escape(str(r.get('时间') or '—'))}</td>"
-                        f"<td style='font-weight:800'>{html.escape(str(r.get('币种') or ''))}</td>"
-                        f"<td style='color:{typ_c}; font-weight:800'>{html.escape(typ)}</td>"
-                        f"<td>{html.escape(str(r.get('决策') or '—'))}</td>"
-                        f"<td>{html.escape(sc_txt)}</td>"
-                        f"<td>{html.escape(str(r.get('趋势') or '—'))}</td>"
-                        f"<td>{html.escape(str(r.get('原因') or ''))}</td>"
-                        "</tr>"
-                    )
-                st.markdown(
-                    "<div style='height:340px; overflow:auto; border:1px solid #3d3528; border-radius:10px; padding:6px; background:rgba(10,10,10,0.30)'>"
-                    "<table class='signal-table'>"
-                    "<thead><tr><th>时间</th><th>币种</th><th>类型</th><th>类别</th><th>评分</th><th>趋势</th><th>原因</th></tr></thead>"
-                    f"<tbody>{''.join(tr)}</tbody>"
-                    "</table>"
-                    "</div>",
-                    unsafe_allow_html=True,
-                )
-            else:
-                st.info("暂无匹配的审计记录")
-
-            rep_cols = st.columns([2, 3], gap="small")
-            with rep_cols[0]:
-                replay_coin_opts = [c for c in (sorted(open_coins) if open_coins else sorted(coins_from_audit)) if c]
-                replay_coin = st.selectbox("复盘币种", options=replay_coin_opts or ["—"], key="hub_audit_replay_coin")
-            with rep_cols[1]:
-                if st.button("Hermes 一键复盘", use_container_width=True, key="hub_audit_oneclick"):
-                    if replay_coin and replay_coin != "—":
-                        msg = f"复盘 {replay_coin}：请结合开仓审计/止损审计/止盈审计，给出可执行的优化建议与证据链。"
-                        _append_chat("user", msg)
-                        _append_chat("assistant", _run_coin_review(coin=replay_coin, user_msg=msg))
-                        st.rerun()
-
-            st.markdown('<div class="section-header">运行状态</div>', unsafe_allow_html=True)
-            rv = run_env.get("runtime_version") if isinstance(run_env, dict) else ""
-            catalog_id = run_env.get("catalog_id") if isinstance(run_env, dict) else ""
-            param_hash = run_env.get("param_hash") if isinstance(run_env, dict) else ""
-            margin_mode = run_env.get("margin_mode") if isinstance(run_env, dict) else ""
-            st.caption(f"Catalog: {catalog_id or '—'} | param_hash: {param_hash or '—'}")
-            st.caption(f"runtime_version: {rv or '—'} | margin_mode: {margin_mode or '—'}")
-            _hub_caption_daily_verify(latest_verify if isinstance(latest_verify, dict) else None)
-            _hub_caption_data_sync(latest_data_sync if isinstance(latest_data_sync, dict) else None)
-            _hub_caption_grid_daily(latest_grid if isinstance(latest_grid, dict) else None)
-            _hub_caption_backrun_2y(latest_backrun if isinstance(latest_backrun, dict) else None)
-            ln1 = _hub_launch_one_line(
-                "对齐回放",
-                hub_ui_state.get("daily_verify_manual_launch"),
-                hub_ui_state.get("daily_verify_manual_ts"),
-            )
-            ln2 = _hub_launch_one_line(
-                "K线补齐",
-                hub_ui_state.get("data_sync_manual_launch"),
-                hub_ui_state.get("data_sync_manual_ts"),
-            )
-            ln3 = _hub_launch_one_line(
-                "2年回跑",
-                hub_ui_state.get("backrun_2y_manual_launch"),
-                hub_ui_state.get("backrun_2y_manual_ts"),
-            )
-            ln4 = _hub_launch_one_line(
-                "网格化",
-                hub_ui_state.get("grid_manual_launch"),
-                hub_ui_state.get("grid_manual_ts"),
-            )
-            hub_ln = " | ".join(x for x in (ln1, ln2, ln3, ln4) if x)
-            if hub_ln:
-                st.caption("本页触发：" + hub_ln)
+        _append_chat, _handle_chat, _run_coin_review = _hermes_hub_make_chat_handlers(
+            state, run_env_sc, history_path, history
+        )
+        render_strategy_chain_page(
+            state,
+            run_env_sc,
+            state_dir=STATE_DIR,
+            local_tz=LOCAL_TZ,
+            launch_bg_job=_launch_bg_job,
+            load_hub_state=_load_hub_state,
+            save_hub_state=_save_hub_state,
+            hermes_llm_enabled=_dashboard_hermes_llm_enabled,
+            handle_chat=_handle_chat,
+            append_chat=_append_chat,
+            run_coin_review=_run_coin_review,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -5627,6 +7211,177 @@ def render_daily_review(state: DashboardState) -> None:
                     st.success(f"已于 {_ts_fmt(selected_review.applied_at)} 由 {selected_review.applied_by} 确认应用")
 
 
+def render_hermes_midnight_review_panel() -> None:
+    st.markdown('<div class="section-header">🌙 Hermes 0点复盘</div>', unsafe_allow_html=True)
+
+    latest_path = _ROOT / "outputs" / "hermes_midnight_review" / "latest.json"
+    audit_path = STATE_DIR / "hermes_audit" / "hermes_midnight_review.jsonl"
+    hub_state = _load_hub_state()
+
+    opt1, opt2, opt3 = st.columns([1, 1, 1.2], gap="small")
+    with opt1:
+        auto_sync = bool(st.checkbox("自动同步", value=False, key="hermes_midnight_auto_sync"))
+    with opt2:
+        use_llm = bool(st.checkbox("LLM建议", value=True, key="hermes_midnight_use_llm"))
+    with opt3:
+        if st.button("运行 Hermes 0点复盘", use_container_width=True, key="btn_run_hermes_midnight_review"):
+            cmd = [sys.executable, "scripts/hermes_midnight_review.py"]
+            fast = bool(st.session_state.get("hermes_midnight_fast", True))
+            if auto_sync:
+                cmd.append("--auto-sync")
+            if use_llm:
+                cmd.append("--use-llm")
+            if fast:
+                cmd.append("--fast")
+            launched = _launch_bg_job(job="hermes_midnight_review", cmd=cmd)
+            hub_state["hermes_midnight_review_launch"] = launched
+            hub_state["hermes_midnight_review_launch_ts"] = time.time()
+            _save_hub_state(hub_state)
+            st.rerun()
+
+    st.checkbox("快速模式", value=True, key="hermes_midnight_fast")
+
+    launch_line = _hub_launch_one_line(
+        "0点复盘",
+        hub_state.get("hermes_midnight_review_launch"),
+        hub_state.get("hermes_midnight_review_launch_ts"),
+    )
+    if launch_line:
+        last_launch = hub_state.get("hermes_midnight_review_launch")
+        if isinstance(last_launch, dict) and not bool(last_launch.get("ok")):
+            st.error("最近触发失败：" + launch_line)
+        else:
+            st.caption("最近触发：" + launch_line)
+    if not (_ROOT / "scripts" / "hermes_midnight_review.py").exists():
+        st.error("脚本缺失：`scripts/hermes_midnight_review.py`，0点复盘无法启动。")
+
+    latest = _read_json_file(latest_path) if latest_path.exists() else None
+    history = _read_jsonl_tail(audit_path, limit=60) if audit_path.exists() else []
+
+    if not latest:
+        st.info("暂无 Hermes 0点复盘记录。先运行 `python scripts/hermes_midnight_review.py` 生成记录。")
+        return
+
+    synced = list(latest.get("synced") or [])
+    blocked = list(latest.get("blocked") or [])
+    reviews = list(latest.get("reviews") or [])
+    drift_rows = list(latest.get("drift_rows") or [])
+    gen_at = str(latest.get("generated_at_utc") or "")
+    meeting = latest.get("meeting_review") if isinstance(latest.get("meeting_review"), dict) else None
+
+    st.markdown(
+        f"""
+        <div style="color:{StarGold.GOLD}; font-size:1.05em; margin-bottom:10px">
+            生成时间: {html.escape(gen_at or '—')} &nbsp;|&nbsp;
+            Review: {len(reviews)} &nbsp;|&nbsp;
+            Auto Sync: <span style="color:{StarGold.GREEN}">{len(synced)}</span> &nbsp;|&nbsp;
+            Blocked: <span style="color:{StarGold.RED}">{len(blocked)}</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if meeting:
+        review_obj = meeting.get("review") if isinstance(meeting.get("review"), dict) else None
+        llm0 = meeting.get("llm") if isinstance(meeting.get("llm"), dict) else {}
+        st.markdown(f"<div style='color:{StarGold.GOLD}; font-weight:700; margin:10px 0 6px'>会议式复盘（含方案）</div>", unsafe_allow_html=True)
+        if isinstance(review_obj, dict) and review_obj:
+            st.json(review_obj)
+        else:
+            st.text_area("LLM 原始输出", value=str(llm0.get("content") or ""), height=220, key="midnight_meeting_llm_raw")
+
+    drifted = [r for r in drift_rows if bool(r.get("needs_review"))]
+    if drifted:
+        st.markdown(f"<div style='color:{StarGold.GOLD}; font-weight:700; margin-bottom:6px'>趋势偏离 / 需复盘币种</div>", unsafe_allow_html=True)
+        rows_html = []
+        for row in drifted[:24]:
+            rows_html.append(
+                f"<tr>"
+                f"<td>{html.escape(str(row.get('symbol') or ''))}</td>"
+                f"<td>{html.escape(', '.join([str(x) for x in (row.get('drift_flags') or [])]) or '—')}</td>"
+                f"<td>{int((row.get('match_stats') or {}).get('strict_linked_matched') or 0)}</td>"
+                f"<td>{html.escape(str((row.get('top_filter_reasons') or [])[:3]))}</td>"
+                f"</tr>"
+            )
+        st.markdown(
+            "<table class='signal-table'>"
+            "<thead><tr><th>Symbol</th><th>偏离标记</th><th>Strict Match</th><th>Top Filters</th></tr></thead>"
+            f"<tbody>{''.join(rows_html)}</tbody></table>",
+            unsafe_allow_html=True,
+        )
+    else:
+        st.success("当前最新复盘中暂无趋势偏离币种。")
+
+    if reviews:
+        st.markdown(f"<div style='color:{StarGold.GOLD}; font-weight:700; margin:12px 0 6px'>优化建议与30d验证</div>", unsafe_allow_html=True)
+        for row in reviews[:12]:
+            sym = str(row.get("symbol") or "")
+            active = (row.get("active") or {}).get("metrics") or {}
+            cand = (row.get("candidate") or {}).get("metrics") or {}
+            better = bool(row.get("candidate_better"))
+            badge = "可同步" if better else "待观察"
+            badge_color = StarGold.GREEN if better else StarGold.ORANGE
+            llm = row.get("llm_analysis") if isinstance(row.get("llm_analysis"), dict) else {}
+            llm_txt = str(llm.get("content") or "").strip()
+            st.markdown(
+                f"""
+                <div class="agent-card" style="border-left:3px solid {badge_color}; margin-bottom:8px; padding:10px">
+                    <div style="display:flex; justify-content:space-between; align-items:center">
+                        <span style="color:{StarGold.GOLD}; font-weight:700">{html.escape(sym)}</span>
+                        <span style="background:{badge_color}; color:#111; font-weight:800; padding:2px 8px; border-radius:999px">{badge}</span>
+                    </div>
+                    <div style="color:{StarGold.MUTED}; font-size:0.85em; margin-top:6px">
+                        偏离标记: {html.escape(', '.join([str(x) for x in (row.get('drift_flags') or [])]) or '—')}
+                    </div>
+                    <div style="font-family:Courier New; font-size:0.88em; margin-top:6px">
+                        Active → WR {float(active.get('wr_pct', 0.0) or 0.0):.2f} / PF {float(active.get('pf', 0.0) or 0.0):.2f} / CL {int(active.get('max_cl', 0) or 0)} / DD {float(active.get('dd_pct', 0.0) or 0.0):.2f}
+                        <br/>
+                        Candidate → WR {float(cand.get('wr_pct', 0.0) or 0.0):.2f} / PF {float(cand.get('pf', 0.0) or 0.0):.2f} / CL {int(cand.get('max_cl', 0) or 0)} / DD {float(cand.get('dd_pct', 0.0) or 0.0):.2f}
+                    </div>
+                    <div style="color:{StarGold.MUTED}; font-size:0.82em; margin-top:6px">
+                        判定: {html.escape(', '.join([str(x) for x in (row.get('candidate_better_reasons') or [])]) or 'better')}
+                    </div>
+                    {f"<div style='color:{StarGold.TEXT}; font-size:0.83em; margin-top:6px; white-space:pre-wrap'>{html.escape(llm_txt[:500])}</div>" if llm_txt else ""}
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown(f"<div style='color:{StarGold.GOLD}; font-weight:700; margin-bottom:6px'>自动同步记录</div>", unsafe_allow_html=True)
+        if synced:
+            st.json(synced)
+        else:
+            st.caption("本次无自动同步。")
+    with c2:
+        st.markdown(f"<div style='color:{StarGold.GOLD}; font-weight:700; margin-bottom:6px'>阻断记录</div>", unsafe_allow_html=True)
+        if blocked:
+            st.json(blocked)
+        else:
+            st.caption("本次无阻断记录。")
+
+    if history:
+        with st.expander("Hermes 0点复盘历史留痕", expanded=False):
+            hist_rows = []
+            for item in reversed(history[-20:]):
+                hist_rows.append(
+                    {
+                        "时间": str(item.get("generated_at_utc") or "—"),
+                        "review_count": int(item.get("review_count") or 0),
+                        "synced_count": int(item.get("synced_count") or 0),
+                        "blocked_count": int(item.get("blocked_count") or 0),
+                        "synced_symbols": item.get("synced_symbols") or [],
+                        "blocked_symbols": item.get("blocked_symbols") or [],
+                    }
+                )
+            if HAS_PANDAS:
+                import pandas as pd
+                st.dataframe(pd.DataFrame(hist_rows), width="stretch", hide_index=True)
+            else:
+                st.json(hist_rows)
+
+
 # ---------------------------------------------------------------------------
 # Render: Demo mode (when no live state)
 # ---------------------------------------------------------------------------
@@ -5812,6 +7567,8 @@ def render_demo_state() -> DashboardState:
 def main() -> None:
     # Try to read live state
     state = reader.read()
+    _maybe_autolaunch_hermes_midnight_review()
+    _maybe_autolaunch_strategy_chain_daily_pipeline()
 
     last_good: DashboardState | None = st.session_state.get("last_good_state")
     now = time.time()
@@ -5830,7 +7587,19 @@ def main() -> None:
             state.dry_run = True
     else:
         if state_fresh or last_good is None:
-            st.session_state["last_good_state"] = state
+            # Never put the full sidecar tails into session_state — Streamlit
+            # serializes it to the browser every rerun and the tab dies.
+            from dataclasses import replace as _dc_replace
+
+            st.session_state["last_good_state"] = _dc_replace(
+                state,
+                trades=list(state.trades or [])[-80:],
+                signals=[],
+                execution_events=[],
+                omega_history={},
+                price_history={},
+                realtime_backtests={},
+            )
 
     focus_sym: str | None = None
     try:
@@ -5918,46 +7687,152 @@ def main() -> None:
         selected = "交易链"
         st.session_state["top_area_selected"] = "交易链"
 
-    # 策略链页 Hermes 对话长耗时；全页 15s 自动刷新易抢跑、闪烁，仅在「交易链」开启
-    if HAS_AUTOREFRESH and selected == "交易链":
-        st_autorefresh(interval=15000, key="autorefresh_15s")
+    _auto_refresh = str(os.environ.get("DASHBOARD_AUTOREFRESH", "") or "").strip().lower() in {"1", "true", "yes", "y", "on"}
+    if _auto_refresh and HAS_AUTOREFRESH and selected == "交易链":
+        try:
+            _refresh_ms = int(float(os.environ.get("DASHBOARD_AUTOREFRESH_SEC", "30") or 30) * 1000)
+        except Exception:
+            _refresh_ms = 30000
+        _refresh_ms = max(15000, min(_refresh_ms, 120000))
+        st_autorefresh(interval=_refresh_ms, key="autorefresh_trade_chain")
 
     ui_symbols = _ui_trade_symbols(include_btc=True)
     render_price_ticker(state, symbols=ui_symbols)
+    _render_system_health_alerts(
+        _read_json_file(_ROOT / "docs" / "baselines" / "data_sync_latest.json"),
+        _read_json_file(_ROOT / "outputs" / "hermes_midnight_review" / "latest.json"),
+    )
 
     if selected == "交易链":
         render_summary(state)
         render_balance_panel(state)
-        render_agent_cards(state, symbols=[s for s in ui_symbols if str(s).upper() != "BTCUSDT"], cols_per_row=4, compact=False)
-        colL, colR = st.columns([5, 5], gap="small")
+        render_engine_status()
+        render_agent_cards(state, symbols=[s for s in ui_symbols if str(s).upper() != "BTCUSDT"], cols_per_row=4, compact=True)
+        colL, colR = st.columns([6, 4], gap="small")
         try:
-            _tc_h = int(str(os.environ.get("V5_TRADE_CHAIN_COL_HEIGHT", "") or "700").strip() or "700")
+            _tc_h = int(str(os.environ.get("V5_TRADE_CHAIN_COL_HEIGHT", "") or "340").strip() or "340")
         except Exception:
-            _tc_h = 700
-        if _tc_h < 420:
-            _tc_h = 700
+            _tc_h = 340
+        if _tc_h < 220:
+            _tc_h = 340
         with colL:
+            # Height box is only for the open-position card. History / summary
+            # must be outside both the box AND the column — Streamlit clips
+            # column siblings after st.container(height=...).
             try:
                 with st.container(height=_tc_h, border=False):
-                    render_coin_performance_panel(state, symbols=ui_symbols)
-                    render_today_trade_summary_by_coin(state, symbols=ui_symbols)
+                    render_coin_performance_panel(state, symbols=ui_symbols, include_history=False)
             except TypeError:
-                render_coin_performance_panel(state, symbols=ui_symbols)
-                render_today_trade_summary_by_coin(state, symbols=ui_symbols)
+                render_coin_performance_panel(state, symbols=ui_symbols, include_history=False)
         with colR:
             try:
                 with st.container(height=_tc_h, border=False):
                     render_hermes_panel(state, symbols=ui_symbols)
+                    render_hermes_midnight_review_panel()
+                    render_hermes_nightly_trading_review_panel()
             except TypeError:
                 render_hermes_panel(state, symbols=ui_symbols)
+                render_hermes_midnight_review_panel()
+                render_hermes_nightly_trading_review_panel()
+        render_coin_performance_history(state, symbols=ui_symbols)
+        render_today_trade_summary_by_coin(state, symbols=ui_symbols)
+        render_trade_chain_hermes_chat_expander(state)
     else:
         render_chain_panels(state)
 
     if selected == "交易链":
         render_today_trade_pnl_charts(state, symbols=ui_symbols, open_only_current_positions=True)
+        render_trade_history(state)
         render_trade_replay_panel(state, symbols=ui_symbols)
 
     return
+
+
+# ---------------------------------------------------------------------------
+# Render: Hermes Nightly Trading Review
+# ---------------------------------------------------------------------------
+def render_hermes_nightly_trading_review_panel() -> None:
+    st.markdown('<div class="section-header">🌃 Hermes 夜间交易复盘</div>', unsafe_allow_html=True)
+
+    latest_path = _ROOT / "outputs" / "hermes_nightly_trading_review" / "latest.json"
+    audit_path = STATE_DIR / "hermes_audit" / "hermes_nightly_trading_review.jsonl"
+    hub_state = _load_hub_state()
+
+    opt1, opt2 = st.columns([1, 1.2], gap="small")
+    with opt1:
+        use_llm = bool(st.checkbox("LLM复盘", value=True, key="hermes_nightly_use_llm"))
+    with opt2:
+        hours = float(st.slider("窗口(小时)", min_value=6, max_value=72, value=24, step=6, key="hermes_nightly_hours"))
+
+    if st.button("运行夜间交易复盘", use_container_width=True, key="btn_run_hermes_nightly_trading_review"):
+        cmd = [sys.executable, "scripts/hermes_nightly_trading_review.py", "--hours", str(hours)]
+        if use_llm:
+            cmd.append("--use-llm")
+        else:
+            cmd.append("--no-llm")
+        launched = _launch_bg_job(job="hermes_nightly_trading_review", cmd=cmd)
+        hub_state["hermes_nightly_trading_review_launch"] = launched
+        hub_state["hermes_nightly_trading_review_launch_ts"] = time.time()
+        _save_hub_state(hub_state)
+        st.rerun()
+
+    launch_line = _hub_launch_one_line(
+        "夜间复盘",
+        hub_state.get("hermes_nightly_trading_review_launch"),
+        hub_state.get("hermes_nightly_trading_review_launch_ts"),
+    )
+    if launch_line:
+        st.caption("最近触发：" + launch_line)
+
+    latest = _read_json_file(latest_path) if latest_path.exists() else None
+    history = _read_jsonl_tail(audit_path, limit=50) if audit_path.exists() else []
+
+    if not latest:
+        st.info("暂无夜间交易复盘记录。可先运行 `python scripts/hermes_nightly_trading_review.py --hours 24 --use-llm`。")
+        return
+
+    window = latest.get("window") or {}
+    trade_stats = latest.get("trade_stats") or {}
+    st.markdown(
+        f"""
+        <div style="color:{StarGold.GOLD}; font-size:1.05em; margin-bottom:8px">
+            Window: {html.escape(str(window.get('start_utc') or '—'))} ~ {html.escape(str(window.get('end_utc') or '—'))}
+            &nbsp;|&nbsp; Trades: {int(trade_stats.get('trades_total') or 0)}
+            &nbsp;|&nbsp; PnL: {float(trade_stats.get('pnl_usd_total') or 0.0):.4f}
+            &nbsp;|&nbsp; Unknown: {int(trade_stats.get('unknown') or 0)}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    review = latest.get("review")
+    llm0 = latest.get("llm") if isinstance(latest.get("llm"), dict) else {}
+    if isinstance(review, dict) and review:
+        st.json(review)
+    else:
+        txt = str(llm0.get("content") or "").strip()
+        if txt:
+            st.text_area("LLM 原始输出", value=txt, height=220)
+
+    if history:
+        sel = st.selectbox(
+            "历史记录",
+            options=list(range(len(history))),
+            format_func=lambda i: f"{history[i].get('generated_at_utc','')} | trades={history[i].get('trades_total',0)} | pnl={history[i].get('pnl_usd_total',0)}",
+            index=0,
+            key="hermes_nightly_history_sel",
+        )
+        row = history[int(sel)]
+        out_path = str(row.get("out") or "").strip()
+        if out_path and Path(out_path).exists():
+            obj = _read_json_file(Path(out_path))
+            if isinstance(obj, dict):
+                rv = obj.get("review")
+                if isinstance(rv, dict) and rv:
+                    st.json(rv)
+                else:
+                    llm1 = obj.get("llm") if isinstance(obj.get("llm"), dict) else {}
+                    st.text_area("历史 LLM 输出", value=str(llm1.get("content") or ""), height=220, key="hermes_nightly_hist_txt")
 
 
 # ---------------------------------------------------------------------------

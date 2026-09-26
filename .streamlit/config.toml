@@ -6,6 +6,16 @@ backgroundColor = "#000000"
 secondaryBackgroundColor = "#0a0a0a"
 textColor = "#e8e4dc"
 font = "sans serif"
+# 固定根字号，避免 Streamlit 默认 16px 与自定义 CSS 不一致导致“时大时小”
+baseFontSize = 9
 
 [browser]
 gatherUsageStats = false
+
+# 重跑时保留上一帧画面，避免整页黑屏闪一下
+[runner]
+fastReruns = true
+
+[client]
+# 减少顶部 “Running…” 状态条对画面的遮挡感
+toolbarMode = "minimal"

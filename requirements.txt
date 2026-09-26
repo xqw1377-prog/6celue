@@ -1,6 +1,7 @@
 numpy>=1.24
 numba>=0.58
 polars>=0.20
+pyarrow>=14.0
 aiohttp>=3.9
 filelock>=3.13
 python-dotenv>=1.0

@@ -1,0 +1,61 @@
+{
+  "name": "JQ1_EVIDENCE_CONTRACT",
+  "version": "jq1-20260912",
+  "composite_score": false,
+  "grants_entry_permission": false,
+  "execution_order_id": "",
+  "live_import": 0,
+  "parameter_freeze": "HOLD",
+  "domains": ["PRESSURE", "FLOW", "STRUCTURE", "PHASE"],
+  "domain_fields": [
+    "side",
+    "status",
+    "occurrence_time",
+    "confirmation_time",
+    "valid_until",
+    "supporting_facts",
+    "contradictions",
+    "hard_veto",
+    "source_as_of"
+  ],
+  "structure_paths": {
+    "DOWN": [
+      "LOWER_HIGH",
+      "FAILED_UP_RECLAIM",
+      "SUPPORT_TEST_DECAY",
+      "BELOW_SUPPORT_COMPRESSION"
+    ],
+    "UP": [
+      "HIGHER_LOW",
+      "FAILED_DOWN_BREAK",
+      "RESISTANCE_TEST_DECAY",
+      "ABOVE_RESISTANCE_COMPRESSION"
+    ],
+    "no_sign_flip": true
+  },
+  "phase_values": [
+    "ACCUMULATING",
+    "FRESH",
+    "EXTENDED",
+    "PULLBACK",
+    "RELOAD",
+    "EXHAUSTED",
+    "UNKNOWN"
+  ],
+  "phase_default_without_evidence": "UNKNOWN",
+  "conflict_matrix": [
+    {"macro": "DOWN", "flow": "DOWN", "structure": "DOWN", "out": "L4_L5_DOWN_CANDIDATE"},
+    {"macro": "DOWN", "flow": "DOWN", "structure": "NONE", "out": "L3_DOWN"},
+    {"macro": "DOWN", "flow": "UP", "structure": "CONFLICT", "out": "L2_OR_TRANSITION"},
+    {"macro": "NONE", "flow": "DOWN", "structure": "DOWN", "out": "L3_L4_DOWN_CANDIDATE"},
+    {"macro": "UP", "flow": "DOWN", "structure": "DOWN", "out": "L3_DOWN_CAP_NOT_L4"},
+    {"macro": "ANY", "flow": "ANY", "structure": "STALE", "out": "STALE_NONE"},
+    {"macro": "DOWN", "flow": "SHOCK_REVERSE", "structure": "RECLAIMED", "out": "TRANSITION_NONE"}
+  ],
+  "btc_role": {
+    "SUPPORT": "strengthen",
+    "NEUTRAL": "no_veto",
+    "STRONG_REVERSE": "contradiction_or_transition"
+  },
+  "l5_extended": "NONE_CHASE_BLOCK"
+}

@@ -1,0 +1,90 @@
+{
+  "diagnostic_version": "three-early-p4-structural-early-event-v1-20260911",
+  "parent_p310": "three-early-p310-probe-value-v1-20260911",
+  "status": "STRUCTURAL_EARLY_EVENT_DISCOVERY",
+  "score_family": "RETIRED_FAILED_BASELINE",
+  "threshold_weight_search": "STOP",
+  "building_probe_as_entry": "RETIRED",
+  "arm_selection": "HOLD_INFRASTRUCTURE",
+  "extension_selection": "HOLD_INFRASTRUCTURE",
+  "formal_oos": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED",
+  "keep": {
+    "daily_4h_pressure_ledger": "BACKGROUND_ONLY_NOT_AN_ENTRY_TRIGGER",
+    "as_of_no_repaint": true,
+    "event_clusters": true,
+    "eligibility_contract": "FROZEN_P38D",
+    "six_axis_and_arm_lifecycle": "INFRASTRUCTURE_SELECTION_PAUSED"
+  },
+  "failed_baseline_do_not_resume": [
+    "composite_legacy_build_score",
+    "persistence_axis",
+    "acceleration_axis",
+    "BUILDING_strength_label",
+    "PROBE_entry_action",
+    "weight_or_threshold_search_on_those_scores"
+  ],
+  "event_families": {
+    "DECAY": {
+      "down": "consecutive bounce height, duration and volume decay",
+      "up": "consecutive pullback depth, duration and volume decay"
+    },
+    "RETEST": {
+      "down": "support tested >=3 times with decreasing bounce amplitude, still not broken",
+      "up": "resistance tested >=3 times with decreasing drop amplitude, still not broken"
+    },
+    "FAILED_RECLAIM": {
+      "down": "local support break then no reclaim of structure or VWAP within 4x15m",
+      "up": "local resistance break then pullback holds structure or VWAP"
+    },
+    "COMPRESSION": {
+      "down": "price pinned on support, range contracted, not yet broken",
+      "up": "price pinned on resistance, range contracted, not yet broken"
+    }
+  },
+  "lookbacks": {
+    "swing_left_bars": 2,
+    "swing_right_bars": 2,
+    "decay_legs": 3,
+    "retest_min_tests": 3,
+    "retest_cluster_atr": 0.25,
+    "failed_reclaim_local_bars": 8,
+    "failed_reclaim_seal_bars": 4,
+    "compression_fast_bars": 8,
+    "compression_slow_bars": 24,
+    "compression_ratio": 0.45,
+    "vwap_bars": 20,
+    "break_buffer_atr": 0.15
+  },
+  "clocks": {
+    "WATCH_TIME": "first confirmable structural event on the operational side",
+    "DETERMINATION_TIME": "first time two independent families agree on that side",
+    "ENTRY_TIME": "first time after determination with an explicit invalidation, and not a post-breakout chase",
+    "BREAKOUT_TIME": "frozen P3.6 pre-registered structure first valid breakout; do not recompute from scores"
+  },
+  "chase_definition": {
+    "entry_after_breakout_plus_one_15m_bar": "CHASE_NOT_EARLY",
+    "cannot_count_as_early_entry": true
+  },
+  "htf_pressure": {
+    "role": "does_the_event_align_with_accumulating_daily_or_4h_pressure",
+    "cannot_trigger_entry": true
+  },
+  "phase1_forbidden": [
+    "arm_policy_selection",
+    "extension_selection",
+    "leverage",
+    "pnl_simulation",
+    "probe_or_build_score_reuse_as_trigger"
+  ],
+  "hard_acceptance": {
+    "watch_stable_early": "median(breakout - WATCH_TIME) > 0 on UP and DOWN; misses labeled MISS_NO_WATCH",
+    "determination_positive_lead_both_sides": "median(breakout - DETERMINATION_TIME) > 0 on UP and DOWN among present; misses labeled",
+    "entry_has_invalidation_and_is_not_chase": "every counted ENTRY_TIME has invalidation_level; CHASE_NOT_EARLY cannot pass as early entry"
+  },
+  "timing_convention": "P38A_positive_is_early",
+  "unit": "macro_regime_id",
+  "split": "reuse_DEV_TRAIN_P39_DEV_VAL_P39",
+  "do_not_tune_definitions_to_pass_val": true
+}

@@ -1,0 +1,147 @@
+{
+  "diagnostic_version": "three-early-p39-strength-persistence-v1-20260911",
+  "parent_p38d": "three-early-p38d-eligibility-contract-v1-20260911",
+  "status": "STRENGTH_PERSISTENCE_RECOMPARE",
+  "eligibility_contract": "FROZEN_P38D",
+  "parameter_changes": "HOLD",
+  "arm_lifecycle": "P32_COMBINED_FIXED",
+  "extension": "P3_FORMULA_FIXED_OBSERVATION",
+  "do_not_retune_after_validation": true,
+  "formal_oos": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED",
+  "pass_meaning": {
+    "data_and_evidence_input_coverage": "PASS_FROM_P38D",
+    "evidence_predictive_value": "UNDER_TEST",
+    "execution_feasibility": "NOT_EVALUATED"
+  },
+  "unit": "macro_regime_id",
+  "frozen_macros": "p38a_p38b_p38d_52",
+  "data_boundary": {
+    "all_52_used_in_development": true,
+    "new_features_do_not_create_unseen_sample": true,
+    "result_class": "DEV_EVIDENCE_NOT_FORMAL_OOS",
+    "p37_dev_val": "DEV_VALIDATION_LEGACY_P37_NOT_THE_SELECTION_FOLD",
+    "calibration_train_only": true
+  },
+  "breadth_pool_name": "数据合格池广度",
+  "breadth_pool_english": "data_eligible_pool_breadth",
+  "do_not_call_it": "full_market_breadth",
+  "strength_axes": {
+    "S_COMPOSITE": {
+      "axis": "composite_legacy",
+      "threshold": 70.0,
+      "calibrate": false
+    },
+    "S_PERSIST_70": {
+      "axis": "persistence_axis_legacy_70",
+      "threshold": 70.0,
+      "calibrate": false
+    },
+    "S_PERSIST_CAL": {
+      "axis": "persistence_axis_recalibrated",
+      "threshold": "median_train_intersection_persistence_score_times_0.95",
+      "calibrate": true,
+      "calibrate_split": "DEV_TRAIN_P39"
+    }
+  },
+  "persistence_modes": {
+    "P_CKPT": {
+      "mode": "checkpoint_15m",
+      "checkpoints": 2,
+      "minutes": 30
+    },
+    "P_MINUTES": {
+      "mode": "actual_minutes",
+      "minutes": 30
+    },
+    "P_HTF": {
+      "mode": "htf_accumulation_short_confirm",
+      "htf_pressure_floor": 0.40,
+      "htf_min_minutes": 60,
+      "short_confirm_checkpoints": 1
+    }
+  },
+  "comparison_design": {
+    "do_not_attribute_v0_v3_confounded_cells": true,
+    "strength_isolation": {
+      "fix_persistence": "P_CKPT",
+      "vary": ["S_COMPOSITE", "S_PERSIST_70", "S_PERSIST_CAL"],
+      "baseline": "S_COMPOSITE__P_CKPT"
+    },
+    "persistence_isolation": {
+      "fix_strength": "S_PERSIST_70",
+      "vary": ["P_CKPT", "P_MINUTES", "P_HTF"],
+      "baseline": "S_PERSIST_70__P_CKPT"
+    },
+    "combination_cells_report_only": [
+      "S_PERSIST_CAL__P_MINUTES",
+      "S_PERSIST_CAL__P_HTF",
+      "S_COMPOSITE__P_MINUTES",
+      "S_COMPOSITE__P_HTF",
+      "S_PERSIST_CAL__P_CKPT"
+    ],
+    "note": "S_PERSIST_CAL__P_MINUTES equals old V2; S_PERSIST_CAL__P_HTF equals old V3; both change two factors and cannot isolate"
+  },
+  "timing": {
+    "convention": "P38A",
+    "confirmation_lead_minutes": "operational_breakout_time - confirmation_time",
+    "positive_means": "EARLY_BEFORE_BREAKOUT",
+    "legacy_p37_field": "SUPERSEDED_BY_P38A"
+  },
+  "split": {
+    "kind": "TIME_FORWARD_GROUPED_BY_MACRO_DEV_ONLY",
+    "train_fraction": 0.70,
+    "purge_ms": 14400000,
+    "group_by": "macro_regime_id",
+    "labels": ["DEV_TRAIN_P39", "DEV_VAL_P39", "PURGED_P39"],
+    "stability_terciles": "chronological_thirds_descriptive",
+    "jackknife": "leave_one_macro"
+  },
+  "negative_controls": {
+    "labels": ["FALSE_BREAK", "CHOP", "SIPHON"],
+    "unit": "event_cluster_id",
+    "replay": "cluster_window_not_macro_trend_timeline",
+    "max_window_ms": 14400000,
+    "exclude_untriggered": false,
+    "untriggered_reported_separately": true
+  },
+  "ablation": {
+    "main_weights": "UNCHANGED",
+    "core_in_breadth_propagation_term": 0.15,
+    "remove": "explicit_core_term_inside_breadth_propagation",
+    "keep": "core_confirmation_component",
+    "note": "does not rebuild 15m breadth fraction excluding core coins; that would be a second diagnostic change"
+  },
+  "selection": {
+    "rule_id": "p39_both_sides_earlier_without_extra_false_confirms_v1",
+    "primary_question": "which isolated rule confirms earlier on both UP and DOWN without buying earliness via extra false confirms",
+    "min_val_n_per_side": 3,
+    "false_confirm_delta_max": 0.05,
+    "require_train_sign_agreement": true,
+    "require_jackknife_stable": true,
+    "min_terciles_with_lead_improvement_per_side": 2,
+    "do_not_select_from_combination_cells": true,
+    "do_not_tune_after_val": true,
+    "if_no_stable_winner": "CONTINUE_RESEARCH_KEEP_UNFROZEN"
+  },
+  "metrics": [
+    "confirmation_lead_minutes_p38a_by_side",
+    "miss_at_breakout_rate",
+    "false_confirmation_on_FALSE_BREAK_CHOP_SIPHON",
+    "confirmed_after_move_rate",
+    "fresh_candidate_window",
+    "frozen_arm_extension_funnel",
+    "tercile_stability",
+    "jackknife"
+  ],
+  "claims_not_made": [
+    "arm_policy_selected",
+    "extension_selected",
+    "execution_ready",
+    "full_market_breadth",
+    "formal_oos_pass",
+    "paper_ready",
+    "live_approved"
+  ]
+}

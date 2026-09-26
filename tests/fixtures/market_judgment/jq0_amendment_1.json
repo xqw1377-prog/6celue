@@ -1,0 +1,34 @@
+{
+  "name": "JQ0_AMENDMENT_1",
+  "version": "jq0-amendment-1-20260912",
+  "amends": "jq0-20260912",
+  "overwrites_original_jq0": false,
+  "rewrites_jq2a_verdict": false,
+  "reason": "RANGE=0 means 2h almost always touches 1.2 ATR, not that markets never chop.",
+  "axes": {
+    "forward_path": {
+      "values": ["UP", "DOWN", "MIXED", "QUIET"],
+      "rule": "first_barrier_and_path_as_original_jq0",
+      "quiet_replaces_range_name": true,
+      "original_FORWARD_RANGE_kept": true
+    },
+    "forward_regime": {
+      "values": ["DIRECTIONAL", "MEAN_REVERTING", "CHOP", "TRANSITION"],
+      "rule": "path_efficiency_not_first_barrier",
+      "inputs": [
+        "net_displacement_over_path_length",
+        "structure_reclaim_count",
+        "vwap_cross_count",
+        "direction_hold_time",
+        "end_recovery_ratio",
+        "mfe_mae_order"
+      ]
+    }
+  },
+  "cannot_use_to": [
+    "retune_L3",
+    "rerun_JQ2A",
+    "replace_MIXED_with_RANGE_for_jq2a_false_guard"
+  ],
+  "grants_entry_permission": false
+}

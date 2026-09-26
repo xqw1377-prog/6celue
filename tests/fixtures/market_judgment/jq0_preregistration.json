@@ -1,0 +1,67 @@
+{
+  "name": "JQ0_TRUTH_CONTRACT",
+  "version": "jq0-20260912",
+  "frozen_before_results": true,
+  "timing_validity": "INTRABAR_TIMING_NOT_HISTORICALLY_VALIDATED",
+  "snapshot_unit": "15s_decision_snapshot",
+  "statistical_unit": "market_episode_first_committed_state",
+  "grants_entry_permission": false,
+  "execution_order_id": "",
+  "live_import": 0,
+  "atr_lookback_bars": 14,
+  "bar_ms": 180000,
+  "horizons": {
+    "30m": {
+      "ms": 1800000,
+      "role": "L2_L3_DIRECTION_GUARD",
+      "valid_path_atr": 0.80,
+      "invalidation_atr": 0.80
+    },
+    "2h": {
+      "ms": 7200000,
+      "role": "L2_L3_AND_L4",
+      "valid_path_atr": 1.20,
+      "invalidation_atr": 1.00
+    },
+    "8h": {
+      "ms": 28800000,
+      "role": "L4_L5_AND_4H_PROCESS",
+      "valid_path_atr": 1.80,
+      "invalidation_atr": 1.20,
+      "include_containing_4h_process": true
+    }
+  },
+  "cannot_prove": [
+    "8h_label_does_not_prove_30m_guard",
+    "30m_chop_does_not_falsify_8h_background"
+  ],
+  "splits": ["DEV_TRAIN", "DEV_VALIDATION", "DEV_PURGED", "FORMAL_OOS", "REGRESSION_LOCK"],
+  "embargo_ms": 28800000,
+  "regression_lock_only": [
+    "2026-09-10T20:54_FAST_DUMP",
+    "2026-09-11_SLOW_UP_MR_SHORT",
+    "2026-09-12_SLOW_DOWN_MR_LONG",
+    "CURRENT_20DOWN_4UP_GUARD"
+  ],
+  "capability_targets": {
+    "L3": {
+      "direction_precision": 0.70,
+      "direction_recall": 0.65,
+      "median_guard_lead_minutes": 0.0,
+      "false_guard_in_range_max": 0.10,
+      "directional_guard_net_value_both_sides_positive": true
+    },
+    "L4": {
+      "early_before_breakout_min": 0.60,
+      "median_confirmation_lead_minutes": 0.0,
+      "median_move_completed_at_first_l4_max": 0.35,
+      "false_upgrade_max": 0.05,
+      "sides_must_pass_separately": true
+    },
+    "L5": {
+      "direction_accuracy_min": 0.80,
+      "extended_scored_separately": true,
+      "l5_extended_must_not_suggest_entry": true
+    }
+  }
+}

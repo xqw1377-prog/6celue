@@ -36,48 +36,62 @@ from __future__ import annotations
 import json
 import math
 import logging
-from logging.handlers import RotatingFileHandler
-import time
 import os
+import time
 from collections import deque
 from dataclasses import dataclass, field, asdict
 from enum import Enum
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 # Alpha Override imports
 from engine.alpha_override import check_alpha_override, BTCDirectionManager
-# V5 Live Stable: Direction Fuse (保险丝层)
-from engine.direction_fuse import DirectionFuse
+from engine.exit_audit import exit_auditor
+from engine.adx_wilder import AdxWilder
 
-_diag_disable = str(os.environ.get("V5_DIAGNOSTICS_LOG_DISABLE", "") or "").strip().lower() in {"1", "true", "yes", "y", "on"}
-_diag_path_raw = str(os.environ.get("V5_DIAGNOSTICS_LOG_PATH", "") or "").strip()
-DIAGNOSTICS_LOG_PATH = Path(_diag_path_raw) if _diag_path_raw else Path("./shared/vault/stargold/diagnostics.log")
 
+def kappa_mom5_blocks(km: float, *, side: str) -> bool:
+    """Near-zero kappa is no information, not a veto."""
+    if math.isnan(km):
+        return False
+    try:
+        eps = float(os.environ.get("V5_KAPPA_MOM5_EPS", "1e-6") or 1e-6)
+    except (TypeError, ValueError):
+        eps = 1e-6
+    if abs(float(km)) <= max(0.0, eps):
+        return False
+    sd = str(side or "").upper()
+    if sd in {"SHORT", "SELL"}:
+        return km > 0.0
+    if sd in {"LONG", "BUY"}:
+        return km < 0.0
+    return False
+
+
+from engine.exit_guards import (
+    btc_reversal_confirmed_against,
+    counter_trend_be_min_r,
+    effective_margin_exit_cap,
+    ghost_guard_action,
+    ghost_guard_confirm_bars,
+    ghost_guard_exempt_omega,
+    hold_with_trend,
+    stop_is_profit_lock,
+)
+from engine.learning_loop import learning_loop
+
+# 配置诊断日志
+DIAGNOSTICS_LOG_PATH = Path("./shared/vault/stargold/diagnostics.log")
+DIAGNOSTICS_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+# 配置日志记录器
 logger = logging.getLogger("diagnostics")
 logger.setLevel(logging.INFO)
-logger.propagate = False
-if _diag_disable:
-    logger.disabled = True
-if (not _diag_disable) and (not any(isinstance(h, RotatingFileHandler) for h in logger.handlers)):
-    try:
-        DIAGNOSTICS_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        handler = RotatingFileHandler(
-            DIAGNOSTICS_LOG_PATH,
-            maxBytes=256 * 1024 * 1024,
-            backupCount=3,
-            encoding="utf-8",
-            delay=False,
-        )
-        handler.setLevel(logging.INFO)
-        formatter = logging.Formatter("%(asctime)s - %(message)s")
-        handler.setFormatter(formatter)
-        logger.addHandler(handler)
-    except Exception:
-        pass
-
-MAX_PRICE_RISK = 0.015
-ABSOLUTE_MAX_MARGIN_LOSS = 0.7
+handler = logging.FileHandler(DIAGNOSTICS_LOG_PATH)
+handler.setLevel(logging.INFO)
+formatter = logging.Formatter('%(asctime)s - %(message)s')
+handler.setFormatter(formatter)
+logger.addHandler(handler)
 
 
 # ═══════════════════════════════════════════════════
@@ -96,12 +110,19 @@ class EventType(str, Enum):
     CLOSE_TRAIL = "CLOSE_TRAIL"       # 追踪止损平仓
     CLOSE_MAX_RR = "CLOSE_MAX_RR"     # 最大 R:R 止盈
     CLOSE_TIMEOUT = "CLOSE_TIMEOUT"   # 超时平仓
-    REDUCE_PRINCIPAL_OUT = "REDUCE_PRINCIPAL_OUT"
+    CLOSE_GHOST_GUARD = "CLOSE_GHOST_GUARD"
     CLOSE_DRAWDOWN_TP = "CLOSE_DRAWDOWN_TP"
-    REDUCE_BTC_REVERSAL = "REDUCE_BTC_REVERSAL"
+    CLOSE_LOGIC_KILL = "CLOSE_LOGIC_KILL"
+    CLOSE_TIME_DECAY = "CLOSE_TIME_DECAY"
+    CLOSE_TREND_INVALIDATE = "CLOSE_TREND_INVALIDATE"
+    CLOSE_HERMES_STOPLOSS = "CLOSE_HERMES_STOPLOSS"
+    CLOSE_HERMES_TAKEPROFIT = "CLOSE_HERMES_TAKEPROFIT"
     CLOSE_BTC_REVERSAL = "CLOSE_BTC_REVERSAL"
-    CLOSE_LOGIC_KILL = "CLOSE_LOGIC_KILL"     # 逻辑失效止损 (均值回归前提破产)
-    CLOSE_TIME_DECAY = "CLOSE_TIME_DECAY"     # 时间成本止损 (平庸单清理)
+    REDUCE_BTC_REVERSAL = "REDUCE_BTC_REVERSAL"
+    CLOSE_BTC_DIR_REVERSAL = "CLOSE_BTC_DIR_REVERSAL"
+    REDUCE_BTC_DIR_REVERSAL = "REDUCE_BTC_DIR_REVERSAL"
+    CLOSE_TURN_FOLLOW = "CLOSE_TURN_FOLLOW"
+    REDUCE_PRINCIPAL_OUT = "REDUCE_PRINCIPAL_OUT"
     TRAIL_UPDATE = "TRAIL_UPDATE"     # 追踪止损更新
 
 
@@ -115,15 +136,12 @@ class Bar:
     close: float
     volume: float
 
-
-@dataclass
-class TrendBar:
-    timestamp_ms: int
-    open: float
-    high: float
-    low: float
-    close: float
-    volume: float
+    @property
+    def timestamp_ms(self) -> int:
+        try:
+            return int(float(self.timestamp))
+        except Exception:
+            return 0
 
 
 @dataclass
@@ -136,18 +154,12 @@ class TradeEvent:
 
     # 开仓字段
     side: Optional[Side] = None
-    signal_tier: str = ""
     entry_price: float = 0.0       # 建议入场价 (含滑点)
     entry_price_raw: float = 0.0   # 原始入场价 (不含成本)
     stop_loss: float = 0.0         # 初始止损价
     risk_distance: float = 0.0     # 止损距离 (ATR × atr_sl)
     atr_value: float = 0.0         # 当前 ATR 值
     position_risk_pct: float = 0.0 # 仓位风险比例 (5%)
-    target_leverage: int = 0
-    target_notional_usd: float = 0.0
-    target_quantity: float = 0.0
-    sizing_mode: str = ""
-    instruction_source: str = ""
 
     # 平仓字段
     close_price: float = 0.0       # 平仓价
@@ -163,14 +175,21 @@ class TradeEvent:
     omega: float = 0.0
     vol_ratio: float = 0.0
     kappa_mom5: float = 0.0
+    signal_tier: str = ""
+    # "" / MR = mean-reversion world; TREND = Adaptive Router trend world
+    engine_source: str = ""
+    regime: str = ""
+    breakout_price: float = 0.0
+    entry_mode: str = ""
+    target_notional_usd: float = 0.0
+    target_quantity: float = 0.0
+    target_leverage: int = 0
+    sizing_source: str = ""
+    trend_event_id: str = ""
+    decision_revision: str = ""
 
-    # Zero-Liquidation 预挂止损价格 (70%保证金亏损线)
+    # Zero-Liquidation 预挂止损价格 (80%保证金亏损线)
     zero_liquidation_sl: float = 0.0
-    audit_id: str = ""
-    audit_score: float = 0.0
-    audit_decision: str = ""
-    audit_step_pct: float = 0.0
-    audit_reason: str = ""
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -189,18 +208,30 @@ class OpenPosition:
     entry_price_raw: float     # 原始入场价
     stop_loss: float           # 当前止损价 (会被 trailing 修改)
     risk_distance: float       # ATR × atr_sl
-    initial_stop_loss: float = 0.0
     best_r: float = 0.0        # 最大有利偏移
-    best_gain_pct: float = 0.0
+    best_gain_pct: float = 0.0 # 峰值保证金收益率（%），与 Hermes / profit_protect 同口径
     position_qty: float = 0.0
     cost_per_side: float = 0.0
     entry_time: float = 0.0     # 开仓时间戳
-    confirmed: bool = False     # 是否已在交易所实际成交（防止“下单失败但本地认为已持仓”）
-    stop_stage: int = 0         # 8502 阶段止损状态机（0/1/2/3）
-    last_stop_update_bar: int = -1
-    stage3_anchor_high: float = 0.0
-    stage3_anchor_low: float = 0.0
-    
+    confirmed: bool = False     # 交易所成交确认
+    engine_source: str = ""
+    regime: str = ""
+    breakout_price: float = 0.0
+    entry_mode: str = ""
+    origin_engine: str = ""
+    management_mode: str = ""
+    position_contract_id: str = ""
+    entry_regime_at_open: str = ""
+    initial_invalidation_price: float = 0.0
+    entry_mode_at_open: str = ""
+    entry_direction: str = ""
+    permission_snapshot_id: str = ""
+    portfolio_regime_at_open: str = ""
+    confirmation_source_at_open: str = ""
+    strategy_version: str = ""
+    opened_at: float = 0.0
+    fast_transition_id: str = ""
+
     # 背离检测状态 (GHOST_GUARD 防御模式)
     divergence_detected: bool = False       # 是否检测到背离
     divergence_bars_count: int = 0          # 背离持续 K 线数
@@ -208,23 +239,26 @@ class OpenPosition:
     tight_trail_step: float = 0.1           # 紧凑追踪步长 (0.1R)
     guard_activation_bar: int = -1          # 激活防御模式的 K 线序号
     btc_reversal_reduced: bool = False
+    btc_dir_reversal_acted: bool = False
+    turn_be_since: float = 0.0
+    market_relation: str = ""
+    exit_governor: str = ""
     _max_rr_harvested: bool = False
-    principal_out_done: bool = False
-    drawdown_tp_done: bool = False
-    dream_mode_active: bool = False
-    dream_mode_trigger_r: float = 0.0
-    dream_harvest_ratio: float = 0.0
-    hermes_audit_last_step_pct: float = 0.0
-    hermes_audit_last_ts: float = 0.0
-    hermes_audit_last_bar: int = -1
-    hermes_audit_pending_id: str = ""
-    hermes_stop_state: str = "A_INITIAL"
-    hermes_last_decision: str = ""
-    hermes_last_score: float = 0.0
-    hermes_last_reason: str = ""
-    hermes_last_tighten_pct: float = 0.0
-    hermes_last_apply_failed_bar: int = -999999
-    hermes_deep_worst_price: float = 0.0
+    remaining_ratio: float = 1.0
+
+
+def apply_remaining_close(
+    remaining_ratio: float,
+    full_r: float,
+    close_ratio: float,
+) -> tuple[float, float]:
+    """Slice R of this event and the leftover ratio.
+
+    ``full_r`` is the R if 100% of the *original* risk unit closed at this price.
+    """
+    rem = max(0.0, min(1.0, float(remaining_ratio if remaining_ratio is not None else 1.0)))
+    cr = max(0.0, min(1.0, float(close_ratio or 0.0)))
+    return rem * cr * float(full_r), rem * (1.0 - cr)
 
 
 # ═══════════════════════════════════════════════════
@@ -255,8 +289,16 @@ class RollingBuffer:
             self._sum = sum(self._buf)
 
     @property
+    def count(self) -> int:
+        return self._count
+
+    @property
     def ready(self) -> bool:
         return self._count >= self.window
+
+    def ready_for(self, min_periods: int) -> bool:
+        need = max(1, int(min_periods or self.window))
+        return self._count >= min(need, self.window)
 
     @property
     def mean(self) -> float:
@@ -307,35 +349,24 @@ class V4LiveTrader:
         risk_pct: float,
         # 成本
         cost_per_side: float,
-        omega_low_mult: float = 1.0,
-        omega_high_mult: float = 1.0,
-        principal_out_r: float = 0.0,
-        principal_out_ratio: float = 0.0,
-        principal_out_gain_pct: float = 0.0,
-        drawdown_tp_pct: float = 0.0,
-        drawdown_tp_min_hwm_r: float = 0.0,
-        drawdown_tp_hwm_gain_pct: float = 0.0,
-        drawdown_tp_min_best_gain_pct: float = 0.0,
-        profit_protect_mode: str = "",
-        gear_iso_gain_pct: float = 20.0,
-        gear_start_lock_gain_pct: float = 30.0,
-        gear_step_gain_pct: float = 10.0,
-        gear_step_lock_pct: float = 10.0,
-        gear_timeout_hold_bars: int = 300,
-        gear_timeout_step_gain_pct: float = 5.0,
-        gear_deadzone_shrink_per_hour_pct: float = 1.0,
+        use_adx_filter: bool = False,
+        adx_threshold: float = 25.0,
         # κ/Ω 窗口
         kappa_window: int = 480,
+        # [8502-Elite] Lock-in Ladder 阶梯追踪参数
+        stage1_roi: float = 0.5,
+        stage2_roi: float = 1.0,
+        stage3_roi: float = 2.0,
     ) -> None:
         self.coin = coin
 
         # 信号层参数
         self.omega_low = omega_low
         self.omega_high = omega_high
-        self.omega_low_mult = float(omega_low_mult or 1.0)
-        self.omega_high_mult = float(omega_high_mult or 1.0)
         self.edge_thr = edge_thr
         self.use_kappa_filter = use_kappa_filter
+        self.use_adx_filter = bool(use_adx_filter)
+        self.adx_threshold = float(adx_threshold or 25.0)
         self.vol_max = vol_max
 
         # 出场层参数
@@ -344,40 +375,38 @@ class V4LiveTrader:
         self.trail_step = trail_step
         self.max_rr = max_rr
         self.cooldown = cooldown
-        self.confirm_bars = confirm_bars
+        try:
+            _cb = int(confirm_bars or 0)
+        except (TypeError, ValueError):
+            _cb = 1
+        if _cb < 1:
+            logger.warning("[%s] confirm_bars=%s invalid (lookahead); clamped to 1", coin, confirm_bars)
+            _cb = 1
+        self.confirm_bars = _cb
         self.max_hold_bars = max_hold_bars
         self.risk_pct = risk_pct
         self.cost_per_side = cost_per_side
-
-        self.principal_out_r = float(principal_out_r or 0.0)
-        self.principal_out_ratio = float(principal_out_ratio or 0.0)
-        self.principal_out_gain_pct = float(principal_out_gain_pct or 0.0)
-        self.drawdown_tp_pct = float(drawdown_tp_pct or 0.0)
-        self.drawdown_tp_min_hwm_r = float(drawdown_tp_min_hwm_r or 0.0)
-        self.drawdown_tp_hwm_gain_pct = float(drawdown_tp_hwm_gain_pct or 0.0)
-        self.drawdown_tp_min_best_gain_pct = float(drawdown_tp_min_best_gain_pct or 0.0)
-
-        self.profit_protect_mode = str(profit_protect_mode or "").strip().lower()
-        self.gear_iso_gain_pct = float(gear_iso_gain_pct or 0.0)
-        self.gear_start_lock_gain_pct = float(gear_start_lock_gain_pct or 0.0)
-        self.gear_step_gain_pct = float(gear_step_gain_pct or 0.0)
-        self.gear_step_lock_pct = float(gear_step_lock_pct or 0.0)
-        self.gear_timeout_hold_bars = int(gear_timeout_hold_bars or 0)
-        self.gear_timeout_step_gain_pct = float(gear_timeout_step_gain_pct or 0.0)
-        self.gear_deadzone_shrink_per_hour_pct = float(gear_deadzone_shrink_per_hour_pct or 0.0)
         
         # Zero-Liquidation 防爆仓参数
-        self.max_price_risk = MAX_PRICE_RISK
-        self.max_margin_loss_ratio = ABSOLUTE_MAX_MARGIN_LOSS
-        self.absolute_max_margin_loss = ABSOLUTE_MAX_MARGIN_LOSS
-        self.actual_leverage: int = 0
+        # System hard top: 60% margin loss (Hermes soft-hard is 40% via env).
+        try:
+            self.max_margin_loss_ratio = float(os.environ.get("V5_MAX_MARGIN_LOSS_RATIO", "0.6") or 0.6)
+        except Exception:
+            self.max_margin_loss_ratio = 0.6
+        if self.max_margin_loss_ratio <= 0 or self.max_margin_loss_ratio > 1.0:
+            self.max_margin_loss_ratio = 0.6
         self.live_leverage: int = 0       # 实际交易所杠杆 (由 main_v5 在开仓时设置)
+        # replay by default so backtests/strategy_chain cannot poison live audit files
+        self.audit_source: str = "replay"
         self._last_liquidation_check_ts: float = 0.0
         
-        # [8502-Elite] Lock-in Ladder 参数
-        self.stage1_roi = 0.5   # Stage 1: ROI ≥ 50% → 移到开仓价
-        self.stage2_roi = 1.0  # Stage 2: ROI ≥ 100% → 锁定 50% 利润
-        self.stage3_roi = 2.0  # Stage 3: ROI ≥ 200% → 启动动态追踪
+        # [8502-Elite] Lock-in Ladder 参数 (可从 exit_rules 配置, 默认 0.5/1.0/2.0)
+        self.stage1_roi = stage1_roi   # Stage 1: ROI ≥ 此值 → 移到开仓价
+        self.stage2_roi = stage2_roi   # Stage 2: ROI ≥ 此值 → 锁定 50% 利润
+        self.stage3_roi = stage3_roi   # Stage 3: ROI ≥ 此值 → 启动动态追踪
+        # Optional mark-price profit protect (exit_rules.profit_protect)
+        self.profit_protect: dict = {}
+        self._last_mark_trail_ts: float = 0.0
         
         # ATR 自适应参数
         self._atr_24h_mean: float = 0.0  # 24h ATR 均值
@@ -390,7 +419,7 @@ class V4LiveTrader:
         self.signal_tier: str = "B"  # S/A/B 等级
         
         # GHOST_GUARD 防御模式参数 (背离检测 + 阶梯化离场)
-        self.divergence_confirm_bars: int = 3          # 背离确认 K 线数
+        self.divergence_confirm_bars: int = ghost_guard_confirm_bars(3)
         self.relative_strength_threshold: float = 1.5  # 相对强弱阈值 (≥1.5 豁免)
         self.tight_trail_multiplier: float = 0.2       # 紧凑追踪乘数 (原始步长 × 0.2)
         self._omega_history: deque[float] = deque(maxlen=20)  # Omega 历史 (计算相对强度)
@@ -400,49 +429,25 @@ class V4LiveTrader:
 
         # κ/Ω 物理层
         self.kappa_window = kappa_window
-        self._turnover_ma_window: int = int(float(os.environ.get("VOLUME_SURGE_WINDOW", "20") or 20))
-        self._turnover_surge_factor: float = float(os.environ.get("VOLUME_SURGE_FACTOR", "2.5") or 2.5)
-        self._turnover_surge_consec_req: int = int(float(os.environ.get("VOLUME_SURGE_CONSEC", "1") or 1))
-        self._volume_surge_firewall: bool = bool(int(os.environ.get("VOLUME_SURGE_FIREWALL", "1") or 1))
-        self._vpe_enabled: bool = bool(int(os.environ.get("VPE_DECISION_ENABLE", "1") or 1))
-        self._vpe_allow_follow: bool = bool(int(os.environ.get("VPE_ALLOW_FOLLOW", "0") or 0))
-        self._vpe_v_rev_min: float = float(os.environ.get("VPE_V_REV_MIN", "1.2") or 1.2)
-        self._vpe_k_rev_max: float = float(os.environ.get("VPE_K_REV_MAX", "0.8") or 0.8)
-        self._vpe_e_rev_max: float = float(os.environ.get("VPE_E_REV_MAX", "0.8") or 0.8)
-        self._vpe_k_trend_min: float = float(os.environ.get("VPE_K_TREND_MIN", "1.4") or 1.4)
-        self._vpe_e_trend_min: float = float(os.environ.get("VPE_E_TREND_MIN", "1.4") or 1.4)
-        self._vpe_v_vac_max: float = float(os.environ.get("VPE_V_VAC_MAX", "0.7") or 0.7)
-        self._vpe_k_vac_min: float = float(os.environ.get("VPE_K_VAC_MIN", "1.5") or 1.5)
-        self._vpe_e_vac_min: float = float(os.environ.get("VPE_E_VAC_MIN", "1.5") or 1.5)
-        self._vpe_follow_requires_btc: bool = bool(int(os.environ.get("VPE_FOLLOW_REQUIRES_BTC", "1") or 1))
 
         # 滚动缓冲区
         self._amp_buf = RollingBuffer(kappa_window)     # Σ|close-open|
         self._vol_buf = RollingBuffer(kappa_window)     # Σvolume
         self._entity_buf = RollingBuffer(kappa_window)  # 24H 实体均值
         self._vol_mean_buf = RollingBuffer(kappa_window) # 24H 成交量均值
-        self._turnover_mean_buf = RollingBuffer(self._turnover_ma_window)
-        self._turnover_24h_buf = RollingBuffer(kappa_window)
-        self._disp_24h_buf = RollingBuffer(kappa_window)
-        self._eff_24h_buf = RollingBuffer(kappa_window)
+        self._resume_vols: deque[float] = deque(maxlen=40)
+        self._resume_up: deque[bool | None] = deque(maxlen=2)
         self._h_4h_buf = RollingBuffer(80)   # 4H high (shift(1))
         self._l_4h_buf = RollingBuffer(80)   # 4H low (shift(1))
         self._kappa_hist: deque[float] = deque(maxlen=5) # κ 短期历史 (5根)
+        self._adx_tracker = AdxWilder(14)
+        self._cur_adx: float = float("nan")
+        self._cur_pdi: float = float("nan")
+        self._cur_mdi: float = float("nan")
 
         # ATR
         self._tr_buf = RollingBuffer(atr_period)
         self._prev_close: Optional[float] = None
-        self._prev_high: Optional[float] = None
-        self._prev_low: Optional[float] = None
-        self._adx_period: int = 14
-        self._adx_ready_count: int = 0
-        self._adx_smoothed_tr: float = 0.0
-        self._adx_smoothed_plus_dm: float = 0.0
-        self._adx_smoothed_minus_dm: float = 0.0
-        self._adx_value: float = float("nan")
-        self._cur_adx: float = float("nan")
-        self._cur_pdi: float = float("nan")
-        self._cur_mdi: float = float("nan")
 
         # 状态
         self._bar_idx: int = -1
@@ -450,118 +455,64 @@ class V4LiveTrader:
         self._last_exit_bar: int = -999999
         self._pending_signal_bar: int = -1
         self._pending_signal_side: Optional[Side] = None
+        self._pending_omega: float = float("nan")
+        self._pending_tier: str = ""
+        self._pending_stage: str = ""  # CREATED | WAITING | SUSPENDED | CONFIRMED | EXPIRED
+        self._pending_signal_id: str = ""
+        self._pending_bar_ts_ms: int = 0
+        self._pending_origin_engine: str = "MR"
+        self._pending_created_at: float = 0.0
+        self._pending_required_confirm_bars: int = 0
+        self._pending_expires_at: float = 0.0
+        self._pending_portfolio_snapshot_version: str = ""
+        # SUSPENDED_REGIME 软暂停：确认进度单独计数（暂停期间不推进），复用
+        # PortfolioRegime 离开RANGE 的连续确认窗口作为宽限长度。
+        self._pending_confirm_count: int = 0
+        self._pending_suspended_bars: int = 0
+        self._pending_suspend_reason: str = ""
+        self._pending_ref_price: float = float("nan")
+        self._pending_ref_atr: float = float("nan")
+        self._pending_zone_low: float = 0.0
+        self._pending_zone_high: float = 0.0
+        self._pending_intent_id: str = ""
+        self._pending_client_order_id: str = ""
+        self._last_seen_bar_ts_ms: int = 0
+        self._bar_ts_advanced: bool = True
+        self._last_open_block_reason: str = ""
+        self._last_try_open_stage: str = ""
         self._force_flatten_pending: bool = False  # 防双向开单标志
         self._last_flatten_ts: float = 0.0  # 上次平仓时间戳
         self._desync_fix_count: dict = {}  # 防重复强平计数
-        self._last_open_attempt_bar: int = -1
-        self._last_open_block_reason: str = ""
 
         # 当前根指标 (用于诊断输出)
         self._cur_omega: float = 0.0
         self._cur_vol_ratio: float = 0.0
         self._cur_kappa_mom5: float = 0.0
-        self._cur_h_max_4h: float = 0.0
-        self._cur_l_min_4h: float = 0.0
-        self._cur_is_event: bool = False
         self._cur_atr: float = float("nan")
         self._cur_price: float = 0.0  # 当前价格，用于状态显示
-        self._cur_volume: float = 0.0
-        self._cur_turnover_3m: float = 0.0
-        self._cur_turnover_ratio_20: float = float("nan")
-        self._turnover_surge_consec: int = 0
-        self._cur_disp_abs: float = 0.0
-        self._cur_efficiency: float = float("nan")
-
-        self._shadow_dc_enable: bool = bool(int(os.environ.get("V5_SHADOW_DC_ENABLE", "1") or 1))
-        self._shadow_dc_last_bar: int = -1
-        self._shadow_dc_ctx: dict | None = None
-        self._shadow_dc_diag: dict = {
-            "bars": 0,
-            "range": 0,
-            "trend": 0,
-            "exhaust": 0,
-            "high": 0,
-            "low": 0,
-            "open": 0,
-            "sleep": 0,
-            "wait": 0,
-            "recheck": 0,
-            "veto": 0,
-        }
-        self._cur_v_ratio: float = float("nan")
-        self._cur_k_ratio: float = float("nan")
-        self._cur_e_ratio: float = float("nan")
-        self._last_vpe_decision: str = ""
         
         # EMA 趋势指标 (用于Alpha Override趋势偏见)
         self._ema_200: float = 0.0  # 200周期EMA
         self._ema_50: float = 0.0   # 50周期EMA
-        self._prev_ema_200: float = 0.0
         self._ema_period_200: int = 200
         self._ema_period_50: int = 50
         self._ema_init_complete: bool = False  # EMA初始化完成标志
         self._ema_price_buf: list = []  # EMA初始化用价格缓冲区
-        self._ema200_slope_pct: float = 0.0
-        self._trend_slope_threshold_pct: float = 0.0002
-        self._trend_bars_1h: deque[TrendBar] = deque(maxlen=24 * 30)
-        self._trend_live_bucket_ms: int = -1
-        self._trend_live_bar_1h: Optional[TrendBar] = None
 
         # 诊断限频 (避免刷屏)
         self._last_omega_nan_log_ts: float = 0.0
 
-    def _effective_leverage(self, leverage: Optional[float] = None) -> float:
-        if leverage is not None and float(leverage or 0.0) > 0:
-            return float(leverage)
-        if float(getattr(self, "actual_leverage", 0) or 0.0) > 0:
-            return float(self.actual_leverage)
-        if float(getattr(self, "live_leverage", 0) or 0.0) > 0:
-            return float(self.live_leverage)
-        return 0.0
-
-    def get_current_max_loss_pct(self, leverage: Optional[float] = None) -> float:
-        effective_leverage = self._effective_leverage(leverage)
-        if effective_leverage <= 0:
-            return float(self.absolute_max_margin_loss)
-        if effective_leverage <= 40.0:
-            v = max(0.0, effective_leverage * 0.01)
-            return min(float(self.absolute_max_margin_loss), v)
-        v = max(0.0, effective_leverage * 0.012)
-        return min(float(self.absolute_max_margin_loss), v)
-
-    def get_margin_loss_distance(self, entry_price: float, leverage: Optional[float] = None) -> float:
-        effective_leverage = self._effective_leverage(leverage)
-        if entry_price <= 0:
-            return 0.0
-        if effective_leverage > 0:
-            return float(entry_price) * self.get_current_max_loss_pct(effective_leverage) / effective_leverage
-        return float(entry_price) * float(self.absolute_max_margin_loss)
-
-    def get_dynamic_stop_limit(self, entry_price: float, side: Side, leverage: Optional[float] = None) -> float:
-        distance = self.get_margin_loss_distance(entry_price, leverage)
-        if side == Side.LONG:
-            return float(entry_price) - distance
-        return float(entry_price) + distance
-
-    def calibrate_stop_loss(self, entry_price: float, side: Side, stop_loss: float, leverage: Optional[float] = None) -> tuple[float, float, float, bool]:
-        effective_leverage = self._effective_leverage(leverage)
-        max_loss_pct = self.get_current_max_loss_pct(effective_leverage if effective_leverage > 0 else None)
-        dynamic_stop_limit = self.get_dynamic_stop_limit(entry_price, side, effective_leverage if effective_leverage > 0 else None)
-        adjusted = False
-        calibrated_stop = float(stop_loss)
-        if side == Side.LONG:
-            if calibrated_stop < dynamic_stop_limit:
-                calibrated_stop = dynamic_stop_limit
-                adjusted = True
-        elif calibrated_stop > dynamic_stop_limit:
-            calibrated_stop = dynamic_stop_limit
-            adjusted = True
-        return calibrated_stop, dynamic_stop_limit, max_loss_pct, adjusted
-
-    def set_actual_leverage(self, leverage: float) -> None:
-        effective = int(float(leverage or 0.0)) if float(leverage or 0.0) > 0 else 0
-        self.actual_leverage = effective
-        self.live_leverage = effective
+        # 1H trend history (momentum / breadth) + optional shadow DC hook
+        self._trend_bars_1h: deque[Bar] = deque(maxlen=24 * 30)
+        self._trend_3m_bucket: list[Bar] = []
+        self._shadow_dc_enabled: bool = str(
+            os.environ.get("V5_SHADOW_DC_ENABLE", "0") or "0"
+        ).strip().lower() in {"1", "true", "yes", "y", "on"}
+        self._router_decision = None
+        self._router_classify_hook = None
+        self._router_enforce_override = None
+        from engine.htf_structure import HtfStructureTracker
+        self._htf = HtfStructureTracker()
 
     @classmethod
     def from_config(cls, config_path: str, coin: str = "") -> "V4LiveTrader":
@@ -578,32 +529,10 @@ class V4LiveTrader:
             sid = cfg.get("strategy_id", "")
             coin = sid.split("02")[0].upper() if "02" in sid else sid.upper()
 
-        coin_key = str(coin or "").upper()
-        omega_low_mult = float(os.environ.get(f"V5_OMEGA_LOW_MULT_{coin_key}", os.environ.get("V5_OMEGA_LOW_MULT", "")) or 0.0)
-        omega_high_mult = float(os.environ.get(f"V5_OMEGA_HIGH_MULT_{coin_key}", os.environ.get("V5_OMEGA_HIGH_MULT", "")) or 0.0)
-        omega_mult = os.environ.get(f"V5_OMEGA_MULT_{coin_key}", os.environ.get("V5_OMEGA_MULT"))
-        if omega_mult is None:
-            omega_mult = os.environ.get(f"VPE_POST_OMEGA_MULT_{coin_key}", os.environ.get("VPE_POST_OMEGA_MULT"))
-        if omega_mult is not None and str(omega_mult).strip() != "":
-            v = float(omega_mult)
-            omega_low_mult = v
-            omega_high_mult = v
-        if omega_low_mult <= 0:
-            omega_low_mult = float(os.environ.get(f"VPE_POST_OMEGA_LOW_MULT_{coin_key}", os.environ.get("VPE_POST_OMEGA_LOW_MULT", "1.0")) or 1.0)
-        if omega_high_mult <= 0:
-            omega_high_mult = float(os.environ.get(f"VPE_POST_OMEGA_HIGH_MULT_{coin_key}", os.environ.get("VPE_POST_OMEGA_HIGH_MULT", "1.0")) or 1.0)
-
-        pp = ex.get("profit_protect") or {}
-        if not isinstance(pp, dict):
-            pp = {}
-        pp_mode = str(pp.get("mode", "") or "").strip().lower()
-
-        return cls(
+        inst = cls(
             coin=coin,
             omega_low=sig["omega_range"][0],
             omega_high=sig["omega_range"][1],
-            omega_low_mult=omega_low_mult,
-            omega_high_mult=omega_high_mult,
             edge_thr=sig["edge_threshold"],
             use_kappa_filter=sig["kappa_direction_filter"],
             vol_max=sig["volume_ratio_max"],
@@ -616,22 +545,16 @@ class V4LiveTrader:
             max_hold_bars=ex["max_hold_bars"],
             risk_pct=ex["risk_pct"],
             cost_per_side=cost["total_per_side"],
-            principal_out_r=float(ex.get("principal_out_r", 0.0) or 0.0),
-            principal_out_ratio=float(ex.get("principal_out_ratio", 0.0) or 0.0),
-            principal_out_gain_pct=float(ex.get("principal_out_gain_pct", 0.0) or 0.0),
-            drawdown_tp_pct=float(ex.get("drawdown_tp_pct", 0.0) or 0.0),
-            drawdown_tp_min_hwm_r=float(ex.get("drawdown_tp_min_hwm_r", 0.0) or 0.0),
-            drawdown_tp_hwm_gain_pct=float(ex.get("drawdown_tp_hwm_gain_pct", 0.0) or 0.0),
-            drawdown_tp_min_best_gain_pct=float(ex.get("drawdown_tp_min_best_gain_pct", 0.0) or 0.0),
-            profit_protect_mode=pp_mode,
-            gear_iso_gain_pct=float(pp.get("iso_gain_pct", 20.0) or 20.0),
-            gear_start_lock_gain_pct=float(pp.get("start_lock_gain_pct", 30.0) or 30.0),
-            gear_step_gain_pct=float(pp.get("step_gain_pct", 10.0) or 10.0),
-            gear_step_lock_pct=float(pp.get("step_lock_pct", 10.0) or 10.0),
-            gear_timeout_hold_bars=int(pp.get("timeout_hold_bars", 300) or 300),
-            gear_timeout_step_gain_pct=float(pp.get("timeout_step_gain_pct", 5.0) or 5.0),
-            gear_deadzone_shrink_per_hour_pct=float(pp.get("deadzone_shrink_per_hour_pct", 1.0) or 1.0),
+            use_adx_filter=bool(sig.get("adx_filter", False)),
+            adx_threshold=float(sig.get("adx_threshold", 25.0) or 25.0),
+            stage1_roi=float(ex.get("stage1_roi", 0.5)),
+            stage2_roi=float(ex.get("stage2_roi", 1.0)),
+            stage3_roi=float(ex.get("stage3_roi", 2.0)),
         )
+        pp = ex.get("profit_protect")
+        if isinstance(pp, dict) and pp:
+            inst.profit_protect = dict(pp)
+        return inst
 
     # ─────────────────────────────────────────
     # 核心: 逐根 K 线处理
@@ -648,192 +571,85 @@ class V4LiveTrader:
         2. 信号过滤: 应用RVR事件、缩量、4H边缘等过滤条件
         3. 开仓: 计算仓位大小、设置止损、执行交易
         4. 持仓监控: 实时监控价格变动和止损状态
-        5. 止盈: 达到最大 R:R 或追踪止损触发时止盈
-        6. 止损: 触及 ATR 止损或超时平仓
+        5. 止盈: 达到最大R:R或追踪止损触发时止盈
+        6. 止损: 触及ATR止损或超时平仓
         """
+        try:
+            self._cur_ts_ms = int(getattr(bar, "timestamp", 0) or 0)
+        except Exception:
+            self._cur_ts_ms = 0
+        prev_ts = int(getattr(self, "_last_seen_bar_ts_ms", 0) or 0)
+        cur_ts = int(getattr(self, "_cur_ts_ms", 0) or 0)
+        # bar_ts not advancing: do not mint a new signal_id (replay/stale feed).
+        self._bar_ts_advanced = (cur_ts <= 0) or (cur_ts > prev_ts)
+        if cur_ts > prev_ts:
+            self._last_seen_bar_ts_ms = cur_ts
         self._bar_idx += 1
         self._cur_price = bar.close  # 更新当前价格
-        self._cur_volume = bar.volume
-        self._update_trend_history(bar)
         events: list[TradeEvent] = []
+        try:
+            from engine.orthogonal.mr_premise_ledger import resolve_on_bar
+            resolve_on_bar(
+                str(self.coin or ""),
+                int(getattr(self, "_cur_ts_ms", 0) or 0),
+                float(bar.close),
+                float(bar.high),
+                float(bar.low),
+            )
+        except Exception:
+            pass
 
-        # 0. 更新 EMA 趋势指标
+        # 0. 更新EMA趋势指标
         self._update_ema(bar.close)
 
         # 1. 更新指标 (信号生成的基础)
         self._update_indicators(bar)
-        self._update_shadow_decision_chain(bar)
+        try:
+            self._htf.on_bar(
+                timestamp=getattr(bar, "timestamp", 0),
+                open_=float(bar.open),
+                high=float(bar.high),
+                low=float(bar.low),
+                close=float(bar.close),
+                volume=float(bar.volume),
+            )
+        except Exception:
+            pass
         if str(self.coin or "").upper() == "BTC":
             try:
-                BTCDirectionManager.update_position("NONE")
-                BTCDirectionManager.update(
-                    omega=float(self._cur_omega) if not math.isnan(self._cur_omega) else 0.0,
-                    vol_ratio=float(self._cur_vol_ratio) if not math.isnan(self._cur_vol_ratio) else 0.0,
-                    price=float(self._cur_price or 0.0),
-                    turnover_3m=float(getattr(self, "_cur_turnover_3m", 0.0) or 0.0),
-                    h_max_4h=float(getattr(self, "_cur_h_max_4h", 0.0) or 0.0),
-                    l_min_4h=float(getattr(self, "_cur_l_min_4h", 0.0) or 0.0),
-                    ema_200=float(getattr(self, "_ema_200", 0.0) or 0.0),
-                    ema_50=float(getattr(self, "_ema_50", 0.0) or 0.0),
-                    timestamp=time.time(),
-                )
+                from engine.live.btc_observer import feed_from_trader
+                feed_from_trader(self, bar)
             except Exception:
                 pass
+
+        # 1b. Classify BEFORE either engine can open (router is the only world selector).
+        self._refresh_router_decision()
 
         # 2. 检查持仓管理 (监控→止盈止亏)
         if self._position is not None:
             pos_events = self._manage_position(bar)
             events.extend(pos_events)
 
-        # 3. 检查 confirm_bars 延迟入场 (信号过滤的一部分)
-        if (self._pending_signal_bar >= 0
-                and self._bar_idx == self._pending_signal_bar + self.confirm_bars):
-            open_evt = self._try_open(bar)
-            if open_evt:
-                events.append(open_evt)
-                # 入场根立即检查止损/追踪 (与回测 bt_v4 一致: 从 eb 开始循环)
-                if self._position is not None:
-                    pos_events = self._manage_position(bar)
-                    events.extend(pos_events)
-            self._pending_signal_bar = -1
-            self._pending_signal_side = None
+        # 3. confirm-bar SM: CREATED → WAITING → SUSPENDED? → CONFIRMED/EXPIRED.
+        # Unique candidate is frozen at arm time. Do NOT reset _pending_signal_bar
+        # on the due bar (same-bar _check_signal re-arm was the overwrite latch).
+        sm_events, confirm_resolved = self._confirm_state_machine(bar)
+        events.extend(sm_events)
 
-        # 4. 生成新信号 (信号生成)
-        if self._position is None and self._pending_signal_bar < 0:
+        # 4. 生成新信号 (仅 RANGE 世界；非 RANGE 不进入 _try_open / pending)
+        if (
+            self._position is None
+            and self._pending_signal_bar < 0
+            and (not confirm_resolved)
+            and self._mr_open_permitted()
+            and (not self._market_data_blocks_new_signal())
+        ):
             signal = self._check_signal(bar)
             if signal is not None:
-                if self.confirm_bars == 0:
-                    # 立即入场 (开仓)
-                    open_evt = self._try_open(bar, signal)
-                    if open_evt:
-                        events.append(open_evt)
-                        # 入场根立即检查止损/追踪 (与回测 bt_v4 一致)
-                        if self._position is not None:
-                            pos_events = self._manage_position(bar)
-                            events.extend(pos_events)
-                else:
-                    # 延迟确认 (信号过滤)
-                    self._pending_signal_bar = self._bar_idx
-                    self._pending_signal_side = signal
+                # confirm_bars>=1: signal on bar close → entry later bar open (no lookahead).
+                self._arm_pending(signal)
 
         return events
-
-    def _update_shadow_decision_chain(self, bar: Bar) -> None:
-        if not self._shadow_dc_enable:
-            return
-        if self._shadow_dc_last_bar == self._bar_idx:
-            return
-
-        self._shadow_dc_last_bar = self._bar_idx
-
-        if not (self._turnover_24h_buf.ready and self._disp_24h_buf.ready and self._eff_24h_buf.ready):
-            self._shadow_dc_ctx = {"ready": False, "reason": "NotReady", "bar_index": int(self._bar_idx)}
-            return
-
-        v_ratio = float(self._cur_v_ratio)
-        k_ratio = float(self._cur_k_ratio)
-        e_ratio = float(self._cur_e_ratio)
-        if math.isnan(v_ratio) or math.isnan(k_ratio) or math.isnan(e_ratio):
-            self._shadow_dc_ctx = {"ready": False, "reason": "NaN", "bar_index": int(self._bar_idx)}
-            return
-
-        try:
-            from engine.decision_chain import VPEThresholds, run_decision_chain
-
-            thresholds = VPEThresholds(
-                v_rev_min=float(self._vpe_v_rev_min),
-                k_rev_max=float(self._vpe_k_rev_max),
-                e_rev_max=float(self._vpe_e_rev_max),
-                k_trend_min=float(self._vpe_k_trend_min),
-                e_trend_min=float(self._vpe_e_trend_min),
-                v_vac_max=float(self._vpe_v_vac_max),
-                k_vac_min=float(self._vpe_k_vac_min),
-                e_vac_min=float(self._vpe_e_vac_min),
-            )
-
-            turn_ratio_20 = float(self._cur_turnover_ratio_20) if not math.isnan(self._cur_turnover_ratio_20) else 0.0
-            omega = float(self._cur_omega) if not math.isnan(self._cur_omega) else 0.0
-            omega_low_eff = float(self.omega_low) * float(self.omega_low_mult)
-            omega_high_eff = float(self.omega_high) * float(self.omega_high_mult)
-
-            btc_bias = ""
-            try:
-                btc_bias = str(BTCDirectionManager.get_trend_bias() or "")
-            except Exception:
-                btc_bias = ""
-
-            cooldown_active = bool(self._bar_idx <= self._last_exit_bar + self.cooldown)
-            duplicate_check = bool(self._position is not None or self._pending_signal_bar >= 0)
-
-            ctx = run_decision_chain(
-                coin=str(self.coin),
-                bar_idx=int(self._bar_idx),
-                close=float(bar.close),
-                h_max_4h=float(self._cur_h_max_4h),
-                l_min_4h=float(self._cur_l_min_4h),
-                edge_thr=float(self.edge_thr),
-                v_ratio=v_ratio,
-                k_ratio=k_ratio,
-                e_ratio=e_ratio,
-                turn_ratio_20=turn_ratio_20,
-                turnover_surge_consec=int(self._turnover_surge_consec),
-                last_exit_bar=int(self._last_exit_bar),
-                cooldown_bars=int(self.cooldown),
-                is_up_bar=bool(bar.close >= bar.open and (self._prev_close is None or bar.close >= self._prev_close)),
-                is_down_bar=bool(bar.close <= bar.open and (self._prev_close is None or bar.close <= self._prev_close)),
-                btc_direction=btc_bias,
-                omega=omega,
-                omega_low=float(omega_low_eff),
-                omega_high=float(omega_high_eff),
-                thresholds=thresholds,
-                duplicate_check=duplicate_check,
-                cooldown_active=cooldown_active,
-            )
-
-            self._shadow_dc_diag["bars"] = int(self._shadow_dc_diag.get("bars", 0)) + 1
-            if ctx.regime.value == "RANGE":
-                self._shadow_dc_diag["range"] = int(self._shadow_dc_diag.get("range", 0)) + 1
-            elif ctx.regime.value == "TREND":
-                self._shadow_dc_diag["trend"] = int(self._shadow_dc_diag.get("trend", 0)) + 1
-            elif ctx.regime.value == "EXHAUSTION":
-                self._shadow_dc_diag["exhaust"] = int(self._shadow_dc_diag.get("exhaust", 0)) + 1
-
-            if ctx.edge_touch.value == "HIGH":
-                self._shadow_dc_diag["high"] = int(self._shadow_dc_diag.get("high", 0)) + 1
-            elif ctx.edge_touch.value == "LOW":
-                self._shadow_dc_diag["low"] = int(self._shadow_dc_diag.get("low", 0)) + 1
-
-            if ctx.final_action == "OPEN_REVERSE":
-                self._shadow_dc_diag["open"] = int(self._shadow_dc_diag.get("open", 0)) + 1
-            elif ctx.final_action == "SLEEP_REVERSE":
-                self._shadow_dc_diag["sleep"] = int(self._shadow_dc_diag.get("sleep", 0)) + 1
-            elif ctx.final_action == "WAIT_CONFIRM":
-                self._shadow_dc_diag["wait"] = int(self._shadow_dc_diag.get("wait", 0)) + 1
-            elif ctx.final_action == "RECHECK_REVERSE":
-                self._shadow_dc_diag["recheck"] = int(self._shadow_dc_diag.get("recheck", 0)) + 1
-
-            if ctx.veto.value != "ALLOW":
-                self._shadow_dc_diag["veto"] = int(self._shadow_dc_diag.get("veto", 0)) + 1
-
-            self._shadow_dc_ctx = {
-                "ready": True,
-                "bar_index": int(self._bar_idx),
-                "regime": ctx.regime.value,
-                "edge_touch": ctx.edge_touch.value,
-                "edge_distance": float(ctx.edge_distance),
-                "vpe_decision": ctx.vpe_decision.value,
-                "vpe_reason": str(ctx.vpe_reason or ""),
-                "exhaustion": ctx.exhaustion.value,
-                "reverse_eligibility": ctx.reverse_eligibility.value,
-                "veto": ctx.veto.value,
-                "veto_reason": str(ctx.veto_reason or ""),
-                "final_action": ctx.final_action,
-                "btc_bias": btc_bias,
-                "omega_low_eff": float(omega_low_eff),
-                "omega_high_eff": float(omega_high_eff),
-            }
-        except Exception as e:
-            self._shadow_dc_ctx = {"ready": False, "reason": f"Error:{e}", "bar_index": int(self._bar_idx)}
 
     # ─────────────────────────────────────────
     # EMA 趋势指标更新
@@ -859,94 +675,771 @@ class V4LiveTrader:
                 sma_50 = sum(self._ema_price_buf[-self._ema_period_50:]) / self._ema_period_50
                 self._ema_200 = sma_200
                 self._ema_50 = sma_50
-                self._prev_ema_200 = sma_200
-                self._ema200_slope_pct = 0.0
                 self._ema_init_complete = True
                 self._ema_price_buf.clear()  # 清空缓冲区节省内存
         else:
             # EMA 递推计算
             alpha_200 = 2 / (self._ema_period_200 + 1)
             alpha_50 = 2 / (self._ema_period_50 + 1)
-            prev_ema_200 = self._ema_200
+            
             self._ema_200 = alpha_200 * price + (1 - alpha_200) * self._ema_200
             self._ema_50 = alpha_50 * price + (1 - alpha_50) * self._ema_50
-            self._prev_ema_200 = prev_ema_200
-            if prev_ema_200 > 0:
-                self._ema200_slope_pct = (self._ema_200 - prev_ema_200) / prev_ema_200
-            else:
-                self._ema200_slope_pct = 0.0
 
     def get_symbol_bias(self) -> str:
-        if (not self._ema_init_complete) or self._ema_50 <= 0 or self._ema_200 <= 0 or self._cur_price <= 0:
+        """本币趋势：BULLISH / BEARISH / FLAT（与 BTCDirectionManager 同词表）。"""
+        price = float(getattr(self, "_cur_price", 0.0) or 0.0)
+        ema200 = float(getattr(self, "_ema_200", 0.0) or 0.0)
+        ema50 = float(getattr(self, "_ema_50", 0.0) or 0.0)
+        if price <= 0.0 or ema200 <= 0.0:
             return "FLAT"
-        if (
-            self._cur_price > self._ema_50 > self._ema_200
-            and self._ema200_slope_pct > self._trend_slope_threshold_pct
-        ):
-            return "STRONG_BULLISH"
-        if (
-            self._cur_price < self._ema_50 < self._ema_200
-            and self._ema200_slope_pct < -self._trend_slope_threshold_pct
-        ):
-            return "STRONG_BEARISH"
+        dist = (price - ema200) / ema200
+        aligned_up = ema50 <= 0.0 or ema50 >= ema200
+        aligned_dn = ema50 <= 0.0 or ema50 <= ema200
+        if dist > 0.005 and aligned_up:
+            return "BULLISH"
+        if dist < -0.005 and aligned_dn:
+            return "BEARISH"
         return "FLAT"
 
-    def seed_trend_bars_1h(self, bars: list[Bar]) -> None:
-        self._trend_bars_1h.clear()
-        self._trend_live_bucket_ms = -1
-        self._trend_live_bar_1h = None
-        for bar in bars:
-            ts_ms = self._bar_timestamp_ms(bar.timestamp)
-            if ts_ms <= 0:
-                continue
-            self._trend_bars_1h.append(TrendBar(
-                timestamp_ms=ts_ms,
-                open=float(bar.open),
-                high=float(bar.high),
-                low=float(bar.low),
-                close=float(bar.close),
-                volume=float(bar.volume),
-            ))
-
-    def get_trend_bars_1h(self) -> list[TrendBar]:
-        bars = list(self._trend_bars_1h)
-        if self._trend_live_bar_1h is not None:
-            bars.append(self._trend_live_bar_1h)
-        return bars
-
-    def _bar_timestamp_ms(self, raw_ts: str | int | float | None) -> int:
-        try:
-            ts_ms = int(float(raw_ts or 0))
-        except (TypeError, ValueError):
-            return 0
-        if ts_ms <= 0:
-            return 0
-        if ts_ms < 10_000_000_000:
-            ts_ms *= 1000
-        return ts_ms
-
     def _update_trend_history(self, bar: Bar) -> None:
-        ts_ms = self._bar_timestamp_ms(bar.timestamp)
-        if ts_ms <= 0:
+        """Accumulate 3m bars into rolling 1h trend history when 1h feed is absent."""
+        if bar is None:
             return
-        bucket_ms = (ts_ms // 3_600_000) * 3_600_000
-        if self._trend_live_bar_1h is None or bucket_ms != self._trend_live_bucket_ms:
-            if self._trend_live_bar_1h is not None:
-                self._trend_bars_1h.append(self._trend_live_bar_1h)
-            self._trend_live_bucket_ms = bucket_ms
-            self._trend_live_bar_1h = TrendBar(
-                timestamp_ms=bucket_ms,
-                open=float(bar.open),
-                high=float(bar.high),
-                low=float(bar.low),
-                close=float(bar.close),
-                volume=float(bar.volume),
+        self._trend_3m_bucket.append(bar)
+        # 20 x 3m ≈ 1h
+        if len(self._trend_3m_bucket) < 20:
+            return
+        bucket = self._trend_3m_bucket[:20]
+        self._trend_3m_bucket = self._trend_3m_bucket[20:]
+        try:
+            o = float(bucket[0].open)
+            h = max(float(b.high) for b in bucket)
+            l = min(float(b.low) for b in bucket)
+            c = float(bucket[-1].close)
+            v = float(sum(float(b.volume) for b in bucket))
+            ts = str(getattr(bucket[0], "timestamp", "") or "")
+            self._trend_bars_1h.append(Bar(timestamp=ts, open=o, high=h, low=l, close=c, volume=v))
+        except Exception:
+            return
+
+    def seed_trend_bars_1h(self, bars: list[Bar] | None) -> None:
+        """Seed / replace 1h trend bars used by momentum breadth managers."""
+        self._trend_bars_1h.clear()
+        for b in bars or []:
+            if b is None:
+                continue
+            self._trend_bars_1h.append(b)
+
+    def get_trend_bars_1h(self) -> list[Bar]:
+        return list(self._trend_bars_1h)
+
+    def _execution_confirm_bars(self) -> int:
+        """Bars after signal bar before entry (parity with backtest signal_to_entry_bar)."""
+        base = 1 if int(self.confirm_bars or 0) <= 0 else int(self.confirm_bars)
+        from engine.live.open_quality import live_confirm_bars
+
+        n = live_confirm_bars(
+            base,
+            tier=str(getattr(self, "_pending_tier", "") or self.signal_tier or ""),
+            omega=float(getattr(self, "_pending_omega", float("nan"))),
+        )
+        return max(1, int(n or 0))
+
+    def _pnl_r_at_stop(self, pos: OpenPosition, exit_price: float) -> float:
+        """R at the stop price, not from MFE / trail_step."""
+        sd = float(getattr(pos, "risk_distance", 0.0) or 0.0)
+        ep = float(getattr(pos, "entry_price", 0.0) or 0.0)
+        if sd <= 0:
+            return 0.0
+        if pos.side == Side.LONG:
+            pr = (float(exit_price) - ep) / sd
+        else:
+            pr = (ep - float(exit_price)) / sd
+        pr -= ep * float(getattr(pos, "cost_per_side", 0.0) or 0.0) / sd
+        return pr
+
+    def effective_confirm_bars(self) -> int:
+        return self._execution_confirm_bars()
+
+    def _pending_upsert(self) -> None:
+        try:
+            from engine.live.confirm_queue import upsert_from_trader
+            upsert_from_trader(self)
+        except Exception:
+            pass
+
+    def _confirm_supervise(self) -> tuple[str, str]:
+        """确认期 regime 监督: ("OK","") | ("SUSPEND",tag) | ("HARD",tag).
+
+        HARD(立即过期): BTC/数据 UNKNOWN、组合确认进入 TREND、BTC Shock。
+        SUSPEND(软暂停): 单次 TRANSITION / bridge 中 —— 不计数、不清零、不下单。
+        """
+        try:
+            from engine.orthogonal.runtime import last_portfolio_decision
+            pd = last_portfolio_decision()
+        except Exception:
+            pd = None
+        if pd is None:
+            # 离线/回测/无 orthogonal 运行时：无组合层可监督，交由 due 权限判定
+            return ("OK", "")
+        from engine.orthogonal.constants import (
+            ENGINE_MR,
+            ENGINE_TREND,
+            REASON_BTC_DATA_UNKNOWN,
+            REASON_STARTUP_WARMUP_INCOMPLETE,
+        )
+        reasons = {str(x) for x in (getattr(pd, "reason_codes", ()) or ())}
+        if REASON_BTC_DATA_UNKNOWN in reasons:
+            return ("HARD", "BTC_DATA_UNKNOWN")
+        # Warmup-forced NONE/UNKNOWN is not a live regime change. Hold the
+        # unique candidate until STARTUP completes, then re-read the snapshot.
+        if REASON_STARTUP_WARMUP_INCOMPLETE in reasons:
+            return ("SUSPEND", "STARTUP_WARMUP")
+        eng = str(getattr(pd, "portfolio_engine", "") or "").upper()
+        raw = str(getattr(pd, "raw_regime", "") or "").upper()
+        if eng == ENGINE_TREND:
+            if self._pending_is_with_portfolio_trend():
+                return ("OK", "")
+            return ("HARD", "TREND_CONFIRMED")
+        if eng == ENGINE_MR:
+            return ("OK", "")
+        # engine=NONE：raw UNKNOWN 属数据不完整，硬失效；其余按软转换挂起
+        if raw == "UNKNOWN":
+            return ("HARD", "REGIME_DATA_UNKNOWN")
+        try:
+            from engine.orthogonal.runtime import get_runtime
+            sst = getattr(getattr(get_runtime(), "shock", None), "state", None)
+            if sst is not None and str(getattr(sst, "phase", "")) == "CONFIRMED" and str(
+                getattr(sst, "state", "")
+            ).upper() in {"SHOCK_UP", "SHOCK_DOWN", "UP_SHOCK", "DOWN_SHOCK"}:
+                return ("HARD", "BTC_SHOCK")
+        except Exception:
+            pass
+        return ("SUSPEND", f"TRANSITION({raw or 'BRIDGE'})")
+
+    def _pending_is_with_portfolio_trend(self) -> bool:
+        """True when the armed confirm is the same way as the TREND book."""
+        side = self._pending_signal_side
+        if side is None:
+            return False
+        sd = "LONG" if side == Side.LONG else ("SHORT" if side == Side.SHORT else "")
+        if sd not in {"LONG", "SHORT"}:
+            return False
+        try:
+            from engine.orthogonal.constants import (
+                ENGINE_TREND,
+                PR_MAJOR_TREND_DOWN,
+                PR_MAJOR_TREND_UP,
+                PR_TREND_DOWN,
+                PR_TREND_UP,
             )
+            from engine.orthogonal.runtime import last_portfolio_decision
+            pd = last_portfolio_decision()
+        except Exception:
+            return False
+        if pd is None:
+            return False
+        if str(getattr(pd, "portfolio_engine", "") or "").upper() != ENGINE_TREND:
+            return False
+        want = str(getattr(pd, "portfolio_direction", "") or "").upper()
+        if want not in {"LONG", "SHORT"}:
+            raw = str(
+                getattr(pd, "portfolio_regime", "")
+                or getattr(pd, "raw_regime", "")
+                or ""
+            ).upper()
+            if raw in {PR_TREND_UP, PR_MAJOR_TREND_UP, "STRONG_UP", "TREND_UP"}:
+                want = "LONG"
+            elif raw in {PR_TREND_DOWN, PR_MAJOR_TREND_DOWN, "STRONG_DOWN", "TREND_DOWN"}:
+                want = "SHORT"
+        return bool(want) and sd == want
+
+    def _suspend_grace_bars(self) -> int:
+        """宽限长度复用 PortfolioRegime 离开RANGE 的连续确认窗口（bridge 滞回）。"""
+        src = ""
+        try:
+            from engine.orthogonal.runtime import last_portfolio_decision
+            pd = last_portfolio_decision()
+            src = str(getattr(pd, "confirmation_source", "") or "")
+        except Exception:
+            src = ""
+        try:
+            from engine.orthogonal.portfolio_regime import _bridge_bars
+            return max(1, int(_bridge_bars(src)))
+        except Exception:
+            return 2 if str(src).upper() == "FAST" else 5
+
+    def _revalidate_after_suspend(self, bar: Any) -> tuple[bool, str]:
+        """恢复前重验：K线在推进、BTC 数据非 STALE/UNKNOWN、价格未离开设置区、omega 有效。"""
+        import math as _math
+        if not bool(getattr(self, "_bar_ts_advanced", True)):
+            return (False, "DATA_STALE_AFTER_SUSPEND")
+        try:
+            from engine.orthogonal.constants import BTC_Q_STALE, BTC_Q_UNKNOWN
+            from engine.orthogonal.btc_quality import get_btc_quality
+            q = str(get_btc_quality().state.quality or "").upper()
+            if q in {BTC_Q_STALE, BTC_Q_UNKNOWN}:
+                return (False, "DATA_UNKNOWN_AFTER_SUSPEND")
+        except Exception:
+            pass
+        ref = float(getattr(self, "_pending_ref_price", float("nan")) or float("nan"))
+        ref_atr = float(getattr(self, "_pending_ref_atr", float("nan")) or float("nan"))
+        px = float(getattr(bar, "close", float("nan")) or float("nan"))
+        if _math.isfinite(ref) and _math.isfinite(px) and ref > 0 and px > 0:
+            zone = self.atr_sl * ref_atr if (_math.isfinite(ref_atr) and ref_atr > 0) else abs(ref) * 0.02
+            if zone <= 0 or abs(px - ref) > zone:
+                return (False, "SETUP_ZONE_LEFT")
+        cur_om = float(getattr(self, "_cur_omega", 0.0) or 0.0)
+        om_min = float(os.environ.get("V5_OPEN_MIN_OMEGA", "1.0") or 1.0)
+        try:
+            om_max = float(os.environ.get("V5_OPEN_MAX_OMEGA", "25") or 25)
+        except Exception:
+            om_max = 25.0
+        if cur_om < om_min:
+            return (False, "OMEGA_DECAYED")
+        if cur_om > om_max:
+            return (False, "OMEGA_SPIKE")
+        return (True, "")
+
+    def _confirm_state_machine(self, bar: Any) -> tuple[list, bool]:
+        events: list = []
+        confirm_resolved = False
+        if self._pending_signal_bar < 0:
+            return (events, confirm_resolved)
+        st = str(getattr(self, "_pending_stage", "") or "")
+        if st in {"", "CREATED"}:
+            self._pending_stage = "WAITING"
+        need = self._execution_confirm_bars()
+
+        # TTL 硬上限（确认等待窗口）。已 CONFIRMED 的候选不再因 TTL 作废，
+        # 否则 last-mile 失败后重试会被 EXPIRED(TTL) 直接掐死。
+        exp = float(getattr(self, "_pending_expires_at", 0.0) or 0.0)
+        if exp > 0 and time.time() > exp and st not in {"CONFIRMED"}:
+            self._last_open_block_reason = "EXPIRED(TTL)"
+            logger.info("[%s_V5: ENTRY_REJECTED | Reason: %s", self.coin, self._last_open_block_reason)
+            self._clear_pending(stage="EXPIRED")
+            self._pending_upsert()
+            return (events, confirm_resolved)
+
+        sup_state, sup_tag = self._confirm_supervise()
+        if sup_state == "HARD":
+            self._last_open_block_reason = f"EXPIRED({sup_tag})"
+            logger.info("[%s_V5: ENTRY_REJECTED | Reason: %s", self.coin, self._last_open_block_reason)
+            self._clear_pending(stage="EXPIRED")
+            self._pending_upsert()
+            return (events, confirm_resolved)
+
+        if sup_state == "SUSPEND":
+            # 软转换：停计数、不清零、不下单；超过组合层离开RANGE确认窗口才过期
+            self._pending_stage = "SUSPENDED"
+            self._pending_suspend_reason = sup_tag
+            if str(sup_tag) == "STARTUP_WARMUP":
+                # Restore/startup latch: do not burn bridge grace. CONFIRMED
+                # must re-enter _try_open after warmup, not HARD-expire here.
+                logger.info(
+                    "[%s_V5: CONFIRM_SUSPENDED | %s progress=%d/%d",
+                    self.coin, sup_tag,
+                    int(getattr(self, "_pending_confirm_count", 0) or 0), int(max(need, 1)),
+                )
+                self._pending_upsert()
+                return (events, confirm_resolved)
+            self._pending_suspended_bars = int(getattr(self, "_pending_suspended_bars", 0) or 0) + 1
+            grace = self._suspend_grace_bars()
+            if self._pending_suspended_bars > grace:
+                self._last_open_block_reason = "EXPIRED(REGIME_CHANGED)"
+                logger.info(
+                    "[%s_V5: ENTRY_REJECTED | Reason: %s (suspended %d>%d)",
+                    self.coin, self._last_open_block_reason,
+                    int(self._pending_suspended_bars), int(grace),
+                )
+                self._clear_pending(stage="EXPIRED")
+                self._pending_upsert()
+                return (events, confirm_resolved)
+            logger.info(
+                "[%s_V5: CONFIRM_SUSPENDED | %s %d/%d progress=%d/%d",
+                self.coin, sup_tag,
+                int(self._pending_suspended_bars), int(grace),
+                int(getattr(self, "_pending_confirm_count", 0) or 0), int(max(need, 1)),
+            )
+            self._pending_upsert()
+            return (events, confirm_resolved)
+
+        # OK：恢复或正常推进
+        resumed = st == "SUSPENDED"
+        if resumed:
+            ok, rj = self._revalidate_after_suspend(bar)
+            if not ok:
+                self._last_open_block_reason = f"EXPIRED({rj})"
+                logger.info("[%s_V5: ENTRY_REJECTED | Reason: %s", self.coin, self._last_open_block_reason)
+                self._clear_pending(stage="EXPIRED")
+                self._pending_upsert()
+                return (events, confirm_resolved)
+            self._pending_suspended_bars = 0
+            self._pending_suspend_reason = ""
+            self._pending_stage = "WAITING"
+            logger.info("[%s_V5: CONFIRM_RESUMED | revalidated ok progress=%d/%d",
+                        self.coin, int(getattr(self, "_pending_confirm_count", 0) or 0), int(max(need, 1)))
+
+        # 进度只在非暂停的已收盘K线上推进（与历史 bar_idx-arm 计数等价）
+        self._pending_confirm_count = int(getattr(self, "_pending_confirm_count", 0) or 0) + 1
+
+        if int(self._pending_confirm_count) >= max(need, 1):
+            self._pending_stage = "CONFIRMED"
+            confirm_resolved = True
+            if self._mr_open_permitted():
+                if self._pending_is_with_portfolio_trend():
+                    self._pending_origin_engine = "TREND"
+                open_evt = self._try_open(bar)
+                if open_evt:
+                    events.append(open_evt)
+                    if self._position is not None:
+                        pos_events = self._manage_position(bar)
+                        events.extend(pos_events)
+                else:
+                    # Explicit fail: abort this open, do not mark opened/consumed.
+                    if not str(getattr(self, "_last_open_block_reason", "") or ""):
+                        self._last_open_block_reason = "TryOpenFailed"
+                    if not str(getattr(self, "_last_try_open_stage", "") or ""):
+                        self._last_try_open_stage = "TRY_OPEN"
+                    logger.info(
+                        "[%s_V5: TRY_OPEN_FAIL | stage=%s reason=%s",
+                        self.coin,
+                        getattr(self, "_last_try_open_stage", ""),
+                        self._last_open_block_reason,
+                    )
+                # keep CONFIRMED pending so unique id can retry without re-wait
+            else:
+                # CONFIRMED is not a license to bypass current PortfolioEngine=NONE.
+                # 到达 due 时仍不允许 → 视为软转换继续挂起（不再立即作废）。
+                sup2, tag2 = self._confirm_supervise()
+                if sup2 == "SUSPEND":
+                    self._pending_stage = "SUSPENDED"
+                    self._pending_suspend_reason = tag2
+                    if str(tag2) == "STARTUP_WARMUP":
+                        confirm_resolved = False
+                        logger.info(
+                            "[%s_V5: CONFIRM_SUSPENDED_AT_DUE | %s progress=%d/%d",
+                            self.coin, tag2,
+                            int(getattr(self, "_pending_confirm_count", 0) or 0), int(max(need, 1)),
+                        )
+                        self._pending_upsert()
+                        return (events, confirm_resolved)
+                    self._pending_suspended_bars = int(getattr(self, "_pending_suspended_bars", 0) or 0) + 1
+                    grace = self._suspend_grace_bars()
+                    if self._pending_suspended_bars > grace:
+                        self._last_open_block_reason = "EXPIRED(REGIME_CHANGED)"
+                        logger.info("[%s_V5: ENTRY_REJECTED | Reason: %s", self.coin, self._last_open_block_reason)
+                        self._clear_pending(stage="EXPIRED")
+                    else:
+                        logger.info(
+                            "[%s_V5: CONFIRM_SUSPENDED_AT_DUE | %s %d/%d",
+                            self.coin, tag2, int(self._pending_suspended_bars), int(grace),
+                        )
+                        confirm_resolved = False
+                else:
+                    self._last_open_block_reason = f"EXPIRED({tag2})"
+                    logger.info("[%s_V5: ENTRY_REJECTED | Reason: %s", self.coin, self._last_open_block_reason)
+                    self._clear_pending(stage="EXPIRED")
+            self._pending_upsert()
+        return (events, confirm_resolved)
+
+    def _clear_pending(self, *, stage: str = "") -> None:
+        # Drop in-memory confirm candidate. stage=EXPIRED keeps id for diagnostics.
+        self._pending_signal_bar = -1
+        self._pending_signal_side = None
+        self._pending_omega = float("nan")
+        self._pending_tier = ""
+        self._pending_confirm_count = 0
+        self._pending_suspended_bars = 0
+        self._pending_suspend_reason = ""
+        if stage:
+            self._pending_stage = str(stage)
+        else:
+            self._pending_stage = ""
+            self._pending_signal_id = ""
+            self._pending_bar_ts_ms = 0
+            self._pending_created_at = 0.0
+            self._pending_expires_at = 0.0
+            self._pending_required_confirm_bars = 0
+            self._pending_portfolio_snapshot_version = ""
+            self._pending_origin_engine = "MR"
+
+    def _make_pending_signal_id(self, side: Side) -> str:
+        ts_ms = 0
+        try:
+            snap = self._htf.snapshot()
+            raw = int(getattr(snap, "latest_completed_ts", 0) or getattr(snap, "last_3m_ts", 0) or 0)
+            if raw > 0:
+                if raw < 10**12:
+                    raw *= 1000
+                ts_ms = (raw // 14_400_000) * 14_400_000
+        except Exception:
+            ts_ms = 0
+        if ts_ms <= 0:
+            try:
+                raw = int(float(getattr(self, "_cur_ts_ms", 0) or 0))
+                if 0 < raw < 10**12:
+                    raw *= 1000
+                if raw >= 10**12:
+                    ts_ms = (raw // 14_400_000) * 14_400_000
+            except Exception:
+                ts_ms = 0
+        coin = str(self.coin or "").upper()
+        sym = coin if coin.endswith("USDT") else f"{coin}USDT"
+        sd = str(getattr(side, "value", side) or "?")
+        return f"{sym}|MR|{ts_ms}|{sd}|mr-4h-edge-v5"
+
+    def _arm_pending(self, signal: Side) -> None:
+        # Arm a unique candidate. Same id already WAITING/CONFIRMED is not overwritten.
+        try:
+            from engine.orthogonal.runtime import last_portfolio_decision
+            pd = last_portfolio_decision()
+            eng = str(getattr(pd, "portfolio_engine", "") or "").upper() if pd is not None else ""
+            raw = str(getattr(pd, "raw_regime", "") or "").upper() if pd is not None else ""
+            if eng == "TREND" or raw.startswith("MAJOR_TREND"):
+                return
+        except Exception:
+            pass
+        sid = self._make_pending_signal_id(signal)
+        cur = str(getattr(self, "_pending_signal_id", "") or "")
+        st = str(getattr(self, "_pending_stage", "") or "")
+        if (
+            cur
+            and cur == sid
+            and int(getattr(self, "_pending_signal_bar", -1)) >= 0
+            and st in {"CREATED", "WAITING", "CONFIRMED"}
+        ):
             return
-        self._trend_live_bar_1h.high = max(float(self._trend_live_bar_1h.high), float(bar.high))
-        self._trend_live_bar_1h.low = min(float(self._trend_live_bar_1h.low), float(bar.low))
-        self._trend_live_bar_1h.close = float(bar.close)
-        self._trend_live_bar_1h.volume += float(bar.volume)
+        self._pending_signal_bar = int(self._bar_idx)
+        self._pending_signal_side = signal
+        self._pending_tier = str(getattr(self, "signal_tier", "") or "")
+        self._pending_signal_id = sid
+        self._pending_stage = "CREATED"
+        self._pending_origin_engine = "MR"
+        self._pending_created_at = time.time()
+        try:
+            self._pending_required_confirm_bars = int(self._execution_confirm_bars())
+        except Exception:
+            self._pending_required_confirm_bars = int(self.confirm_bars or 1)
+        need = max(1, int(getattr(self, "_pending_required_confirm_bars", 1) or 1))
+        self._pending_expires_at = float(self._pending_created_at) + need * 180.0 + 8 * 180.0
+        try:
+            from engine.orthogonal.runtime import last_portfolio_decision
+            pd = last_portfolio_decision()
+            self._pending_portfolio_snapshot_version = str(getattr(pd, "state_version", "") or "") if pd is not None else ""
+        except Exception:
+            self._pending_portfolio_snapshot_version = ""
+        try:
+            self._pending_bar_ts_ms = int(getattr(self, "_cur_ts_ms", 0) or 0)
+        except Exception:
+            self._pending_bar_ts_ms = 0
+        try:
+            self._pending_omega = float(self._cur_omega)
+        except (TypeError, ValueError):
+            self._pending_omega = float("nan")
+        # SUSPENDED_REGIME 状态机字段：进度从零起算，暂停期间不推进
+        self._pending_confirm_count = 0
+        self._pending_suspended_bars = 0
+        self._pending_suspend_reason = ""
+        try:
+            self._pending_ref_price = float(self._cur_price)
+        except (TypeError, ValueError):
+            self._pending_ref_price = float("nan")
+        try:
+            self._pending_ref_atr = float(self._cur_atr)
+        except (TypeError, ValueError):
+            self._pending_ref_atr = float("nan")
+        try:
+            px = float(self._pending_ref_price)
+            atr = float(self._pending_ref_atr)
+            if px == px and atr == atr and px > 0 and atr > 0:
+                self._pending_zone_low = px - atr
+                self._pending_zone_high = px + atr
+            else:
+                self._pending_zone_low = 0.0
+                self._pending_zone_high = 0.0
+        except (TypeError, ValueError):
+            self._pending_zone_low = 0.0
+            self._pending_zone_high = 0.0
+        self._pending_intent_id = ""
+        self._pending_client_order_id = ""
+        try:
+            from engine.live.confirm_queue import upsert_from_trader
+            upsert_from_trader(self)
+        except Exception:
+            pass
+
+    def copy_pending_from(self, other: object) -> None:
+        # Keep unique confirm candidate across strategy-path reload (remap bar index).
+        if other is None:
+            return
+        pend = int(getattr(other, "_pending_signal_bar", -1))
+        if pend < 0:
+            return
+        old_bar = int(getattr(other, "_bar_idx", -1) or -1)
+        waited = max(0, old_bar - pend) if old_bar >= 0 else 0
+        self._pending_signal_bar = max(0, int(self._bar_idx) - waited)
+        self._pending_signal_side = getattr(other, "_pending_signal_side", None)
+        try:
+            self._pending_omega = float(getattr(other, "_pending_omega", float("nan")))
+        except (TypeError, ValueError):
+            self._pending_omega = float("nan")
+        self._pending_tier = str(getattr(other, "_pending_tier", "") or "")
+        self._pending_stage = str(getattr(other, "_pending_stage", "") or "WAITING")
+        self._pending_signal_id = str(getattr(other, "_pending_signal_id", "") or "")
+        self._pending_origin_engine = str(getattr(other, "_pending_origin_engine", "") or "MR")
+        try:
+            self._pending_created_at = float(getattr(other, "_pending_created_at", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            self._pending_created_at = 0.0
+        try:
+            self._pending_required_confirm_bars = int(getattr(other, "_pending_required_confirm_bars", 0) or 0)
+        except (TypeError, ValueError):
+            self._pending_required_confirm_bars = 0
+        try:
+            self._pending_expires_at = float(getattr(other, "_pending_expires_at", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            self._pending_expires_at = 0.0
+        self._pending_portfolio_snapshot_version = str(getattr(other, "_pending_portfolio_snapshot_version", "") or "")
+        try:
+            self._pending_bar_ts_ms = int(getattr(other, "_pending_bar_ts_ms", 0) or 0)
+        except Exception:
+            self._pending_bar_ts_ms = 0
+        # SUSPENDED_REGIME 字段随候选迁移；进度优先用源上的计数，缺省回退 waited
+        try:
+            self._pending_confirm_count = int(getattr(other, "_pending_confirm_count", waited) or waited)
+        except (TypeError, ValueError):
+            self._pending_confirm_count = int(waited)
+        self._pending_suspended_bars = int(getattr(other, "_pending_suspended_bars", 0) or 0)
+        self._pending_suspend_reason = str(getattr(other, "_pending_suspend_reason", "") or "")
+        try:
+            self._pending_ref_price = float(getattr(other, "_pending_ref_price", float("nan")))
+        except (TypeError, ValueError):
+            self._pending_ref_price = float("nan")
+        try:
+            self._pending_ref_atr = float(getattr(other, "_pending_ref_atr", float("nan")))
+        except (TypeError, ValueError):
+            self._pending_ref_atr = float("nan")
+
+    def _router_enforce(self) -> bool:
+        ov = getattr(self, "_router_enforce_override", None)
+        if ov is not None:
+            return bool(ov)
+        try:
+            from engine.regime_router import enforce_enabled
+            return bool(enforce_enabled())
+        except Exception:
+            return False
+
+    def _refresh_router_decision(self) -> None:
+        hook = getattr(self, "_router_classify_hook", None)
+        if not callable(hook):
+            self._router_decision = None
+            return
+        try:
+            self._router_decision = hook()
+        except Exception:
+            self._router_decision = None
+
+    def _current_regime(self) -> str:
+        d = getattr(self, "_router_decision", None)
+        return str(getattr(d, "regime", "") or "")
+
+    def _router_block_reason(self, world: str) -> str:
+        d = getattr(self, "_router_decision", None)
+        if d is None:
+            return f"RegimeRouter_{world}_Denied(no_decision)"
+        return f"RegimeRouter_{world}_Denied(regime={getattr(d, 'regime', 'NA')})"
+
+    def _p0_portfolio_fail_closed(self, pd) -> bool:
+        """UNKNOWN / BTC / coverage / warmup / bar-gap stay fail-closed."""
+        try:
+            from engine.orthogonal.constants import (
+                PR_UNKNOWN,
+                REASON_BAR_GAP_IN_REQUIRED_WINDOW,
+                REASON_BREADTH_COVERAGE_INSUFFICIENT,
+                REASON_BTC_DATA_UNKNOWN,
+                REASON_INSUFFICIENT_COVERAGE,
+                REASON_STARTUP_WARMUP_INCOMPLETE,
+            )
+        except Exception:
+            return False
+        pr = str(getattr(pd, "portfolio_regime", "") or "")
+        reasons = tuple(str(x) for x in (getattr(pd, "reason_codes", ()) or ()))
+        if pr == PR_UNKNOWN:
+            return True
+        p0 = {
+            REASON_BTC_DATA_UNKNOWN,
+            REASON_BAR_GAP_IN_REQUIRED_WINDOW,
+            REASON_INSUFFICIENT_COVERAGE,
+            REASON_BREADTH_COVERAGE_INSUFFICIENT,
+            REASON_STARTUP_WARMUP_INCOMPLETE,
+        }
+        return any(r in p0 for r in reasons)
+
+    def _market_data_blocks_new_signal(self) -> bool:
+        """No new signal_id when bar_ts is stuck or market_data is STALE/UNKNOWN.
+
+        Do not emit a fake signal for later gates. PortfolioEngine=NONE is
+        already fail-closed via _p0_portfolio_fail_closed / btc_quality.
+        """
+        if not bool(getattr(self, "_bar_ts_advanced", True)):
+            return True
+        try:
+            from engine.orthogonal.constants import (
+                BTC_Q_READY,
+                BTC_Q_STALE,
+                BTC_Q_UNKNOWN,
+                portfolio_enforce_enabled,
+            )
+            if not portfolio_enforce_enabled():
+                return False
+            from engine.orthogonal.runtime import last_portfolio_decision
+            pd = last_portfolio_decision()
+            if pd is not None and self._p0_portfolio_fail_closed(pd):
+                return True
+            from engine.orthogonal.btc_quality import get_btc_quality
+            q = str(get_btc_quality().state.quality or "").upper()
+            if q in {BTC_Q_STALE, BTC_Q_UNKNOWN}:
+                return True
+            if q and q != BTC_Q_READY:
+                return True
+        except Exception:
+            return True
+        return False
+
+    def _mr_open_permitted(self) -> bool:
+        d = getattr(self, "_router_decision", None)
+        regime = str(getattr(d, "regime", "") or "").upper()
+        try:
+            from engine.orthogonal.constants import ENGINE_MR, ENGINE_TREND, portfolio_enforce_enabled
+            from engine.orthogonal.runtime import last_portfolio_decision
+            if portfolio_enforce_enabled():
+                pd = last_portfolio_decision()
+                if pd is None:
+                    return False
+                if self._p0_portfolio_fail_closed(pd):
+                    return False
+                pe = str(getattr(pd, "portfolio_engine", "") or "")
+                # Portfolio MR is the book-wide world. Coin STRONG_* is
+                # mr_block_active_cointrend (eligibility), not a book deny.
+                # CONFIRMED must not bypass current PortfolioEngine=NONE.
+                if pe == ENGINE_MR:
+                    return True
+                if pe == ENGINE_TREND:
+                    return self._pending_is_with_portfolio_trend()
+                return False
+        except Exception:
+            pass
+        if not self._router_enforce():
+            return True
+        if d is None:
+            return False
+        return bool(getattr(d, "mr_allowed", False))
+
+    def mr_entry_reserved(self) -> bool:
+        """True if an MR position exists or a pending confirm will be allowed to open."""
+        if self._position is not None:
+            return True
+        if int(getattr(self, "_pending_signal_bar", -1)) < 0:
+            return False
+        return self._mr_open_permitted()
+
+    def _kappa_min_periods(self) -> int:
+        try:
+            default = "480" if str(os.environ.get("V5_STRATEGY_PARITY_MODE", "0") or "0").strip().lower() in {
+                "1", "true", "yes", "y", "on",
+            } else "120"
+            n = int(float(os.environ.get("V5_KAPPA_MIN_PERIODS", default) or default))
+        except (TypeError, ValueError):
+            n = 480
+        return max(20, min(n, int(self.kappa_window or 480)))
+
+    def _effective_omega_high(self) -> float:
+        """Coin omega_high, hard-capped by V5_OPEN_MAX_OMEGA. 900 means uncapped — treat as live max."""
+        try:
+            live_mx = float(os.environ.get("V5_OPEN_MAX_OMEGA", "25") or 25)
+        except (TypeError, ValueError):
+            live_mx = 25.0
+        live_mx = max(0.0, live_mx)
+        try:
+            coin = float(self.omega_high or 0.0)
+        except (TypeError, ValueError):
+            coin = 0.0
+        if coin <= 0.0 or coin >= 900.0:
+            return live_mx if live_mx > 0.0 else 25.0
+        if live_mx > 0.0:
+            return min(coin, live_mx)
+        return coin
+
+    def _omega_for_entry(self) -> tuple[float, str]:
+        """Range-gate omega at confirm: prefer live print, fall back to pending.
+
+        Confirm-bar omega often dies to 0 or spikes to 20+; the print that
+        opened pending is the signal. Spikes vs pending are still rejected.
+        """
+        cur = float(self._cur_omega) if self._cur_omega is not None else float("nan")
+        try:
+            pend = float(getattr(self, "_pending_omega", float("nan")))
+        except (TypeError, ValueError):
+            pend = float("nan")
+        hi = self._effective_omega_high()
+        lo = float(self.omega_low or 0.0)
+
+        def _in_range(om: float) -> bool:
+            if not math.isfinite(om) or om <= 0.0:
+                return False
+            if om <= lo:
+                return False
+            if hi > 0.0 and om >= hi:
+                return False
+            return True
+
+        if math.isfinite(pend) and pend > 0.0 and math.isfinite(cur) and cur > 0.0:
+            try:
+                from engine.live.open_quality import check_omega_stability
+                ok_s, s_reason = check_omega_stability(pend, cur)
+                if not ok_s:
+                    return cur, s_reason
+            except Exception:
+                pass
+            if _in_range(cur):
+                return cur, "current"
+            if _in_range(pend):
+                return pend, "pending"
+            return cur, "current"
+        if (not math.isfinite(cur) or cur <= 0.0) and _in_range(pend):
+            return pend, "pending"
+        return cur, "current"
+
+    def _adaptive_drawdown_pct(self, current_roi: float) -> float:
+        current_atr = self._tr_buf.mean
+        if current_atr > 0 and self._atr_24h_mean > 0:
+            relative_atr = current_atr / self._atr_24h_mean
+        else:
+            relative_atr = 1.0
+        if relative_atr > self.volatility_high_threshold:
+            drawdown_pct = 0.35
+        elif relative_atr < self.volatility_low_threshold:
+            drawdown_pct = 0.15
+        else:
+            drawdown_pct = 0.30
+        if current_roi >= 3.0:
+            drawdown_pct = 0.10
+        return float(drawdown_pct)
+
+    def _ladder_stage3_stop(self, *, ep: float, sd: float, side: Side, best_r: float, drawdown_pct: float) -> float:
+        lock_r = float(best_r) * (1.0 - float(drawdown_pct))
+        if side == Side.LONG:
+            return float(ep) + lock_r * float(sd)
+        return float(ep) - lock_r * float(sd)
+
+    def _update_shadow_decision_chain(self, bar: Bar) -> None:
+        """Optional shadow decision-chain hook (no-op unless V5_SHADOW_DC_ENABLE)."""
+        if not self._shadow_dc_enabled or bar is None:
+            return
+        # Kept as an explicit hook so live warmup/reload paths stay compatible.
+        return
 
     def _update_indicators(self, bar: Bar) -> None:
         """增量更新全部指标"""
@@ -961,48 +1454,7 @@ class V4LiveTrader:
         else:
             tr = bar.high - bar.low
         self._tr_buf.push(tr)
-
-        plus_dm = 0.0
-        minus_dm = 0.0
-        if self._prev_high is not None and self._prev_low is not None:
-            high_diff = bar.high - self._prev_high
-            low_diff = self._prev_low - bar.low
-            if high_diff > low_diff and high_diff > 0:
-                plus_dm = high_diff
-            if low_diff > high_diff and low_diff > 0:
-                minus_dm = low_diff
-
-        if self._adx_ready_count < self._adx_period:
-            self._adx_smoothed_tr += tr
-            self._adx_smoothed_plus_dm += plus_dm
-            self._adx_smoothed_minus_dm += minus_dm
-            self._adx_ready_count += 1
-            pdi = float("nan")
-            mdi = float("nan")
-            adx = float("nan")
-        else:
-            multiplier = 1.0 / self._adx_period
-            self._adx_smoothed_tr = self._adx_smoothed_tr * (1 - multiplier) + tr * multiplier
-            self._adx_smoothed_plus_dm = self._adx_smoothed_plus_dm * (1 - multiplier) + plus_dm * multiplier
-            self._adx_smoothed_minus_dm = self._adx_smoothed_minus_dm * (1 - multiplier) + minus_dm * multiplier
-            pdi = float("nan")
-            mdi = float("nan")
-            adx = float("nan")
-            if self._adx_smoothed_tr > 0:
-                pdi = (self._adx_smoothed_plus_dm / self._adx_smoothed_tr) * 100.0
-                mdi = (self._adx_smoothed_minus_dm / self._adx_smoothed_tr) * 100.0
-                di_sum = pdi + mdi
-                if di_sum > 0:
-                    dx = (abs(pdi - mdi) / di_sum) * 100.0
-                    if math.isnan(self._adx_value):
-                        self._adx_value = dx
-                    else:
-                        self._adx_value = self._adx_value * (1 - multiplier) + dx * multiplier
-                    adx = self._adx_value
-
         self._prev_close = bar.close
-        self._prev_high = bar.high
-        self._prev_low = bar.low
 
         # κ/Ω 物理层
         amp = abs(bar.close - bar.open)
@@ -1012,24 +1464,13 @@ class V4LiveTrader:
         kappa = 0.0
         omega = float("nan")
         theoretical = 0.0
-        if self._amp_buf.ready and self._vol_buf.total > 0:
+        # Full window matches backtest (480). Before that, degrade to accumulated
+        # samples so live reload / short history is not stuck on OmegaUnavailable.
+        if self._amp_buf.ready_for(self._kappa_min_periods()) and self._vol_buf.total > 0:
             kappa = self._amp_buf.total / self._vol_buf.total
             theoretical = bar.volume * kappa
             if theoretical > 0:
                 omega = amp / theoretical
-
-        # [B方案诊断] BTC omega 详细日志
-        if self.coin == "BTC":
-            logger.info(
-                "[BTC_OMEGA_DBG] amp=%.8f bar_vol=%.6f amp_buf_total=%.6f vol_buf_total=%.6f kappa=%.8f theoretical=%.8f omega=%.8f",
-                float(amp),
-                float(bar.volume),
-                float(self._amp_buf.total),
-                float(self._vol_buf.total),
-                float(kappa),
-                float(theoretical),
-                float(omega) if not math.isnan(omega) else 0.0,
-            )
 
         if math.isnan(omega):
             now = time.time()
@@ -1058,40 +1499,10 @@ class V4LiveTrader:
 
         # 成交量均值
         self._vol_mean_buf.push(bar.volume)
-
-        turnover = float(bar.volume) * float(bar.close)
-        self._cur_turnover_3m = turnover
-        prev_turnover_mean = self._turnover_mean_buf.mean if self._turnover_mean_buf.ready else 0.0
-        if prev_turnover_mean > 0:
-            self._cur_turnover_ratio_20 = turnover / prev_turnover_mean
-        else:
-            self._cur_turnover_ratio_20 = float("nan")
-        self._turnover_mean_buf.push(turnover)
-        if (
-            self._turnover_surge_factor > 0
-            and not math.isnan(self._cur_turnover_ratio_20)
-            and self._cur_turnover_ratio_20 >= self._turnover_surge_factor
-        ):
-            self._turnover_surge_consec = min(self._turnover_surge_consec + 1, 1000)
-        else:
-            self._turnover_surge_consec = 0
-
-        disp_abs = abs(float(bar.close) - float(bar.open))
-        self._cur_disp_abs = disp_abs
-        eff = disp_abs / turnover if turnover > 0 else float("nan")
-        self._cur_efficiency = eff
-
-        prev_turnover_24h_mean = self._turnover_24h_buf.mean if self._turnover_24h_buf.ready else 0.0
-        prev_disp_24h_mean = self._disp_24h_buf.mean if self._disp_24h_buf.ready else 0.0
-        prev_eff_24h_mean = self._eff_24h_buf.mean if self._eff_24h_buf.ready else 0.0
-
-        self._turnover_24h_buf.push(turnover)
-        self._disp_24h_buf.push(disp_abs)
-        self._eff_24h_buf.push(0.0 if math.isnan(eff) else float(eff))
-
-        self._cur_v_ratio = (turnover / prev_turnover_24h_mean) if prev_turnover_24h_mean > 0 else float("nan")
-        self._cur_k_ratio = (disp_abs / prev_disp_24h_mean) if prev_disp_24h_mean > 0 else float("nan")
-        self._cur_e_ratio = (eff / prev_eff_24h_mean) if (prev_eff_24h_mean > 0 and not math.isnan(eff)) else float("nan")
+        self._resume_vols.append(float(bar.volume or 0.0))
+        cpx = float(bar.close)
+        opx = float(bar.open)
+        self._resume_up.append(True if cpx > opx else False if cpx < opx else None)
 
         # 4H 极值缓冲 — shift(1): 当前根的 high/low 进缓冲但不参与本根判断
         # 先读取上一轮缓冲的 max/min, 再 push 当前根
@@ -1105,10 +1516,15 @@ class V4LiveTrader:
         if self._vol_mean_buf.ready and self._vol_mean_buf.mean > 0:
             vol_ratio = bar.volume / self._vol_mean_buf.mean
 
-        # RVR 事件: entity > 4x 24H均值
+        # RVR 事件: entity > 4x 24H均值（与 backtest.precompute 一致）
         is_event = False
         if self._entity_buf.ready and self._entity_buf.mean > 0:
-            is_event = amp > self._entity_buf.mean * 4.0
+            try:
+                rvr_mult = float(os.environ.get("V5_RVR_ENTITY_MULT", "4") or 4)
+            except (TypeError, ValueError):
+                rvr_mult = 4.0
+            rvr_mult = max(2.0, rvr_mult)
+            is_event = amp > self._entity_buf.mean * rvr_mult
 
         # 保存当前值
         self._cur_omega = omega
@@ -1118,23 +1534,10 @@ class V4LiveTrader:
         self._cur_l_min_4h = l_min_4h
         self._cur_is_event = is_event
         self._cur_atr = self._tr_buf.mean if self._tr_buf.ready else float("nan")
-        self._cur_adx = adx
-        self._cur_pdi = pdi
-        self._cur_mdi = mdi
-        try:
-            s_thr = float(os.environ.get("SIGNAL_TIER_S_OMEGA", "2.0") or 2.0)
-        except Exception:
-            s_thr = 2.0
-        try:
-            a_thr = float(os.environ.get("SIGNAL_TIER_A_OMEGA", "1.0") or 1.0)
-        except Exception:
-            a_thr = 1.0
-        if float(self._cur_omega) >= float(s_thr):
-            self.signal_tier = "S"
-        elif float(self._cur_omega) >= float(a_thr):
-            self.signal_tier = "A"
-        else:
-            self.signal_tier = "B"
+        adx_v, pdi_v, mdi_v = self._adx_tracker.update(bar.high, bar.low, bar.close)
+        self._cur_adx = adx_v
+        self._cur_pdi = pdi_v
+        self._cur_mdi = mdi_v
         
         # [8502-Elite] ATR 24h 均值计算
         if not math.isnan(self._cur_atr):
@@ -1148,170 +1551,109 @@ class V4LiveTrader:
 
     def _check_signal(self, bar: Bar) -> Optional[Side]:
         """检查当前 K 线是否产生交易信号"""
-
-        def _reject(reason: str) -> Optional[Side]:
-            self._last_open_block_reason = reason
-            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
-            return None
-
-        def _vpe_reject(reason: str) -> Optional[Side]:
-            self._last_open_block_reason = reason
-            logger.info(f"[{self.coin}_V5: VPE_REJECTED | Reason: {reason}]")
-            return None
-
-        def _check_vpe_gate(touch: str) -> tuple[str, str]:
-            if not self._vpe_enabled:
-                self._last_vpe_decision = ""
-                return "PASS", ""
-            if not (self._turnover_24h_buf.ready and self._disp_24h_buf.ready and self._eff_24h_buf.ready):
-                self._last_vpe_decision = "VPE_NotReady"
-                return "PASS", ""
-            v_ratio = float(self._cur_v_ratio)
-            k_ratio = float(self._cur_k_ratio)
-            e_ratio = float(self._cur_e_ratio)
-            if math.isnan(v_ratio) or math.isnan(k_ratio) or math.isnan(e_ratio):
-                self._last_vpe_decision = "VPE_NaN"
-                return "PASS", ""
-
-            is_up_bar = bool(bar.close >= bar.open and (self._prev_close is None or bar.close >= self._prev_close))
-            is_down_bar = bool(bar.close <= bar.open and (self._prev_close is None or bar.close <= self._prev_close))
-            surge_active = (
-                self._volume_surge_firewall
-                and self._turnover_surge_factor > 0
-                and self._turnover_surge_consec_req > 0
-                and not math.isnan(self._cur_turnover_ratio_20)
-                and float(self._cur_turnover_ratio_20) >= float(self._turnover_surge_factor)
-                and int(self._turnover_surge_consec) >= int(self._turnover_surge_consec_req)
-            )
-
-            if touch == "HIGH":
-                if v_ratio >= self._vpe_v_rev_min and k_ratio <= self._vpe_k_rev_max and e_ratio <= self._vpe_e_rev_max:
-                    self._last_vpe_decision = "VPE_REVERSE_OK_SHORT"
-                    return "PASS", ""
-                if (k_ratio >= self._vpe_k_trend_min and e_ratio >= self._vpe_e_trend_min) or (surge_active and is_up_bar):
-                    self._last_vpe_decision = "VPE_TREND_EXPANSION_BLOCK_SHORT"
-                    rr20 = float(self._cur_turnover_ratio_20) if not math.isnan(self._cur_turnover_ratio_20) else 0.0
-                    return (
-                        "BLOCK",
-                        f"VPE_TREND_EXPANSION: SHORT blocked (v={v_ratio:.2f} k={k_ratio:.2f} e={e_ratio:.2f} rr20={rr20:.2f} consec={self._turnover_surge_consec})",
-                    )
-                if v_ratio <= self._vpe_v_vac_max and k_ratio >= self._vpe_k_vac_min and e_ratio >= self._vpe_e_vac_min:
-                    self._last_vpe_decision = "VPE_VACUUM_WAIT_SHORT"
-                    return "WAIT", f"VPE_VACUUM: wait_confirm (v={v_ratio:.2f} k={k_ratio:.2f} e={e_ratio:.2f})"
-                self._last_vpe_decision = "VPE_NO_MATCH_HIGH"
-                return "PASS", ""
-
-            if touch == "LOW":
-                if v_ratio >= self._vpe_v_rev_min and k_ratio <= self._vpe_k_rev_max and e_ratio <= self._vpe_e_rev_max:
-                    self._last_vpe_decision = "VPE_REVERSE_OK_LONG"
-                    return "PASS", ""
-                if (k_ratio >= self._vpe_k_trend_min and e_ratio >= self._vpe_e_trend_min) or (surge_active and is_down_bar):
-                    self._last_vpe_decision = "VPE_TREND_EXPANSION_BLOCK_LONG"
-                    rr20 = float(self._cur_turnover_ratio_20) if not math.isnan(self._cur_turnover_ratio_20) else 0.0
-                    return (
-                        "BLOCK",
-                        f"VPE_TREND_EXPANSION: LONG blocked (v={v_ratio:.2f} k={k_ratio:.2f} e={e_ratio:.2f} rr20={rr20:.2f} consec={self._turnover_surge_consec})",
-                    )
-                if v_ratio <= self._vpe_v_vac_max and k_ratio >= self._vpe_k_vac_min and e_ratio >= self._vpe_e_vac_min:
-                    self._last_vpe_decision = "VPE_VACUUM_WAIT_LONG"
-                    return "WAIT", f"VPE_VACUUM: wait_confirm (v={v_ratio:.2f} k={k_ratio:.2f} e={e_ratio:.2f})"
-                self._last_vpe_decision = "VPE_NO_MATCH_LOW"
-                return "PASS", ""
-
-            self._last_vpe_decision = "VPE_InvalidTouch"
-            return "PASS", ""
+        self._p0_aligned_mr = False
+        self._alpha_override_adjusted = None
 
         # 冷却期检查
         if self._bar_idx <= self._last_exit_bar + self.cooldown:
             reason = f"Cooldown_Period_Active ({self._bar_idx} <= {self._last_exit_bar + self.cooldown})"
-            return _reject(reason)
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+            return None
 
         # RVR 事件排除
         if self._cur_is_event:
             reason = "RVR_Event_Detected"
-            return _reject(reason)
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+            return None
 
         # Ω 区间过滤
         om = self._cur_omega
-        omega_low_eff = float(self.omega_low) * float(self.omega_low_mult)
-        omega_high_eff = float(self.omega_high) * float(self.omega_high_mult)
-        if math.isnan(om) or om <= omega_low_eff:
-            reason = f"Omega_Below_Threshold ({om:.2f} <= {omega_low_eff:.3f})"
-            return _reject(reason)
-        if omega_high_eff < 900.0 and om >= omega_high_eff:
-            reason = f"Omega_Above_Threshold ({om:.2f} >= {omega_high_eff:.3f})"
-            return _reject(reason)
+        if math.isnan(om) or om <= self.omega_low:
+            reason = f"Omega_Below_Threshold ({om:.2f} <= {self.omega_low})"
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+            return None
+        hi = self._effective_omega_high()
+        if hi > 0.0 and om >= hi:
+            reason = f"Omega_Above_Threshold ({om:.2f} >= {hi:.2f})"
+            if om > 25.0:
+                reason = f"{reason} OMEGA_OUT_OF_DOMAIN"
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+            return None
 
-        # 缩量过滤
+        # Signal tier upgrade by omega strength (S/A/B).
+        # Default baseline is B; promote to A/S when omega is strong enough so
+        # the regime gate (V5_FLAT_BLOCK_TIER_B) does not blanket-block quality
+        # signals in RANGE markets.
+        try:
+            tier_s = float(os.environ.get("SIGNAL_TIER_S_OMEGA", "0") or 0)
+            tier_a = float(os.environ.get("SIGNAL_TIER_A_OMEGA", "0") or 0)
+        except Exception:
+            tier_s = tier_a = 0.0
+        if tier_s > 0 and om >= tier_s:
+            self.signal_tier = "S"
+        elif tier_a > 0 and om >= tier_a:
+            self.signal_tier = "A"
+        else:
+            self.signal_tier = "B"
+
+        # 缩量过滤。顺势收回且 3/15/30 量能一起爆发时，这一侧不走缩量门槛。
         vr = self._cur_vol_ratio
-        if math.isnan(vr) or vr >= self.vol_max:
+        vol_hot = math.isnan(vr) or vr >= self.vol_max
+        resume = ""
+        try:
+            from engine.orthogonal.directional_guard import live_open_bias_side
+            from engine.orthogonal.resume_burst import resume_side
+
+            flags = list(self._resume_up)
+            prev_up = flags[-2] if len(flags) >= 2 else None
+            this_up = flags[-1] if flags else None
+            resume = resume_side(live_open_bias_side(), prev_up, this_up, list(self._resume_vols))
+        except Exception:
+            resume = ""
+        if vol_hot and not resume:
             reason = f"Volume_Ratio_Too_High ({vr:.2f} >= {self.vol_max})"
-            return _reject(reason)
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+            return None
+
+        if self.use_adx_filter:
+            ax = self._cur_adx
+            pd_i = self._cur_pdi
+            md_i = self._cur_mdi
+            if math.isnan(ax) or math.isnan(pd_i) or math.isnan(md_i):
+                reason = "ADX_Not_Ready"
+                logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+                return None
+            if not (ax > self.adx_threshold):
+                reason = f"ADX_Below_Threshold ({ax:.2f} <= {self.adx_threshold:.2f})"
+                logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+                return None
 
         # 4H 极值有效性
         hm = self._cur_h_max_4h
         lm = self._cur_l_min_4h
         if math.isnan(hm) or math.isnan(lm) or hm <= 0 or lm <= 0:
             reason = "4H_Extrema_Not_Ready"
-            return _reject(reason)
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+            return None
 
         # 4H 边缘触发
         c = bar.close
-        alert_high = c >= hm * (1.0 - self.edge_thr)  # 触碰上轨 → short
-        alert_low = c <= lm * (1.0 + self.edge_thr)   # 触碰下轨 → long
-        symbol_bias = self.get_symbol_bias()
-        coin_sym = str(self.coin or "").upper()
-        is_btc_symbol = coin_sym in {"BTC", "BTCUSDT"}
-        # BTC_MASTER: BTC自身无需被拦截，去掉BUG拦截逻辑
-        # if is_btc_symbol:
-        #     return _reject("BTC_MASTER_ONLY")
-        btc_master = "MASTER_NEUTRAL"
-        very_strong_countertrend = False
-        if not is_btc_symbol:
-            if not BTCDirectionManager.is_master_ready():
-                return _reject("BTC_MASTER_NOT_READY")
-            btc_master = BTCDirectionManager.get_master_direction()
-            try:
-                very_strong_countertrend = (
-                    om >= 4.5
-                    and symbol_bias in {"STRONG_BULLISH", "STRONG_BEARISH"}
-                )
-            except Exception:
-                very_strong_countertrend = False
+        edge_thr = float(self.edge_thr)
+        try:
+            from engine.orthogonal.directional_guard import off_edge_threshold
+            edge_thr = float(off_edge_threshold(edge_thr))
+        except Exception:
+            edge_thr = float(self.edge_thr)
+        alert_high = c >= hm * (1.0 - edge_thr)  # 触碰上轨 → short
+        alert_low = c <= lm * (1.0 + edge_thr)   # 触碰下轨 → long
 
         if alert_high:
-            vpe_action, vpe_reason = _check_vpe_gate("HIGH")
-            if vpe_action in {"BLOCK", "WAIT"}:
-                return _vpe_reject(vpe_reason)
-            if symbol_bias == "STRONG_BULLISH":
-                return _reject(f"TrendGate: SHORT blocked by {symbol_bias} (price={c:.4f}, ema50={self._ema_50:.4f}, ema200={self._ema_200:.4f}, slope={self._ema200_slope_pct:.5f})")
-            if (not is_btc_symbol) and (not very_strong_countertrend) and btc_master == "MASTER_LONG":
-                return _reject("BTCMasterGate:SHORT")
-            # V5 Live Stable: 保险丝层阈值调整 (SHORT)
-            fuse_adj = DirectionFuse.get_threshold_adjustments(
-                "SHORT", om, omega_low_eff, self.edge_thr,
-            )
-            if fuse_adj["protected"] and not fuse_adj["exempt"]:
-                # 收紧 omega_low
-                if om < fuse_adj["effective_omega_low"]:
-                    reason = (
-                        f"FUSE_PROTECT_SHORT: omega={om:.2f} < eff_omega_low={fuse_adj['effective_omega_low']:.2f} "
-                        f"(base={fuse_adj['base_omega_low']:.2f}, remaining={int(fuse_adj['remaining_sec'])}s)"
-                    )
-                    return _reject(reason)
-                # 收紧 edge_thr (re-evaluate alert_high)
-                eff_edge = fuse_adj["effective_edge_thr"]
-                if not (c >= hm * (1.0 - eff_edge)):
-                    reason = (
-                        f"FUSE_PROTECT_SHORT: edge tightened edge_thr={eff_edge:.4f} "
-                        f"(base={fuse_adj['base_edge_thr']:.4f}, remaining={int(fuse_adj['remaining_sec'])}s)"
-                    )
-                    return _reject(reason)
             if self.use_kappa_filter:
                 km = self._cur_kappa_mom5
-                if not math.isnan(km) and km > 0:
+                if kappa_mom5_blocks(km, side="SHORT"):
                     reason = f"Kappa_Filter_Rejected (kappa_mom5={km:.6f} > 0)"
-                    return _reject(reason)
+                    logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+                    return None
             
             # Alpha Override Filter - Check BTC direction conflict
             target_direction = "SHORT"
@@ -1326,7 +1668,6 @@ class V4LiveTrader:
             
             if not override_result.get("allowed", True):
                 reason = override_result["reason"]
-                self._last_open_block_reason = reason
                 logger.warning(f"[{self.coin}_V5: ENTRY_BLOCKED | {reason}")
                 return None
             
@@ -1341,45 +1682,25 @@ class V4LiveTrader:
                 if not alert_high:
                     # Signal blocked by Alpha Override
                     reason = f"Alpha_Override_Blocked: {reason}"
-                    self._last_open_block_reason = reason
-                    return _reject(reason)
-
+                    logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+                    return None
+                
                 # Signal adjusted but still valid - log the adjustment
                 self._alpha_override_adjusted = override_result
-            self._last_open_block_reason = ""
+            
+            if vol_hot and resume != "SHORT":
+                reason = f"Volume_Ratio_Too_High ({vr:.2f} >= {self.vol_max})"
+                logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+                return None
             return Side.SHORT
         
         elif alert_low:
-            vpe_action, vpe_reason = _check_vpe_gate("LOW")
-            if vpe_action in {"BLOCK", "WAIT"}:
-                return _vpe_reject(vpe_reason)
-            if symbol_bias == "STRONG_BEARISH":
-                return _reject(f"TrendGate: LONG blocked by {symbol_bias} (price={c:.4f}, ema50={self._ema_50:.4f}, ema200={self._ema_200:.4f}, slope={self._ema200_slope_pct:.5f})")
-            if (not is_btc_symbol) and (not very_strong_countertrend) and btc_master == "MASTER_SHORT":
-                return _reject("BTCMasterGate:LONG")
-            # V5 Live Stable: 保险丝层阈值调整 (LONG)
-            fuse_adj = DirectionFuse.get_threshold_adjustments(
-                "LONG", om, omega_low_eff, self.edge_thr,
-            )
-            if fuse_adj["protected"] and not fuse_adj["exempt"]:
-                if om < fuse_adj["effective_omega_low"]:
-                    reason = (
-                        f"FUSE_PROTECT_LONG: omega={om:.2f} < eff_omega_low={fuse_adj['effective_omega_low']:.2f} "
-                        f"(base={fuse_adj['base_omega_low']:.2f}, remaining={int(fuse_adj['remaining_sec'])}s)"
-                    )
-                    return _reject(reason)
-                eff_edge = fuse_adj["effective_edge_thr"]
-                if not (c <= lm * (1.0 + eff_edge)):
-                    reason = (
-                        f"FUSE_PROTECT_LONG: edge tightened edge_thr={eff_edge:.4f} "
-                        f"(base={fuse_adj['base_edge_thr']:.4f}, remaining={int(fuse_adj['remaining_sec'])}s)"
-                    )
-                    return _reject(reason)
             if self.use_kappa_filter:
                 km = self._cur_kappa_mom5
-                if not math.isnan(km) and km < 0:
+                if kappa_mom5_blocks(km, side="LONG"):
                     reason = f"Kappa_Filter_Rejected (kappa_mom5={km:.6f} < 0)"
-                    return _reject(reason)
+                    logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+                    return None
             
             # Alpha Override Filter - Check BTC direction conflict
             target_direction = "LONG"
@@ -1394,7 +1715,6 @@ class V4LiveTrader:
             
             if not override_result.get("allowed", True):
                 reason = override_result["reason"]
-                self._last_open_block_reason = reason
                 logger.warning(f"[{self.coin}_V5: ENTRY_BLOCKED | {reason}")
                 return None
             
@@ -1409,67 +1729,144 @@ class V4LiveTrader:
                 if not alert_low:
                     # Signal blocked by Alpha Override
                     reason = f"Alpha_Override_Blocked: {reason}"
-                    self._last_open_block_reason = reason
-                    return _reject(reason)
+                    logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+                    return None
                 
                 # Signal adjusted but still valid - log the adjustment
                 self._alpha_override_adjusted = override_result
-            self._last_open_block_reason = ""
+            
+            if vol_hot and resume != "LONG":
+                reason = f"Volume_Ratio_Too_High ({vr:.2f} >= {self.vol_max})"
+                logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+                return None
             return Side.LONG
+
+        self._p0_aligned_mr = False
+        aligned = ""
+        try:
+            from engine.orthogonal.directional_guard import try_aligned_mr_side
+            aligned = try_aligned_mr_side(
+                close=c,
+                h4=hm,
+                l4=lm,
+                edge_thr=float(self.edge_thr),
+                coin=str(self.coin or ""),
+            )
+        except Exception:
+            aligned = ""
+        if aligned in {"LONG", "SHORT"}:
+            if self.use_kappa_filter:
+                km = self._cur_kappa_mom5
+                if kappa_mom5_blocks(km, side=aligned):
+                    sign = "< 0" if aligned == "LONG" else "> 0"
+                    reason = f"Kappa_Filter_Rejected (kappa_mom5={km:.6f} {sign})"
+                    logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+                    return None
+            override_result = check_alpha_override(
+                self.coin,
+                aligned,
+                self.edge_thr,
+                self.risk_pct,
+                target_omega=self._cur_omega,
+                target_omega_mean=1.5,
+            )
+            if not override_result.get("allowed", True):
+                reason = override_result["reason"]
+                logger.warning(f"[{self.coin}_V5: ENTRY_BLOCKED | {reason}")
+                return None
+            if override_result.get("triggered"):
+                self._alpha_override_adjusted = override_result
+            self._p0_aligned_mr = True
+            logger.info(
+                "[%s_V5: P0_ALIGNED_MR %s | not at reverse 4H edge]",
+                self.coin, aligned,
+            )
+            aligned_side = "LONG" if aligned == "LONG" else "SHORT"
+            if vol_hot and resume != aligned_side:
+                reason = f"Volume_Ratio_Too_High ({vr:.2f} >= {self.vol_max})"
+                logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+                return None
+            return Side.LONG if aligned == "LONG" else Side.SHORT
 
         # 没有触碰边缘
         reason = "No_Edge_Trigger"
-        return _reject(reason)
+        logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+        return None
+
+    # ─────────────────────────────────────────
+    # 开仓 (与回测 bt_v4 入场逻辑一致)
+    # ─────────────────────────────────────────
+
+    def _fail_try_open(self, stage: str, reason: str) -> None:
+        self._last_try_open_stage = str(stage or "TRY_OPEN")
+        self._last_open_block_reason = str(reason or stage or "TryOpenFailed")
 
     def _try_open(self, bar: Bar, side: Optional[Side] = None) -> Optional[TradeEvent]:
         """尝试开仓"""
+        self._last_try_open_stage = ""
         if self._position is not None:
-            self._last_open_attempt_bar = self._bar_idx
-            self._last_open_block_reason = "AlreadyHasPosition"
+            self._fail_try_open("ALREADY_OPEN", "AlreadyHasPosition")
             return None
 
         time_since_flatten = time.time() - self._last_flatten_ts
-        if self._force_flatten_pending and time_since_flatten >= 10.0:
-            self._force_flatten_pending = False
         if self._force_flatten_pending or time_since_flatten < 10.0:
             if self._force_flatten_pending:
                 logger.warning(f"[{self.coin}] Blocked: force_flatten pending")
-                self._last_open_attempt_bar = self._bar_idx
-                self._last_open_block_reason = "ForceFlattenPending"
+                self._fail_try_open("FLATTEN_LOCK", "ForceFlattenPending")
             else:
                 remaining = int(10.0 - time_since_flatten)
                 logger.warning(f"[{self.coin}] Blocked: %ds cooldown since last flatten", remaining)
-                self._last_open_attempt_bar = self._bar_idx
-                self._last_open_block_reason = f"FlattenCooldown({remaining}s)"
+                self._fail_try_open("FLATTEN_COOLDOWN", f"FlattenCooldown({remaining}s)")
             return None
 
         if side is None:
             side = self._pending_signal_side
         if side is None:
-            self._last_open_attempt_bar = self._bar_idx
-            self._last_open_block_reason = "NoSide"
+            self._fail_try_open("NO_SIDE", "NoSide")
             return None
+
+        om, om_src = self._omega_for_entry()
+        if isinstance(om_src, str) and om_src.startswith("Omega"):
+            self._last_open_block_reason = om_src
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {om_src}")
+            return None
+        if math.isnan(om) or om <= 0.0:
+            self._last_open_block_reason = "OmegaUnavailable"
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: Omega_Unavailable ({om})")
+            return None
+        if om <= self.omega_low:
+            self._last_open_block_reason = f"Omega_Below_Threshold ({om:.2f} <= {self.omega_low})"
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {self._last_open_block_reason}")
+            return None
+        hi = self._effective_omega_high()
+        if hi > 0.0 and om >= hi:
+            self._last_open_block_reason = f"Omega_Above_Threshold ({om:.2f} >= {hi:.2f})"
+            if om > 25.0:
+                self._last_open_block_reason = f"{self._last_open_block_reason} OMEGA_OUT_OF_DOMAIN"
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {self._last_open_block_reason}")
+            return None
+        if om_src == "pending":
+            logger.info(
+                "[%s_V5: ENTRY_OMEGA_PENDING | pending=%.4f current=%s]",
+                self.coin,
+                float(om),
+                f"{self._cur_omega:.4f}" if math.isfinite(float(self._cur_omega or float("nan"))) else "nan",
+            )
 
         atr = self._cur_atr
         if math.isnan(atr):
-            self._last_open_attempt_bar = self._bar_idx
-            self._last_open_block_reason = "ATR_NotReady"
+            self._fail_try_open("ATR", "AtrUnavailable")
             return None
 
         ep_raw = bar.open  # 入场价取开盘价 (与回测一致)
         sd = atr * self.atr_sl
         if sd < 1e-12 or ep_raw < 1e-12:
-            self._last_open_attempt_bar = self._bar_idx
-            if ep_raw < 1e-12:
-                self._last_open_block_reason = f"EntryPriceInvalid(ep_raw={ep_raw})"
-            else:
-                self._last_open_block_reason = f"StopDistanceTooSmall(sd={sd})"
+            self._fail_try_open("SIZE", "StopDistanceOrEntryInvalid")
             return None
 
         # 冷却期检查
         if self._bar_idx <= self._last_exit_bar + self.cooldown:
-            self._last_open_attempt_bar = self._bar_idx
-            self._last_open_block_reason = f"Cooldown_Period_Active ({self._bar_idx} <= {self._last_exit_bar + self.cooldown})"
+            self._fail_try_open("COOLDOWN", "Cooldown_Period_Active")
             return None
 
         # Entry cost
@@ -1480,40 +1877,112 @@ class V4LiveTrader:
             ep = ep_raw * (1.0 - self.cost_per_side)
             sl = ep + sd
         
-        sl, zero_liq_sl, current_max_loss_pct, stop_adjusted = self.calibrate_stop_loss(ep, side, sl)
-        if stop_adjusted:
-            logger.info(
-                f"[ZERO_LIQUIDATION_CALIBRATED] {self.coin} {side.value}: SL calibrated to dynamic margin line at {sl:.4f} (price_risk_cap={self.max_price_risk:.2%}, margin_loss_cap={current_max_loss_pct:.2%}, lev={self._effective_leverage():.0f}x)"
-            )
+        # ─────────────────────────────────────────
+        # Zero-Liquidation 止损线前置校准
+        # 如果逻辑止损超过 60% 保证金亏损线，回缩到 60% 损位
+        # ─────────────────────────────────────────
+        # 正确逻辑: 用实际杠杆计算 (而非 risk_pct)
+        # 价格变动 max_margin_loss_ratio / leverage = 60% 保证金亏损硬顶
+        # 止损距离不应超过此价格变动, 否则等于等爆仓
+        # 隐含杠杆 (回测一致性): risk_pct=5% -> 1/0.05=20x
+        implied_leverage = 1.0 / self.risk_pct if self.risk_pct > 0 else 20.0
+        if self.live_leverage > 0:
+            # 实盘/Demo: 用实际杠杆计算止损钳制 (与真实爆仓线一致)。
+            # 杠杆越低 -> max_loss_price_pct 越大 -> 止损距离越宽 -> 胜率越高。
+            # 例如 lev=8x -> max_loss_pct=0.6/8=7.5% (合理), lev=30x -> 2% (太窄)。
+            effective_leverage = self.live_leverage
+            max_loss_price_pct = self.max_margin_loss_ratio / effective_leverage
+        else:
+            # live_leverage 尚未设置 (信号检查阶段早于 set_leverage)。
+            # 用 env LEVERAGE 作为预期杠杆计算 (与 agent.py _phase_open 一致),
+            # 避免用过高的 implied_leverage(20x) 导致信号阶段算出的止损与
+            # 实际开仓后的止损不一致。
+            _env_lev = float(os.environ.get("LEVERAGE", "8") or 8)
+            max_loss_price_pct = self.max_margin_loss_ratio / max(_env_lev, 1.0)
 
+        # Zero-Liq 止损距离 = ep * max_loss_price_pct (价格距离)
+        max_loss_distance = abs(ep) * max_loss_price_pct
+        # 转成 ATR 倍数 (用于和逻辑止损 sd 比较)
+        max_loss_atr_ratio = max_loss_distance / atr if atr > 1e-12 else 999.0
+
+        sl_clamped = False
+        if side == Side.LONG:
+            zero_liq_sl = ep - max_loss_distance
+            if sl < zero_liq_sl:  # 逻辑止损太远(超过 60% 保证金线), 回缩
+                sl = zero_liq_sl
+                sl_clamped = True
+                logger.info(f"[ZERO_LIQUIDATION_CALIBRATED] {self.coin} LONG: SL calibrated to 60% margin line at {sl:.4f} (lev={self.live_leverage}x, max_loss_pct={max_loss_price_pct:.4f})")
+        else:
+            zero_liq_sl = ep + max_loss_distance
+            if sl > zero_liq_sl:  # 逻辑止损太远, 回缩
+                sl = zero_liq_sl
+                sl_clamped = True
+                logger.info(f"[ZERO_LIQUIDATION_CALIBRATED] {self.coin} SHORT: SL calibrated to 60% margin line at {sl:.4f} (lev={self.live_leverage}x, max_loss_pct={max_loss_price_pct:.4f})")
+        if sl_clamped:
+            # Keep R unit = actual stop distance, not the pre-clamp ATR width.
+            sd = max(abs(ep - sl), 1e-12)
+
+        # 保存 Zero-Liquidation 止损价供交易所预挂
         zero_liq_sl_price = zero_liq_sl
 
         # 创建持仓 (清除 alpha override 状态，避免污染下次开仓)
         override_risk = self._alpha_override_adjusted["adjusted_risk"] if self._alpha_override_adjusted else self.risk_pct
         self._alpha_override_adjusted = None
+        aligned_mr = bool(getattr(self, "_p0_aligned_mr", False))
+        self._p0_aligned_mr = False
+        src = str(getattr(self, "_pending_origin_engine", "") or "MR").upper().strip() or "MR"
+        if src != "TREND" and self._pending_is_with_portfolio_trend():
+            src = "TREND"
+            self._pending_origin_engine = "TREND"
+        entry_mode = "P0_ALIGNED_MR" if aligned_mr else ("TREND_HANDOVER" if src == "TREND" else "MR_EDGE")
+        if aligned_mr:
+            try:
+                from engine.orthogonal.directional_guard import aligned_mr_size_mult
+                override_risk = float(override_risk) * float(aligned_mr_size_mult())
+            except Exception:
+                override_risk = float(override_risk) * 0.5
         self._position = OpenPosition(
             side=side,
             entry_bar=self._bar_idx,
             entry_price=ep,
             entry_price_raw=ep_raw,
             stop_loss=sl,
-            initial_stop_loss=sl,
             risk_distance=sd,
             best_r=0.0,
             cost_per_side=self.cost_per_side,
             entry_time=bar.timestamp,
-            confirmed=False,
-            stop_stage=0,
-            last_stop_update_bar=-1,
-            stage3_anchor_high=ep_raw,
-            stage3_anchor_low=ep_raw,
+            engine_source=src,
+            regime=self._current_regime(),
+            entry_mode=entry_mode,
         )
-
-        target_leverage = int(self._effective_leverage() or 0.0)
         try:
-            target_notional_usd = float(os.environ.get("MAX_NOTIONAL_USD_PER_TRADE", "0") or 0.0)
+            from engine.hermes_stoploss_audit import clear_stoploss_latch
+
+            clear_stoploss_latch(coin=str(self.coin or ""), side=str(side.value))
         except Exception:
-            target_notional_usd = 0.0
+            pass
+        try:
+            from engine.orthogonal.runtime import stamp_open_lot
+            stamp_open_lot(self, origin_engine=src, entry_mode=entry_mode, entry_direction=side.value)
+        except Exception:
+            if not getattr(self._position, "origin_engine", ""):
+                self._position.origin_engine = src
+                self._position.entry_mode_at_open = entry_mode
+                self._position.entry_direction = side.value
+        try:
+            from engine.position_continuity.integrations import stamp_continuity_on_open
+
+            stamp_continuity_on_open(
+                self._position,
+                symbol=self.coin,
+                side=side.value,
+                origin_engine=src,
+                entry_price=ep,
+                stop_price=sl,
+                entry_regime=self._current_regime(),
+            )
+        except Exception:
+            pass
 
         return TradeEvent(
             event=EventType.OPEN_LONG if side == Side.LONG else EventType.OPEN_SHORT,
@@ -1521,22 +1990,21 @@ class V4LiveTrader:
             timestamp=bar.timestamp,
             bar_index=self._bar_idx,
             side=side,
-            signal_tier=str(getattr(self, "signal_tier", "") or ""),
             entry_price=round(ep, 8),
             entry_price_raw=round(ep_raw, 8),
             stop_loss=round(sl, 8),
             risk_distance=round(sd, 8),
             atr_value=round(atr, 8),
             position_risk_pct=override_risk,
-            target_leverage=target_leverage,
-            target_notional_usd=target_notional_usd,
-            target_quantity=0.0,
-            sizing_mode="strategy_notional" if target_notional_usd > 0 else "risk_pct",
-            instruction_source="v4_live_trader",
-            omega=round(self._cur_omega, 4) if not math.isnan(self._cur_omega) else 0.0,
+            omega=round(om, 4) if not math.isnan(om) else 0.0,
+            signal_tier=str(getattr(self, "signal_tier", "") or ""),
             vol_ratio=round(self._cur_vol_ratio, 4) if not math.isnan(self._cur_vol_ratio) else 0.0,
             kappa_mom5=round(self._cur_kappa_mom5, 6),
             zero_liquidation_sl=round(zero_liq_sl_price, 8),
+            engine_source=src,
+            regime=self._current_regime(),
+            entry_mode=entry_mode,
+            sizing_source="P0_ALIGNED_MR" if aligned_mr else ("TREND_HANDOVER" if src == "TREND" else ""),
         )
 
     # ─────────────────────────────────────────
@@ -1548,27 +2016,49 @@ class V4LiveTrader:
         pos = self._position
         if pos is None:
             return []
-        if not getattr(pos, "confirmed", True):
+        # ``_try_open`` / ``seed_trend_position`` create a tentative local
+        # position before the exchange accepts the order.  It is not a real
+        # position until ``confirm_open_filled`` runs.  Managing that tentative
+        # object used to emit CLOSE_BTC_REVERSAL (and other exits) on the same
+        # bar as OPEN; if the open was later rejected, live still processed the
+        # close and produced a no-op "ghost close" in the ledger.
+        if (
+            str(getattr(self, "audit_source", "") or "").strip().lower() == "live"
+            and not bool(getattr(pos, "confirmed", False))
+        ):
             return []
-
-        # V5 Live Stable: 每 bar 更新保险丝 MAE (失败判定)
-        try:
-            DirectionFuse.update_mae(self.coin, float(bar.high), float(bar.low))
-        except Exception as _e:
-            logger.warning(f"[FUSE] update_mae failed for {self.coin}: {_e}")
 
         events: list[TradeEvent] = []
         sd = pos.risk_distance
         ep = pos.entry_price
         hold_bars = self._bar_idx - pos.entry_bar
-        gear_enabled = str(getattr(self, "profit_protect_mode", "") or "").strip().lower() == "gear_lock_profit"
+
+        trend_evt = self._maybe_trend_native_exit(bar, pos, hold_bars)
+        if trend_evt is not None:
+            events.append(trend_evt)
+            return events
+
+        src_pos = str(getattr(pos, "engine_source", "") or "").upper().strip()
+        if src_pos == "TREND":
+            # TREND does not use MR ladder / trail / max_rr / max_hold.
+            # Disaster hard-stop only (initial continuation SL).
+            if pos.side == Side.LONG:
+                if bar.low <= pos.stop_loss:
+                    pr = self._pnl_r_at_stop(pos, pos.stop_loss)
+                    self._push_close_event(events, bar, EventType.CLOSE_STOP, pos.stop_loss, pr, hold_bars)
+            else:
+                if bar.high >= pos.stop_loss:
+                    pr = self._pnl_r_at_stop(pos, pos.stop_loss)
+                    self._push_close_event(events, bar, EventType.CLOSE_STOP, pos.stop_loss, pr, hold_bars)
+            return events
         
         # ─────────────────────────────────────────
         # Zero-Liquidation: 每秒检查保证金亏损
-        # 如果保证金亏损达到70%，立即市价平仓
+        # 如果保证金亏损达到 60%，立即市价平仓
         # ─────────────────────────────────────────
-        now_ts = float(bar.timestamp) / 1000.0
-        if now_ts - self._last_liquidation_check_ts >= 1.0:
+        import time
+        now_ts = time.time()
+        if now_ts - self._last_liquidation_check_ts >= 1.0:  # 每秒检查
             self._last_liquidation_check_ts = now_ts
             
             # 计算当前浮动盈亏 (R-multiple)
@@ -1576,172 +2066,57 @@ class V4LiveTrader:
                 pnl_r = (bar.close - ep) / sd
             else:
                 pnl_r = (ep - bar.close) / sd
-
-            if (pnl_r < 0) and self.live_leverage > 0 and ep > 0:
-                ml0 = abs(float(bar.close) - float(ep)) * float(self.live_leverage) / float(ep)
-                if ml0 >= 0.50:
-                    if pos.side == Side.LONG:
-                        worst = float(getattr(pos, "hermes_deep_worst_price", 0.0) or 0.0)
-                        worst = float(bar.close) if worst <= 0 else min(worst, float(bar.close))
-                        pos.hermes_deep_worst_price = worst
-                        if worst > 0 and float(bar.close) >= worst * 1.15:
-                            pos.hermes_audit_last_step_pct = 0.0
-                            pos.hermes_audit_last_ts = 0.0
-                            pos.hermes_deep_worst_price = 0.0
-                    else:
-                        worst = float(getattr(pos, "hermes_deep_worst_price", 0.0) or 0.0)
-                        worst = float(bar.close) if worst <= 0 else max(worst, float(bar.close))
-                        pos.hermes_deep_worst_price = worst
-                        if worst > 0 and float(bar.close) <= worst * (1.0 - 0.15):
-                            pos.hermes_audit_last_step_pct = 0.0
-                            pos.hermes_audit_last_ts = 0.0
-                            pos.hermes_deep_worst_price = 0.0
-
-            if (pnl_r < 0) and (not getattr(pos, "hermes_audit_pending_id", "")):
-                try:
-                    from engine.hermes_stoploss_audit import maybe_stoploss_audit
-
-                    lev0 = float(self.live_leverage or 0.0)
-                    bar_ts_ms = int(float(bar.timestamp or 0.0))
-                    btc_state = BTCDirectionManager.get_instance()
-                    symbol_bias0 = self.get_symbol_bias()
-                    step_dec = maybe_stoploss_audit(
-                        coin=str(self.coin or ""),
-                        side=str(pos.side.value if hasattr(pos.side, "value") else pos.side),
-                        pos_id=f"{self.coin}:{int(pos.entry_bar)}:{int(pos.entry_time or 0.0)}",
-                        entry_price=float(ep),
-                        mark_price=float(bar.close),
-                        stop_loss=float(pos.stop_loss),
-                        initial_stop_loss=float(getattr(pos, "initial_stop_loss", 0.0) or pos.stop_loss),
-                        best_r=float(getattr(pos, "best_r", 0.0) or 0.0),
-                        best_gain_pct=float(getattr(pos, "best_gain_pct", 0.0) or 0.0),
-                        hold_bars=int(hold_bars),
-                        bar_ts_ms=bar_ts_ms,
-                        now_ts=float(now_ts),
-                        leverage=lev0,
-                        last_step_pct=float(getattr(pos, "hermes_audit_last_step_pct", 0.0) or 0.0),
-                        last_audit_ts=float(getattr(pos, "hermes_audit_last_ts", 0.0) or 0.0),
-                        policy_llm_enabled=str(os.environ.get("V5_HERMES_STOPLOSS_USE_LLM", "0") or "0").strip().lower() in {"1", "true", "yes", "y", "on"},
-                        snapshot_extra={
-                            "btc_trend_bias": str(BTCDirectionManager.get_trend_bias() or "FLAT"),
-                            "btc_price": float(getattr(btc_state, "price", 0.0) or 0.0),
-                            "btc_ema_50": float(getattr(btc_state, "ema_50", 0.0) or 0.0),
-                            "btc_ema_200": float(getattr(btc_state, "ema_200", 0.0) or 0.0),
-                            "btc_omega": float(getattr(btc_state, "omega", 0.0) or 0.0),
-                            "btc_vol_ratio": float(getattr(btc_state, "vol_ratio", 0.0) or 0.0),
-                            "symbol_bias": str(symbol_bias0 or "FLAT"),
-                            "omega": float(self._cur_omega or 0.0),
-                            "vol_ratio": float(self._cur_vol_ratio or 0.0),
-                            "h_max_4h": float(self._cur_h_max_4h or 0.0),
-                            "l_min_4h": float(self._cur_l_min_4h or 0.0),
-                        },
-                    )
-                except Exception:
-                    step_dec = None
-
-                if step_dec is not None:
-                    pos.hermes_audit_last_step_pct = float(step_dec.step_pct)
-                    pos.hermes_audit_last_ts = float(now_ts)
-                    pos.hermes_audit_last_bar = int(self._bar_idx)
-                    pos.hermes_last_decision = str(step_dec.decision)
-                    pos.hermes_last_score = float(step_dec.score)
-                    pos.hermes_last_reason = str(step_dec.reason or "")
-                    pos.hermes_last_tighten_pct = float(step_dec.tighten_pct or 0.0)
-                    pos.hermes_stop_state = "B_ASSESSING"
-
-                    if str(step_dec.decision).upper() == "EXIT":
-                        close_price = float(bar.close)
-                        pr = float(pnl_r) - (ep * self.cost_per_side / sd)
-                        evt = self._close_event(bar, EventType.CLOSE_LOGIC_KILL, close_price, pr, hold_bars)
-                        evt.instruction_source = "hermes_stoploss"
-                        evt.audit_id = str(step_dec.audit_id)
-                        evt.audit_score = float(step_dec.score)
-                        evt.audit_decision = str(step_dec.decision)
-                        evt.audit_step_pct = float(step_dec.step_pct)
-                        evt.audit_reason = str(step_dec.reason or "")
-                        events.append(evt)
-                        return events
-
-                    if str(step_dec.decision).upper() == "TIGHTEN":
-                        tp = float(step_dec.tighten_pct or 0.0)
-                        tp = tp if 0.0 < tp < 0.2 else 0.03
-                        if pos.side == Side.LONG:
-                            new_stop = max(float(pos.stop_loss), float(bar.close) * (1.0 - tp))
-                            if new_stop > float(pos.stop_loss) + 1e-12:
-                                pos.stop_loss = new_stop
-                                pos.hermes_audit_pending_id = str(step_dec.audit_id)
-                                events.append(TradeEvent(
-                                    event=EventType.TRAIL_UPDATE,
-                                    coin=self.coin,
-                                    timestamp=bar.timestamp,
-                                    bar_index=self._bar_idx,
-                                    side=pos.side,
-                                    new_trail_stop=round(new_stop, 8),
-                                    best_r=round(pos.best_r, 4),
-                                    instruction_source="hermes_stoploss",
-                                    audit_id=str(step_dec.audit_id),
-                                    audit_score=float(step_dec.score),
-                                    audit_decision=str(step_dec.decision),
-                                    audit_step_pct=float(step_dec.step_pct),
-                                    audit_reason=str(step_dec.reason or ""),
-                                ))
-                        else:
-                            new_stop = min(float(pos.stop_loss), float(bar.close) * (1.0 + tp))
-                            if new_stop < float(pos.stop_loss) - 1e-12:
-                                pos.stop_loss = new_stop
-                                pos.hermes_audit_pending_id = str(step_dec.audit_id)
-                                events.append(TradeEvent(
-                                    event=EventType.TRAIL_UPDATE,
-                                    coin=self.coin,
-                                    timestamp=bar.timestamp,
-                                    bar_index=self._bar_idx,
-                                    side=pos.side,
-                                    new_trail_stop=round(new_stop, 8),
-                                    best_r=round(pos.best_r, 4),
-                                    instruction_source="hermes_stoploss",
-                                    audit_id=str(step_dec.audit_id),
-                                    audit_score=float(step_dec.score),
-                                    audit_decision=str(step_dec.decision),
-                                    audit_step_pct=float(step_dec.step_pct),
-                                    audit_reason=str(step_dec.reason or ""),
-                                ))
             
-            # 70%保证金亏损检测 (基于实际杠杆)
-            # 价格变动超过 entry * 0.7 / leverage 时触发
+            # 保证金亏损硬顶：8x 时代 30%≈3.75% 价距。动态 20/30x 后按杠杆回正，
+            # 封顶仍是 max_margin_loss_ratio（默认 60%），避免 1% 噪声止损。
+            hard_cap = float(self.max_margin_loss_ratio or 0.6)
+            live_cap = effective_margin_exit_cap(
+                leverage=float(self.live_leverage or 0.0),
+                hard_cap=hard_cap,
+            )
+            exit_cap = live_cap if live_cap > 0 else hard_cap
             if self.live_leverage > 0:
                 price_move = abs(bar.close - ep)
-                max_move = self.get_margin_loss_distance(ep, self.live_leverage)
+                max_move = exit_cap * ep / self.live_leverage
                 margin_breached = price_move >= max_move and pnl_r < 0
             else:
-                max_move = self.get_margin_loss_distance(ep)
-                margin_breached = abs(bar.close - ep) >= max_move and pnl_r < 0 if max_move > 0 else False
+                # fallback: 使用 risk_pct (仅回测/dry_run) — 回测不套 live cap，避免改 golden 期望
+                margin_loss_threshold = hard_cap / self.risk_pct if self.risk_pct > 0 else 999
+                margin_breached = pnl_r <= -margin_loss_threshold
             
             if margin_breached:
                 close_price = bar.close
-                pr = pnl_r - (ep * self.cost_per_side / sd)  # 扣除成本
-                current_max_loss_pct = self.get_current_max_loss_pct(self.live_leverage if self.live_leverage > 0 else None)
+                pr = pnl_r - (ep * self.cost_per_side / sd)
+                logger.warning(
+                    f"[MARGIN_LOSS_CAP] {self.coin} margin loss >= {exit_cap*100:.0f}%, "
+                    f"FORCE CLOSE at {close_price:.4f}, PnL_R={pnl_r:.4f}"
+                )
                 
-                logger.warning(f"[ZERO_LIQUIDATION] {self.coin} margin loss >= dynamic cap ({current_max_loss_pct:.2%}), FORCE CLOSE at {close_price:.4f}, PnL_R={pnl_r:.4f}")
-                
-                events.append(self._close_event(
-                    bar, EventType.CLOSE_STOP, close_price, pr, hold_bars,
-                ))
+                self._push_close_event(events, bar, EventType.CLOSE_STOP, close_price, pr, hold_bars)
                 return events
         
         # ─────────────────────────────────────────
         # 超时平仓: 持仓超过 max_hold_bars 根K线，市价平仓
+        # 顺势单不因超时提前离场，只跟硬止损 / BTC 反转。
         # ─────────────────────────────────────────
-        if (not gear_enabled) and self.max_hold_bars > 0 and hold_bars >= self.max_hold_bars:
-            close_price = bar.close
-            if pos.side == Side.LONG:
-                pr = (close_price - ep) / sd
+        if self.max_hold_bars > 0 and hold_bars >= self.max_hold_bars:
+            side_s = "LONG" if pos.side == Side.LONG else "SHORT"
+            if hold_with_trend(side_s):
+                logger.info(
+                    "[CLOSE_TIMEOUT] %s skip with-trend hold bars=%s max=%s",
+                    self.coin, hold_bars, self.max_hold_bars,
+                )
             else:
-                pr = (ep - close_price) / sd
-            exit_cost_r = ep * pos.cost_per_side / sd
-            pr -= exit_cost_r
-            logger.warning(f"[CLOSE_TIMEOUT] {self.coin} held {hold_bars} bars >= max_hold={self.max_hold_bars}, FORCE CLOSE at {close_price:.4f}, R={pr:.4f}")
-            events.append(self._close_event(bar, EventType.CLOSE_TIMEOUT, close_price, pr, hold_bars))
-            return events
+                close_price = bar.close
+                if pos.side == Side.LONG:
+                    pr = (close_price - ep) / sd
+                else:
+                    pr = (ep - close_price) / sd
+                exit_cost_r = ep * pos.cost_per_side / sd
+                pr -= exit_cost_r
+                logger.warning(f"[CLOSE_TIMEOUT] {self.coin} held {hold_bars} bars >= max_hold={self.max_hold_bars}, FORCE CLOSE at {close_price:.4f}, R={pr:.4f}")
+                self._push_close_event(events, bar, EventType.CLOSE_TIMEOUT, close_price, pr, hold_bars)
+                return events
         
         # 退出状态监视器
         if pos.side == Side.LONG:
@@ -1792,637 +2167,368 @@ class V4LiveTrader:
         else:
             current_r = (ep - bar.close) / sd if sd > 0 else 0.0
         
-        # 检测背离: 大哥反向而我们有持仓
-        if btc_direction in {"LONG", "SHORT"} and self._bar_idx > pos.entry_bar + 3:
-            pos_is_long = pos.side == Side.LONG
-            btc_is_long = btc_direction == "LONG"
-            
-            # 检测方向背离 (大哥做空，我们做多，或反之)
-            has_divergence = (pos_is_long and not btc_is_long) or (not pos_is_long and btc_is_long)
-            
-            if has_divergence:
-                # 规则 3: 强者恒强豁免 - Omega > 门槛 维持原有大波段
-                # [极端背离增强] RS > 1.2 时提高豁免门槛: 币种动能比BTC还强=更危险
-                omega_exempt_thr = 1.5
-                if relative_strength > 1.2:
-                    omega_exempt_thr = 2.0
-                    logger.warning(f"[GHOST_GUARD] {self.coin} EXTREME_DIVERGENCE: RS={relative_strength:.2f}>1.2, omega_exempt raised to {omega_exempt_thr:.1f}")
-                
-                if current_omega >= omega_exempt_thr:
-                    logger.info(f"[GHOST_GUARD] {self.coin} OMEGA_EXEMPT: omega={current_omega:.2f} >= {omega_exempt_thr:.1f}, keeping original logic")
-                    pos.divergence_detected = False
-                    pos.divergence_bars_count = 0
-                else:
-                    # 背离持续计数
-                    pos.divergence_detected = True
-                    pos.divergence_bars_count += 1
-                    
-                    # 规则 1: 亏损保护先行 - 负收益立即止损
-                    if current_r < 0:
-                        # IMMEDIATE_EXIT: 立即市价平仓，不等 ATR
-                        close_price = bar.close
-                        pr = current_r - (ep * self.cost_per_side / sd)
-                        logger.warning(f"[GHOST_GUARD] {self.coin} IMMEDIATE_EXIT: divergence + negative_pnl={current_r:.4f}R, closing at {close_price:.4f}")
-                        events.append(self._close_event(
-                            bar, EventType.CLOSE_STOP, close_price, pr, hold_bars,
-                        ))
-                        return events
-                    
-                    # 规则 2: 盈利单『贴身锁利』 - 正收益压缩追踪
-                    elif current_r > 0:
-                        # 压缩 trailing_step 至 0.05R
+        # Ghost / 急反共用 BTC_SHOCK_REVERSAL 事实源，不再用 omega 贴 4h 边当方向。
+        shock_snap = None
+        has_shock_div = False
+        try:
+            from engine.btc_shock_reversal import (
+                BtcShockReversalManager,
+                LEVEL_CONFIRMED,
+                LEVEL_EXTREME,
+                REL_ADVERSE,
+                is_reversal,
+                position_exit_action,
+                position_relation,
+            )
+            shock_snap = BtcShockReversalManager.get().snapshot()
+            shock_rel = position_relation(
+                "LONG" if pos.side == Side.LONG else "SHORT",
+                shock_snap.shock_dir,
+            )
+            has_shock_div = bool(
+                is_reversal(shock_snap.event)
+                and shock_rel == REL_ADVERSE
+                and shock_snap.level in {LEVEL_CONFIRMED, LEVEL_EXTREME}
+            )
+        except Exception:
+            shock_snap = None
+            has_shock_div = False
+        if has_shock_div and self._bar_idx > pos.entry_bar + 3:
+            exempt_om = ghost_guard_exempt_omega(8.0)
+            action = ghost_guard_action(
+                divergence_bars=int(pos.divergence_bars_count or 0) + 1,
+                confirm_bars=int(self.divergence_confirm_bars or 3),
+                current_r=current_r,
+                omega=current_omega,
+                exempt_omega=exempt_om,
+            )
+            if action == "none" and current_omega >= exempt_om:
+                logger.info(f"[GHOST_GUARD] {self.coin} OMEGA_EXEMPT: omega={current_omega:.2f} >= {exempt_om:.2f}, keeping original logic")
+                pos.divergence_detected = False
+                pos.divergence_bars_count = 0
+            else:
+                pos.divergence_detected = True
+                pos.divergence_bars_count += 1
+                if action == "exit":
+                    # 浮亏全平只走 BTC_SHOCK_REVERSAL EXTREME，Ghost 不再因标签对立杀仓。
+                    logger.info(
+                        f"[GHOST_GUARD] {self.coin} defer underwater exit to BTC_SHOCK_REVERSAL "
+                        f"(bars={pos.divergence_bars_count} r={current_r:.4f})"
+                    )
+                if action == "tighten":
                         ultra_tight_step = 0.05
-                        
                         if pos.best_r >= ultra_tight_step:
                             if pos.side == Side.LONG:
                                 new_tsl = ep + (pos.best_r - ultra_tight_step) * sd
                             else:
                                 new_tsl = ep - (pos.best_r - ultra_tight_step) * sd
-                            
-                            # 只收紧，不回撤
-                            if pos.side == Side.LONG and new_tsl > pos.stop_loss:
-                                pos.stop_loss = new_tsl
-                                events.append(TradeEvent(
-                                    event=EventType.TRAIL_UPDATE,
-                                    coin=self.coin,
-                                    timestamp=bar.timestamp,
-                                    bar_index=self._bar_idx,
-                                    side=pos.side,
-                                    new_trail_stop=round(new_tsl, 8),
-                                    best_r=round(pos.best_r, 4),
-                                ))
+                            if self._append_trail_if_tighter(pos, new_tsl, bar, events):
                                 logger.warning(f"[GHOST_GUARD] {self.coin} TIGHT_LOCK: divergence + positive_pnl={current_r:.4f}R, ultra tight stop at {new_tsl:.4f}")
-                            elif pos.side == Side.SHORT and new_tsl < pos.stop_loss:
-                                pos.stop_loss = new_tsl
-                                events.append(TradeEvent(
-                                    event=EventType.TRAIL_UPDATE,
-                                    coin=self.coin,
-                                    timestamp=bar.timestamp,
-                                    bar_index=self._bar_idx,
-                                    side=pos.side,
-                                    new_trail_stop=round(new_tsl, 8),
-                                    best_r=round(pos.best_r, 4),
-                                ))
-                                logger.warning(f"[GHOST_GUARD] {self.coin} TIGHT_LOCK: divergence + positive_pnl={current_r:.4f}R, ultra tight stop at {new_tsl:.4f}")
-            else:
-                # 背离消失，重置状态
-                if pos.divergence_detected:
-                    logger.info(f"[GHOST_GUARD] {self.coin} divergence resolved, resetting guard mode")
-                pos.divergence_detected = False
-                pos.divergence_bars_count = 0
-        
-        # ───────────────────────────────────────────────────────────────────────
-        # [LOGIC_KILL] 逻辑失效止损: 均值回归前提破产
-        # SHORT 基于"价格触碰4H高点，应回落" → 若站稳上轨0.5%+动能增强 → 逻辑失效
-        # LONG 基于"价格触碰4H低点，应反弹" → 若跌穿下轨0.5%+动能增强 → 逻辑失效
-        # 预期损失: 15%-30% (远好于等到80%硬止损)
-        # ───────────────────────────────────────────────────────────────────────
-        _LOGIC_KILL_BREAK_PCT = 0.005  # 站稳阈值: 突破上/下轨 0.5%
-        
-        if hold_bars >= 3:  # 至少3根bar确认 (避免毛刺误杀)
-            h_max = self._cur_h_max_4h
-            l_min = self._cur_l_min_4h
-            logic_killed = False
-            kill_detail = ""
-            
-            if (pos.side == Side.SHORT
-                    and not math.isnan(h_max) and h_max > 0
-                    and bar.close > h_max * (1 + _LOGIC_KILL_BREAK_PCT)
-                    and not math.isnan(current_omega) and current_omega > 1.0):
-                logic_killed = True
-                kill_detail = (f"SHORT invalidated: price={bar.close:.4f} > upper_rail={h_max:.4f}*{1+_LOGIC_KILL_BREAK_PCT}="
-                               f"{h_max*(1+_LOGIC_KILL_BREAK_PCT):.4f}, omega={current_omega:.2f}")
-            elif (pos.side == Side.LONG
-                      and not math.isnan(l_min) and l_min > 0
-                      and bar.close < l_min * (1 - _LOGIC_KILL_BREAK_PCT)
-                      and not math.isnan(current_omega) and current_omega > 1.0):
-                logic_killed = True
-                kill_detail = (f"LONG invalidated: price={bar.close:.4f} < lower_rail={l_min:.4f}*{1-_LOGIC_KILL_BREAK_PCT}="
-                               f"{l_min*(1-_LOGIC_KILL_BREAK_PCT):.4f}, omega={current_omega:.2f}")
-            
-            if logic_killed:
-                close_price = bar.close
-                pr = current_r - (ep * self.cost_per_side / sd)
-                logger.warning(f"[LOGIC_KILL] {self.coin} {kill_detail}, R={pr:.4f}")
-                events.append(self._close_event(
-                    bar, EventType.CLOSE_LOGIC_KILL, close_price, pr, hold_bars,
-                ))
-                return events
-        
-        # ───────────────────────────────────────────────────────────────────────
-        # [TIME_DECAY] 时间成本止损: 持仓超12小时 + ROI低迷 → 清理平庸单
-        # 均值回归赌的是"爆发后的快速回落"，12小时还在成本区摩擦 = 逻辑失效
-        # 预期损失: ±5% (接近保本)
-        # ───────────────────────────────────────────────────────────────────────
-        _TIME_DECAY_BARS = 240   # 12小时 = 240根3分钟K线
-        _TIME_DECAY_R_THR = 0.3  # ROI在 ±0.3R 内 = "平庸单"
-        
-        if (not gear_enabled) and hold_bars >= _TIME_DECAY_BARS and abs(current_r) < _TIME_DECAY_R_THR:
-            close_price = bar.close
-            pr = current_r - (ep * self.cost_per_side / sd)
-            logger.warning(
-                "[TIME_DECAY] %s Stale position: %d bars (>%d), ROI=%.4fR within ±%.1fR, cleaning up",
-                self.coin, hold_bars, _TIME_DECAY_BARS, current_r, _TIME_DECAY_R_THR
-            )
-            events.append(self._close_event(
-                bar, EventType.CLOSE_TIME_DECAY, close_price, pr, hold_bars,
-            ))
-            return events
+        elif pos.divergence_detected:
+            logger.info(f"[GHOST_GUARD] {self.coin} shock divergence resolved, resetting guard mode")
+            pos.divergence_detected = False
+            pos.divergence_bars_count = 0
         
 # ───────────────────────────────────────────────────────────────────────
-# [8502-Elite V6] 多维度反转平仓 (Smart_Reverse_Exit)
-# BTC 信号与持仓方向相反时，根据 ROI 分类处理
-        # 趋势偏见过滤器增强: 同时考虑BTC持仓方向和EMA趋势偏见
+# BTC_SHOCK_REVERSAL：只处理「急反 + 仓位冲突」。标签对立不再全平。
         # ───────────────────────────────────────────────────────────────────────
         
-        # 获取BTC趋势偏见
+        # 获取BTC趋势偏见（仅用于下方逆势保本收紧，不单独触发全平）
         trend_bias = BTCDirectionManager.get_trend_bias()
-        btc_state = BTCDirectionManager.get_instance()
-        btc_ema = btc_state.ema_200
-        btc_ema_50 = btc_state.ema_50
-        btc_omega = btc_state.omega
-        btc_vol_ratio = btc_state.vol_ratio
-        symbol_bias = self.get_symbol_bias()
         
-        # 判断反转信号：持仓方向与BTC持仓相反 OR 持仓方向与趋势偏见相反
-        pos_is_long = pos.side == Side.LONG
-        btc_is_long = btc_direction == "LONG"
-        
-        # BTC持仓方向反转
-        position_reversal = (pos_is_long and not btc_is_long) or (not pos_is_long and btc_is_long)
-        
-        # 趋势偏见反转 (新增强化)
-        trend_reversal = False
-        if trend_bias == "BULLISH" and not pos_is_long:
-            # 牛市趋势中持有空单 → 趋势反转信号
-            trend_reversal = True
-            logger.warning(f"[8502_TREND_REVERSAL] {self.coin} SHORT in BULLISH trend (EMA200={btc_ema:.2f})")
-        elif trend_bias == "BEARISH" and pos_is_long:
-            # 熊市趋势中持有多单 → 趋势反转信号
-            trend_reversal = True
-            logger.warning(f"[8502_TREND_REVERSAL] {self.coin} LONG in BEARISH trend (EMA200={btc_ema:.2f})")
-        
-        # 任一反转信号触发
-        btc_reversal = position_reversal or trend_reversal
-        btc_noise_confirmed = False
-        if pos_is_long:
-            btc_noise_confirmed = (
-                btc_vol_ratio >= 1.15
-                and btc_ema > 0
-                and btc_ema_50 > 0
-                and btc_state.price > 0
-                and btc_state.price < btc_ema_50
-                and btc_ema_50 < btc_ema
-            )
-        else:
-            btc_noise_confirmed = (
-                btc_vol_ratio >= 1.15
-                and btc_ema > 0
-                and btc_ema_50 > 0
-                and btc_state.price > 0
-                and btc_state.price > btc_ema_50
-                and btc_ema_50 > btc_ema
-            )
-        
-        if btc_direction in {"LONG", "SHORT"} or trend_bias != "FLAT":
-            if btc_reversal and not btc_noise_confirmed:
-                logger.info(
-                    "[8502_V6] %s BTC reversal ignored as noise: btc_dir=%s trend=%s vol_ratio=%.2f price=%.2f ema50=%.2f ema200=%.2f",
-                    self.coin,
-                    btc_direction,
-                    trend_bias,
-                    btc_vol_ratio,
-                    btc_state.price,
-                    btc_ema_50,
-                    btc_ema,
+        reversal_action = "none"
+        try:
+            if shock_snap is not None and not pos.btc_reversal_reduced:
+                reversal_action = position_exit_action(
+                    side="LONG" if pos.side == Side.LONG else "SHORT",
+                    current_r=current_r,
+                    snap=shock_snap,
                 )
-            elif btc_reversal and symbol_bias in {"STRONG_BULLISH", "STRONG_BEARISH"}:
-                logger.info(
-                    "[8502_V6] %s BTC reversal exempted by strong symbol trend: %s",
-                    self.coin,
-                    symbol_bias,
+                side_s = "LONG" if pos.side == Side.LONG else "SHORT"
+                if reversal_action != "none" and hold_with_trend(side_s):
+                    if not btc_reversal_confirmed_against(side_s):
+                        reversal_action = "none"
+        except Exception:
+            reversal_action = "none"
+
+        if reversal_action != "none" and not pos.btc_reversal_reduced:
+            close_price = bar.close
+            close_ratio = 1.0
+
+            if reversal_action == "reduce_70":
+                close_ratio = 0.7
+                full_pr = current_r - (ep * pos.cost_per_side / sd) if sd > 0 else current_r
+                pr, pos.remaining_ratio = apply_remaining_close(
+                    getattr(pos, "remaining_ratio", 1.0), full_pr, close_ratio,
                 )
-            elif btc_reversal and not pos.btc_reversal_reduced:
-                close_price = bar.close
-                close_ratio = 1.0
-                
-                # ROI > 100%: 触发 70% 止盈，30% 改为 0.2R 追踪
-                if current_r > 1.0:
-                    close_ratio = 0.7
-                    pr = current_r * close_ratio - (ep * pos.cost_per_side / sd) * close_ratio if sd > 0 else current_r * close_ratio
-                    logger.warning(f"[8502_V6] {self.coin} BTC reversal + ROI={current_r:.2f}>100%, CLOSE 70%, tight_track 30%")
-                    # 收紧追踪到 0.2R
-                    pos.stop_loss = ep + (current_r - 0.2) * sd if pos.side == Side.LONG else ep - (current_r - 0.2) * sd
-                
-                # 50% < ROI <= 100%: 触发 50% 减仓，SL 移至保本
-                elif current_r > 0.5:
-                    close_ratio = 0.5
-                    pr = current_r * close_ratio - (ep * pos.cost_per_side / sd) * close_ratio if sd > 0 else current_r * close_ratio
-                    logger.warning(f"[8502_V6] {self.coin} BTC reversal + 50%<ROI={current_r:.2f}<=100%, CLOSE 50%, SL to entry")
-                    # SL 移到保本
-                    pos.stop_loss = ep
-                
-                # 0% < ROI <= 50% (盈利但未达标): 收紧止损到保本，不平仓
-                elif current_r > 0:
-                    logger.warning(f"[8502_V6] {self.coin} BTC reversal + ROI={current_r:.2f}>0%, tighten SL to break-even (no close)")
-                    # SL 移到保本，让盈利单独立发展
-                    pos.stop_loss = ep
-                    pos.btc_reversal_reduced = True
-                    return events
-                
-                # ROI <= 0 (含亏损): 全部平仓
-                else:
-                    close_ratio = 0.5
-                    pr = current_r * close_ratio - (ep * pos.cost_per_side / sd) * close_ratio if sd > 0 else current_r * close_ratio
-                    if pos.side == Side.LONG:
-                        pos.stop_loss = max(pos.stop_loss, ep)
-                    else:
-                        pos.stop_loss = min(pos.stop_loss, ep)
-                    logger.warning(f"[8502_V6] {self.coin} BTC reversal + ROI={current_r:.2f}<=0%, CLOSE 50%, SL tightened")
-                
-                if close_ratio < 1.0:
-                    events.append(TradeEvent(
-                        event=EventType.REDUCE_BTC_REVERSAL,
-                        coin=self.coin,
-                        timestamp=bar.timestamp,
-                        bar_index=self._bar_idx,
-                        side=pos.side,
-                        entry_price=round(pos.entry_price, 8),
-                        close_price=round(close_price, 8),
-                        pnl_r=round(pr, 4),
-                        hold_bars=hold_bars,
-                        best_r=round(pos.best_r, 4),
-                        stop_loss=round(pos.stop_loss, 8),
-                        risk_distance=round(pos.risk_distance, 8),
-                        close_ratio=close_ratio,
-                    ))
-                    pos.btc_reversal_reduced = True
-                    return events
-        
-        # [P0] 逆势单保本收紧：每根bar持续检查
-        if trend_bias == "BULLISH" and pos.side == Side.SHORT:
-            if pos.stop_loss > pos.entry_price:
-                pos.stop_loss = pos.entry_price
-                logger.warning("[COUNTER_TREND] %s SHORT in BULLISH trend, tightened to break-even: %.4f",
-                               self.coin, pos.stop_loss)
-        elif trend_bias == "BEARISH" and pos.side == Side.LONG:
-            if pos.stop_loss < pos.entry_price:
-                pos.stop_loss = pos.entry_price
-                logger.warning("[COUNTER_TREND] %s LONG in BEARISH trend, tightened to break-even: %.4f",
-                               self.coin, pos.stop_loss)
+                logger.warning(f"[BTC_SHOCK] {self.coin} 市场急反 EXTREME + ROI={current_r:.2f}>100%, CLOSE 70%")
+                new_sl = ep + (current_r - 0.2) * sd if pos.side == Side.LONG else ep - (current_r - 0.2) * sd
+                self._maybe_tighten_stop(pos, new_sl)
+
+            elif reversal_action == "reduce_50":
+                close_ratio = 0.5
+                full_pr = current_r - (ep * pos.cost_per_side / sd) if sd > 0 else current_r
+                pr, pos.remaining_ratio = apply_remaining_close(
+                    getattr(pos, "remaining_ratio", 1.0), full_pr, close_ratio,
+                )
+                logger.warning(f"[BTC_SHOCK] {self.coin} 市场急反 EXTREME + 50%<ROI={current_r:.2f}<=100%, CLOSE 50%")
+                self._maybe_tighten_stop(pos, ep)
+
+            elif reversal_action == "tighten_be":
+                logger.warning(f"[BTC_SHOCK] {self.coin} 市场急反 + ROI={current_r:.2f}>0%, SL 拉保本")
+                self._maybe_tighten_stop(pos, ep)
+                pos.btc_reversal_reduced = True
+                return events
+
+            elif reversal_action == "full_close":
+                pr = current_r - (ep * pos.cost_per_side / sd) if sd > 0 else current_r
+                logger.warning(f"[BTC_SHOCK] {self.coin} 市场急反 EXTREME + ROI={current_r:.2f}<=0%, FULL CLOSE")
+                self._push_close_event(events, bar, EventType.CLOSE_BTC_REVERSAL, close_price, pr, hold_bars)
+                return events
+
+            if close_ratio < 1.0:
+                events.append(TradeEvent(
+                    event=EventType.REDUCE_BTC_REVERSAL,
+                    coin=self.coin,
+                    timestamp=bar.timestamp,
+                    bar_index=self._bar_idx,
+                    side=pos.side,
+                    entry_price=round(pos.entry_price, 8),
+                    close_price=round(close_price, 8),
+                    pnl_r=round(pr, 4),
+                    hold_bars=hold_bars,
+                    best_r=round(pos.best_r, 4),
+                    stop_loss=round(pos.stop_loss, 8),
+                    risk_distance=round(pos.risk_distance, 8),
+                    close_ratio=close_ratio,
+                ))
+                pos.btc_reversal_reduced = True
+                if float(getattr(pos, "position_qty", 0.0) or 0.0) > 0:
+                    # Scale by this event's close_ratio, not leftover remaining_ratio.
+                    pos.position_qty = float(pos.position_qty) * (1.0 - float(close_ratio))
+                return events
+
+        if bool(getattr(pos, "_hermes_tp_adopt_block", False)):
+            pos._hermes_tp_adopt_block = False
+        # ───────────────────────────────────────────────────────────────────────
+        # BTC_REVERSAL：中短周期方向换边并持续。CANDIDATE 不动；CONFIRMING 只挡新开。
+        # ───────────────────────────────────────────────────────────────────────
+        dir_action = "none"
+        dir_snap = None
+        try:
+            from engine.btc_reversal import BtcReversalManager, position_exit_action as dir_exit_action
+            dir_snap = BtcReversalManager.get().snapshot()
+            if not pos.btc_dir_reversal_acted:
+                side_s = "LONG" if pos.side == Side.LONG else "SHORT"
+                bar_with = (
+                    (side_s == "LONG" and float(bar.close) > float(bar.open))
+                    or (side_s == "SHORT" and float(bar.close) < float(bar.open))
+                )
+                with_htf = False
+                try:
+                    from engine.orthogonal.directional_guard import live_open_bias_side
+                    bias = live_open_bias_side()
+                    with_htf = (bias == "UP" and side_s == "LONG") or (bias == "DOWN" and side_s == "SHORT")
+                except Exception:
+                    with_htf = False
+                dir_action = dir_exit_action(
+                    side=side_s,
+                    current_r=current_r,
+                    hold_bars=hold_bars,
+                    snap=dir_snap,
+                    bar_with_position=bar_with,
+                    with_higher_tf=with_htf,
+                )
+        except Exception:
+            dir_action = "none"
+            dir_snap = None
+
+        try:
+            if dir_snap is not None:
+                from engine.btc_reversal import position_relation as rev_relation, REL_ADVERSE
+                from engine.engine_handover import mark_adverse_reversal, reversal_is_confirmed
+                from engine.engine_handover import HandoverSnapshot
+                ho = HandoverSnapshot(
+                    facts_fresh=True,
+                    rev_state=str(getattr(dir_snap, "state", "") or "NONE"),
+                    rev_dir=str(getattr(dir_snap, "direction", "") or ""),
+                )
+                side_s = "LONG" if pos.side == Side.LONG else "SHORT"
+                if reversal_is_confirmed(ho) and rev_relation(side_s, ho.rev_dir) == REL_ADVERSE:
+                    mark_adverse_reversal(pos)
+        except Exception:
+            pass
+
+        if dir_action != "none" and not pos.btc_dir_reversal_acted:
+            close_price = bar.close
+            close_ratio = 1.0
+            if dir_action == "reduce_70":
+                close_ratio = 0.7
+                full_pr = current_r - (ep * pos.cost_per_side / sd) if sd > 0 else current_r
+                pr, pos.remaining_ratio = apply_remaining_close(
+                    getattr(pos, "remaining_ratio", 1.0), full_pr, close_ratio,
+                )
+                logger.warning(f"[BTC_REVERSAL] {self.coin} 方向反转 CONFIRMED + ROI={current_r:.2f}>100%, CLOSE 70%")
+                new_sl = ep + (current_r - 0.2) * sd if pos.side == Side.LONG else ep - (current_r - 0.2) * sd
+                self._maybe_tighten_stop(pos, new_sl)
+            elif dir_action == "reduce_50":
+                close_ratio = 0.5
+                full_pr = current_r - (ep * pos.cost_per_side / sd) if sd > 0 else current_r
+                pr, pos.remaining_ratio = apply_remaining_close(
+                    getattr(pos, "remaining_ratio", 1.0), full_pr, close_ratio,
+                )
+                logger.warning(f"[BTC_REVERSAL] {self.coin} 方向反转 CONFIRMED + 50%<ROI={current_r:.2f}<=100%, CLOSE 50%")
+                self._maybe_tighten_stop(pos, ep)
+            elif dir_action == "tighten_be":
+                logger.warning(f"[BTC_REVERSAL] {self.coin} 方向反转 CONFIRMED + ROI={current_r:.2f}>0%, SL 拉保本")
+                self._maybe_tighten_stop(pos, ep)
+                pos.btc_dir_reversal_acted = True
+                return events
+            elif dir_action == "full_close":
+                pr = current_r - (ep * pos.cost_per_side / sd) if sd > 0 else current_r
+                logger.warning(f"[BTC_REVERSAL] {self.coin} 方向反转 CONFIRMED + ROI={current_r:.2f}<=0%, FULL CLOSE")
+                self._push_close_event(events, bar, EventType.CLOSE_BTC_DIR_REVERSAL, close_price, pr, hold_bars)
+                return events
+            if close_ratio < 1.0:
+                events.append(TradeEvent(
+                    event=EventType.REDUCE_BTC_DIR_REVERSAL,
+                    coin=self.coin,
+                    timestamp=bar.timestamp,
+                    bar_index=self._bar_idx,
+                    side=pos.side,
+                    entry_price=round(pos.entry_price, 8),
+                    close_price=round(close_price, 8),
+                    pnl_r=round(pr, 4),
+                    hold_bars=hold_bars,
+                    best_r=round(pos.best_r, 4),
+                    stop_loss=round(pos.stop_loss, 8),
+                    risk_distance=round(pos.risk_distance, 8),
+                    close_ratio=close_ratio,
+                ))
+                pos.btc_dir_reversal_acted = True
+                if float(getattr(pos, "position_qty", 0.0) or 0.0) > 0:
+                    pos.position_qty = float(pos.position_qty) * (1.0 - float(close_ratio))
+                return events
+
+        try:
+            from engine.orthogonal.turn_close import apply_turn_close
+            if apply_turn_close(self, pos, bar, current_r, hold_bars, events) == "closed":
+                return events
+        except Exception:
+            logger.exception("[TURN_CLOSE] %s failed", self.coin)
+
+        # [P0] 逆势单保本收紧：仅已盈利仓才拉到入场价。
+        # 新开/浮亏仓若立刻把 SL 拽到 entry，下一 tick 穿过就变成 hold=1 / -1R。
+        be_min_r = counter_trend_be_min_r()
+        if current_r >= be_min_r:
+            if trend_bias == "BULLISH" and pos.side == Side.SHORT:
+                if self._maybe_tighten_stop(pos, pos.entry_price):
+                    logger.warning("[COUNTER_TREND] %s SHORT in BULLISH trend, tightened to break-even: %.4f",
+                                   self.coin, pos.stop_loss)
+            elif trend_bias == "BEARISH" and pos.side == Side.LONG:
+                if self._maybe_tighten_stop(pos, pos.entry_price):
+                    logger.warning("[COUNTER_TREND] %s LONG in BEARISH trend, tightened to break-even: %.4f",
+                                   self.coin, pos.stop_loss)
         
         # 1. 硬止损检查
+        side_s = "LONG" if pos.side == Side.LONG else "SHORT"
+        profit_lock = stop_is_profit_lock(
+            side=side_s,
+            entry=ep,
+            stop=float(pos.stop_loss or 0.0),
+            initial_stop=float(getattr(pos, "initial_stop_loss", 0.0) or 0.0),
+        )
+        skip_trail_hit = bool(hold_with_trend(side_s) and profit_lock)
         if pos.side == Side.LONG:
             if bar.low <= pos.stop_loss:
-                pr = max(pos.best_r - self.trail_step, 0.0) if pos.best_r > 0 else -1.0
-                exit_cost_r = ep * pos.cost_per_side / sd
-                pr -= exit_cost_r
-                events.append(self._close_event(
-                    bar, EventType.CLOSE_TRAIL if pos.best_r >= self.trail_step else EventType.CLOSE_STOP,
-                    pos.stop_loss, pr, hold_bars,
-                ))
-                return events
+                if skip_trail_hit:
+                    logger.info(
+                        "[CLOSE_TRAIL] %s skip with-trend profit-lock sl=%.6f ep=%.6f — wait BTC reverse / hard stop",
+                        self.coin, float(pos.stop_loss), ep,
+                    )
+                else:
+                    pr = self._pnl_r_at_stop(pos, pos.stop_loss)
+                    self._push_close_event(
+                        events,
+                        bar,
+                        EventType.CLOSE_TRAIL if pos.best_r >= self.trail_step else EventType.CLOSE_STOP,
+                        pos.stop_loss,
+                        pr,
+                        hold_bars,
+                    )
+                    return events
             cr = (bar.high - ep) / sd
-            cg = (bar.high - ep) / ep if ep > 0 else 0.0
         else:
             if bar.high >= pos.stop_loss:
-                pr = max(pos.best_r - self.trail_step, 0.0) if pos.best_r > 0 else -1.0
-                exit_cost_r = ep * pos.cost_per_side / sd
-                pr -= exit_cost_r
-                events.append(self._close_event(
-                    bar, EventType.CLOSE_TRAIL if pos.best_r >= self.trail_step else EventType.CLOSE_STOP,
-                    pos.stop_loss, pr, hold_bars,
-                ))
-                return events
+                if skip_trail_hit:
+                    logger.info(
+                        "[CLOSE_TRAIL] %s skip with-trend profit-lock sl=%.6f ep=%.6f — wait BTC reverse / hard stop",
+                        self.coin, float(pos.stop_loss), ep,
+                    )
+                else:
+                    pr = self._pnl_r_at_stop(pos, pos.stop_loss)
+                    self._push_close_event(
+                        events,
+                        bar,
+                        EventType.CLOSE_TRAIL if pos.best_r >= self.trail_step else EventType.CLOSE_STOP,
+                        pos.stop_loss,
+                        pr,
+                        hold_bars,
+                    )
+                    return events
             cr = (ep - bar.low) / sd
-            cg = (ep - bar.low) / ep if ep > 0 else 0.0
 
         # 2. Trailing stop 更新 - [8502-Elite] Lock-in Ladder
         if cr > pos.best_r:
             pos.best_r = cr
-        if cg > getattr(pos, "best_gain_pct", 0.0):
-            pos.best_gain_pct = cg
-        current_roi = pos.best_r  # ROI 统一按 R-multiple 定义
-        if not gear_enabled:
-            if current_roi >= self.stage3_roi:
-                new_stage = 3
-            elif current_roi >= self.stage2_roi:
-                new_stage = 2
-            elif current_roi >= self.stage1_roi:
-                new_stage = 1
-            else:
-                new_stage = 0
-            pos.stop_stage = max(pos.stop_stage, new_stage)
-
-        if (
-            self.drawdown_tp_hwm_gain_pct > 0
-            and self.drawdown_tp_min_best_gain_pct > 0
-            and float(getattr(pos, "best_gain_pct", 0.0)) >= float(self.drawdown_tp_min_best_gain_pct)
-            and (float(getattr(pos, "best_gain_pct", 0.0)) - float(cg)) * 100.0 >= float(self.drawdown_tp_hwm_gain_pct)
-            and not getattr(pos, "drawdown_tp_done", False)
-        ):
-            close_price = bar.close
-            pr = current_r - (ep * self.cost_per_side / sd)
-            pos.drawdown_tp_done = True
-            events.append(self._close_event(
-                bar, EventType.CLOSE_DRAWDOWN_TP, close_price, pr, hold_bars,
-            ))
-            return events
-
-        if (
-            self.drawdown_tp_pct > 0
-            and self.drawdown_tp_min_hwm_r > 0
-            and pos.best_r >= self.drawdown_tp_min_hwm_r
-            and current_hwm_drawdown >= self.drawdown_tp_pct
-            and not getattr(pos, "drawdown_tp_done", False)
-        ):
-            close_price = bar.close
-            pr = current_r - (ep * self.cost_per_side / sd)
-            pos.drawdown_tp_done = True
-            events.append(self._close_event(
-                bar, EventType.CLOSE_DRAWDOWN_TP, close_price, pr, hold_bars,
-            ))
-            return events
-
-        if (
-            self.principal_out_r > 0
-            and self.principal_out_ratio > 0
-            and pos.best_r >= self.principal_out_r
-            and not getattr(pos, "principal_out_done", False)
-        ):
-            ratio = max(0.0, min(1.0, float(self.principal_out_ratio)))
-            close_price = bar.close
-            pr_full = current_r - (ep * self.cost_per_side / sd)
-            pos.principal_out_done = True
-            events.append(TradeEvent(
-                event=EventType.REDUCE_PRINCIPAL_OUT,
-                coin=self.coin,
-                timestamp=bar.timestamp,
-                bar_index=self._bar_idx,
-                side=pos.side,
-                entry_price=round(pos.entry_price, 8),
-                close_price=round(close_price, 8),
-                pnl_r=round(pr_full * ratio, 4),
-                hold_bars=hold_bars,
-                best_r=round(pos.best_r, 4),
-                stop_loss=round(pos.stop_loss, 8),
-                risk_distance=round(pos.risk_distance, 8),
-                close_ratio=ratio,
-            ))
-
+        
+        # 计算当前 ROI (基于 risk_distance)
+        current_roi = pos.best_r  # 已经是以 risk_distance 为单位的倍数
+        drawdown_pct = self._adaptive_drawdown_pct(current_roi)
+        if current_roi >= 3.0:
+            logger.info("[Harvest_V2] %s ROI=%.2f >= 300%%, tightened drawdown to 10%%" % (self.coin, current_roi))
+        
+        # ───────────────────────────────────────────────────────────────────────
+        # Stage 3: ROI ≥ stage3_roi → ladder drawdown trail (对齐 bt_v4)
+        # 止损线 = ep ± best_r*(1-dd)*sd，不在本根用 high 算盈亏、close 成交。
+        # 回撤平仓走下一根硬止损，PnL 用实际止损价。
+        # ───────────────────────────────────────────────────────────────────────
+        if current_roi >= self.stage3_roi:
+            new_tsl = self._ladder_stage3_stop(
+                ep=ep, sd=sd, side=pos.side, best_r=pos.best_r, drawdown_pct=drawdown_pct,
+            )
+            if self._append_trail_if_tighter(pos, new_tsl, bar, events):
+                logger.info(f"[8502_STAGE3] {self.coin} ROI={current_roi:.2f}, drawdown_tolerance={drawdown_pct*100:.0f}%, stop={new_tsl:.4f}")
+        
+        # ───────────────────────────────────────────────────────────────────────
+        # Stage 2: ROI ≥ 100% → 止损锁定在 50% 利润处
+        # ───────────────────────────────────────────────────────────────────────
+        elif current_roi >= self.stage2_roi:
+            half_profit_price = ep + sd * 0.5 if pos.side == Side.LONG else ep - sd * 0.5
+            new_tsl = half_profit_price
+            if self._append_trail_if_tighter(pos, new_tsl, bar, events):
+                logger.info(f"[8502_STAGE2] {self.coin} ROI={current_roi:.2f} >= 100%, locked profit at 50%: {new_tsl:.4f}")
+        
+        # ───────────────────────────────────────────────────────────────────────
+        # Stage 1: ROI ≥ 50% → 止损移到开仓价 (Break-even)
+        # ───────────────────────────────────────────────────────────────────────
+        elif current_roi >= self.stage1_roi:
             new_tsl = ep
-            if pos.side == Side.LONG and new_tsl > pos.stop_loss:
-                pos.stop_loss = new_tsl
-                pos.last_stop_update_bar = self._bar_idx
-                events.append(TradeEvent(
-                    event=EventType.TRAIL_UPDATE,
-                    coin=self.coin,
-                    timestamp=bar.timestamp,
-                    bar_index=self._bar_idx,
-                    side=pos.side,
-                    new_trail_stop=round(new_tsl, 8),
-                    best_r=round(pos.best_r, 4),
-                ))
-            elif pos.side == Side.SHORT and new_tsl < pos.stop_loss:
-                pos.stop_loss = new_tsl
-                pos.last_stop_update_bar = self._bar_idx
-                events.append(TradeEvent(
-                    event=EventType.TRAIL_UPDATE,
-                    coin=self.coin,
-                    timestamp=bar.timestamp,
-                    bar_index=self._bar_idx,
-                    side=pos.side,
-                    new_trail_stop=round(new_tsl, 8),
-                    best_r=round(pos.best_r, 4),
-                ))
-            return events
-
-        if (
-            self.principal_out_gain_pct > 0
-            and self.principal_out_ratio > 0
-            and float(getattr(pos, "best_gain_pct", 0.0)) >= float(self.principal_out_gain_pct)
-            and not getattr(pos, "principal_out_done", False)
-        ):
-            ratio = max(0.0, min(1.0, float(self.principal_out_ratio)))
-            close_price = bar.close
-            pr_full = current_r - (ep * self.cost_per_side / sd)
-            pos.principal_out_done = True
-            events.append(TradeEvent(
-                event=EventType.REDUCE_PRINCIPAL_OUT,
-                coin=self.coin,
-                timestamp=bar.timestamp,
-                bar_index=self._bar_idx,
-                side=pos.side,
-                entry_price=round(pos.entry_price, 8),
-                close_price=round(close_price, 8),
-                pnl_r=round(pr_full * ratio, 4),
-                hold_bars=hold_bars,
-                best_r=round(pos.best_r, 4),
-                stop_loss=round(pos.stop_loss, 8),
-                risk_distance=round(pos.risk_distance, 8),
-                close_ratio=ratio,
-            ))
-
-            new_tsl = ep
-            if pos.side == Side.LONG and new_tsl > pos.stop_loss:
-                pos.stop_loss = new_tsl
-                pos.last_stop_update_bar = self._bar_idx
-                events.append(TradeEvent(
-                    event=EventType.TRAIL_UPDATE,
-                    coin=self.coin,
-                    timestamp=bar.timestamp,
-                    bar_index=self._bar_idx,
-                    side=pos.side,
-                    new_trail_stop=round(new_tsl, 8),
-                    best_r=round(pos.best_r, 4),
-                ))
-            elif pos.side == Side.SHORT and new_tsl < pos.stop_loss:
-                pos.stop_loss = new_tsl
-                pos.last_stop_update_bar = self._bar_idx
-                events.append(TradeEvent(
-                    event=EventType.TRAIL_UPDATE,
-                    coin=self.coin,
-                    timestamp=bar.timestamp,
-                    bar_index=self._bar_idx,
-                    side=pos.side,
-                    new_trail_stop=round(new_tsl, 8),
-                    best_r=round(pos.best_r, 4),
-                ))
-            return events
-
-        def _emit_trail_update(new_stop: float, stage_tag: str, detail: str) -> None:
-            pos.stop_loss = new_stop
-            pos.last_stop_update_bar = self._bar_idx
-            events.append(TradeEvent(
-                event=EventType.TRAIL_UPDATE,
-                coin=self.coin,
-                timestamp=bar.timestamp,
-                bar_index=self._bar_idx,
-                side=pos.side,
-                new_trail_stop=round(new_stop, 8),
-                best_r=round(pos.best_r, 4),
-            ))
-            logger.info("[%s] %s %s", stage_tag, self.coin, detail)
-
-        if gear_enabled and pos.last_stop_update_bar != self._bar_idx:
-            lev_mult = float(self._effective_leverage() or 0.0)
-            if lev_mult <= 0:
-                lev_mult = 1.0
-            best_gain_pct = float(getattr(pos, "best_gain_pct", 0.0) or 0.0) * 100.0 * lev_mult
-            iso = float(getattr(self, "gear_iso_gain_pct", 20.0) or 20.0)
-            start_lock = float(getattr(self, "gear_start_lock_gain_pct", 30.0) or 30.0)
-            step_lock = float(getattr(self, "gear_step_lock_pct", 10.0) or 10.0)
-            step_gain = float(getattr(self, "gear_step_gain_pct", 10.0) or 10.0)
-            timeout_hold = int(getattr(self, "gear_timeout_hold_bars", 0) or 0)
-            timeout_step_gain = float(getattr(self, "gear_timeout_step_gain_pct", 5.0) or 5.0)
-            shrink_per_hour = float(getattr(self, "gear_deadzone_shrink_per_hour_pct", 1.0) or 1.0)
-            timeout = bool(timeout_hold > 0 and hold_bars >= timeout_hold)
-            initial_sl = float(getattr(pos, "initial_stop_loss", 0.0) or 0.0) or float(pos.stop_loss)
-            if timeout and best_gain_pct < iso and shrink_per_hour > 0:
-                steps = int((hold_bars - timeout_hold) // 20) if hold_bars >= timeout_hold else 0
-                shrink_pct = float(steps) * float(shrink_per_hour)
-                if shrink_pct > 0:
-                    shrink_price_pct = float(shrink_pct) / float(lev_mult)
-                    if pos.side == Side.LONG:
-                        desired = min(float(ep), float(initial_sl) + float(ep) * (shrink_price_pct / 100.0))
-                        if desired > float(pos.stop_loss) + 1e-12:
-                            _emit_trail_update(
-                                desired,
-                                "GEAR_TIMEOUT_SHRINK",
-                                f"held_bars={hold_bars} best_gain={best_gain_pct:.2f}% shrink={shrink_pct:.1f}% old_stop={pos.stop_loss:.4f} new_stop={desired:.4f}",
-                            )
-                    else:
-                        desired = max(float(ep), float(initial_sl) - float(ep) * (shrink_price_pct / 100.0))
-                        if desired < float(pos.stop_loss) - 1e-12:
-                            _emit_trail_update(
-                                desired,
-                                "GEAR_TIMEOUT_SHRINK",
-                                f"held_bars={hold_bars} best_gain={best_gain_pct:.2f}% shrink={shrink_pct:.1f}% old_stop={pos.stop_loss:.4f} new_stop={desired:.4f}",
-                            )
-
-            if best_gain_pct >= start_lock and step_lock > 0:
-                lock_pct = 0.0
-                if timeout and timeout_step_gain > 0:
-                    lock_pct = float(step_lock) + float(int(max(0.0, (best_gain_pct - start_lock)) // float(timeout_step_gain))) * float(step_lock)
-                elif step_gain > 0:
-                    lock_pct = float(int(max(0.0, (best_gain_pct - iso)) // float(step_gain))) * float(step_lock)
-                if lock_pct > 0:
-                    lock_price_pct = float(lock_pct) / float(lev_mult)
-                    if pos.side == Side.LONG:
-                        desired = float(ep) * (1.0 + float(lock_price_pct) / 100.0)
-                        if desired > float(pos.stop_loss) + 1e-12:
-                            _emit_trail_update(
-                                desired,
-                                "GEAR_LOCK",
-                                f"timeout={int(timeout)} best_gain={best_gain_pct:.2f}% lock={lock_pct:.1f}% old_stop={pos.stop_loss:.4f} new_stop={desired:.4f}",
-                            )
-                    else:
-                        desired = float(ep) * (1.0 - float(lock_price_pct) / 100.0)
-                        if desired < float(pos.stop_loss) - 1e-12:
-                            _emit_trail_update(
-                                desired,
-                                "GEAR_LOCK",
-                                f"timeout={int(timeout)} best_gain={best_gain_pct:.2f}% lock={lock_pct:.1f}% old_stop={pos.stop_loss:.4f} new_stop={desired:.4f}",
-                            )
-
-        elif pos.stop_stage >= 3:
-            if pos.stage3_anchor_high <= 0:
-                pos.stage3_anchor_high = bar.high
-            else:
-                pos.stage3_anchor_high = max(pos.stage3_anchor_high, bar.high)
-            if pos.stage3_anchor_low <= 0:
-                pos.stage3_anchor_low = bar.low
-            else:
-                pos.stage3_anchor_low = min(pos.stage3_anchor_low, bar.low)
-
-            current_atr = self._tr_buf.mean if self._tr_buf.mean > 0 else (sd / self.atr_sl if self.atr_sl > 0 else 0.0)
-            if current_atr > 0 and pos.last_stop_update_bar != self._bar_idx:
-                if pos.side == Side.LONG:
-                    new_tsl = pos.stage3_anchor_high - 2.5 * current_atr
-                    if new_tsl > pos.stop_loss:
-                        _emit_trail_update(
-                            new_tsl,
-                            "8502_STAGE3",
-                            f"ROI={current_roi:.2f} anchor_high={pos.stage3_anchor_high:.4f} ATR={current_atr:.4f} old_stop={pos.stop_loss:.4f} new_stop={new_tsl:.4f}",
-                        )
-                else:
-                    new_tsl = pos.stage3_anchor_low + 2.5 * current_atr
-                    if new_tsl < pos.stop_loss:
-                        _emit_trail_update(
-                            new_tsl,
-                            "8502_STAGE3",
-                            f"ROI={current_roi:.2f} anchor_low={pos.stage3_anchor_low:.4f} ATR={current_atr:.4f} old_stop={pos.stop_loss:.4f} new_stop={new_tsl:.4f}",
-                        )
-
-        elif pos.stop_stage >= 2:
-            locked_r = current_roi * 0.5
-            new_tsl = ep + locked_r * sd if pos.side == Side.LONG else ep - locked_r * sd
-            if pos.side == Side.LONG and new_tsl > pos.stop_loss:
-                _emit_trail_update(
-                    new_tsl,
-                    "8502_STAGE2",
-                    f"ROI={current_roi:.2f} locked_profit_r={locked_r:.2f} old_stop={pos.stop_loss:.4f} new_stop={new_tsl:.4f}",
-                )
-            elif pos.side == Side.SHORT and new_tsl < pos.stop_loss:
-                _emit_trail_update(
-                    new_tsl,
-                    "8502_STAGE2",
-                    f"ROI={current_roi:.2f} locked_profit_r={locked_r:.2f} old_stop={pos.stop_loss:.4f} new_stop={new_tsl:.4f}",
-                )
-
-        elif pos.stop_stage >= 1:
-            new_tsl = ep
-            if pos.side == Side.LONG and new_tsl > pos.stop_loss:
-                _emit_trail_update(
-                    new_tsl,
-                    "8502_STAGE1",
-                    f"ROI={current_roi:.2f} move_to_breakeven old_stop={pos.stop_loss:.4f} new_stop={new_tsl:.4f}",
-                )
-            elif pos.side == Side.SHORT and new_tsl < pos.stop_loss:
-                _emit_trail_update(
-                    new_tsl,
-                    "8502_STAGE1",
-                    f"ROI={current_roi:.2f} move_to_breakeven old_stop={pos.stop_loss:.4f} new_stop={new_tsl:.4f}",
-                )
-
+            if self._append_trail_if_tighter(pos, new_tsl, bar, events):
+                logger.info(f"[8502_STAGE1] {self.coin} ROI={current_roi:.2f} >= 50%, moved stop to break-even {new_tsl:.4f}")
+        
+        # ───────────────────────────────────────────────────────────────────────
+        # Stage 0: ROI < 50% → 正常追踪止损 (trail_step 步长)
+        # ───────────────────────────────────────────────────────────────────────
         elif current_roi >= self.trail_step:
-            new_tsl = ep + (current_r - self.trail_step) * sd if pos.side == Side.LONG else ep - (current_r - self.trail_step) * sd
-            if pos.side == Side.LONG and new_tsl > pos.stop_loss:
-                _emit_trail_update(
-                    new_tsl,
-                    "8502_STAGE0",
-                    f"ROI={current_roi:.2f} trail_step={self.trail_step:.2f} old_stop={pos.stop_loss:.4f} new_stop={new_tsl:.4f}",
-                )
-            elif pos.side == Side.SHORT and new_tsl < pos.stop_loss:
-                _emit_trail_update(
-                    new_tsl,
-                    "8502_STAGE0",
-                    f"ROI={current_roi:.2f} trail_step={self.trail_step:.2f} old_stop={pos.stop_loss:.4f} new_stop={new_tsl:.4f}",
-                )
-
-        dream_mode_allowed = False
-        if not gear_enabled:
-            dream_signal_tier = str(getattr(self, "signal_tier", "") or "").upper()
-            dream_symbol_bias = self.get_symbol_bias()
-            dream_adx = float(self._cur_adx) if not math.isnan(self._cur_adx) else 0.0
-            dream_vol_ratio = float(self._cur_vol_ratio) if not math.isnan(self._cur_vol_ratio) else 99.0
-            dream_bias_ok = (
-                dream_symbol_bias in {"BULLISH", "STRONG_BULLISH"}
-                if pos.side == Side.LONG
-                else dream_symbol_bias in {"BEARISH", "STRONG_BEARISH"}
-            )
-            dream_mode_allowed = (
-                pos.best_r >= self.max_rr
-                and not getattr(pos, '_max_rr_harvested', False)
-                and dream_signal_tier in {"S", "A"}
-                and dream_bias_ok
-                and dream_adx >= 24.0
-                and dream_vol_ratio <= max(0.85, self.vol_max + 0.2)
-            )
+            # Use current bar R (cr), not Stage3-only current_r — that NameError
+            # previously disabled dynamic trailing for the most common Stage0 band.
+            new_tsl = ep + (cr - self.trail_step) * sd if pos.side == Side.LONG else ep - (cr - self.trail_step) * sd
+            self._append_trail_if_tighter(pos, new_tsl, bar, events)
 
         # [Harvest_V2] MAX_RR 止盈：当ROI达到 max_rr 时，执行80%减仓
         # 剩下20%仓位止损锁定在 max_rr - 1.0R (即回落1个R必平)
-        if (not gear_enabled) and pos.best_r >= self.max_rr and not getattr(pos, '_max_rr_harvested', False):
+        if pos.best_r >= self.max_rr and not getattr(pos, '_max_rr_harvested', False):
             close_price = bar.close
             # 按实际平仓价计算 PnL (R单位)
             if pos.side == Side.LONG:
@@ -2431,48 +2537,20 @@ class V4LiveTrader:
                 pr = (ep - close_price) / sd
             exit_cost_r = ep * pos.cost_per_side / sd
             pr -= exit_cost_r
-
-            if dream_mode_allowed:
-                dream_harvest_ratio = 0.35
-                dream_lock_r = max(0.5, min(pos.best_r * 0.35, pos.best_r - 0.8))
-                if pos.side == Side.LONG:
-                    dream_stop_price = ep + dream_lock_r * sd
-                else:
-                    dream_stop_price = ep - dream_lock_r * sd
-                pos.stop_loss = dream_stop_price
-                pos.dream_mode_active = True
-                pos.dream_mode_trigger_r = pos.best_r
-                pos.dream_harvest_ratio = dream_harvest_ratio
-                pos._max_rr_harvested = True
-                events.append(TradeEvent(
-                    event=EventType.CLOSE_MAX_RR,
-                    coin=self.coin,
-                    timestamp=bar.timestamp,
-                    bar_index=self._bar_idx,
-                    side=pos.side,
-                    entry_price=round(pos.entry_price, 8),
-                    close_price=round(close_price, 8),
-                    pnl_r=round(pr * dream_harvest_ratio, 4),
-                    hold_bars=hold_bars,
-                    best_r=round(pos.best_r, 4),
-                    stop_loss=round(pos.stop_loss, 8),
-                    risk_distance=round(pos.risk_distance, 8),
-                    close_ratio=dream_harvest_ratio,
-                ))
-                logger.warning(
-                    "[MOON_MISSION] %s Strong trend confirmed: tier=%s bias=%s adx=%.2f vol_ratio=%.2f harvest=%.0f%% trigger_r=%.2f lock_r=%.2f stop=%.4f",
-                    self.coin,
-                    dream_signal_tier,
-                    dream_symbol_bias,
-                    dream_adx,
-                    dream_vol_ratio,
-                    dream_harvest_ratio * 100.0,
-                    pos.best_r,
-                    dream_lock_r,
-                    dream_stop_price,
-                )
-                return events
-
+            harvest_ratio = 0.80
+            slice_r, rem = apply_remaining_close(
+                getattr(pos, "remaining_ratio", 1.0), pr, harvest_ratio,
+            )
+            pos.remaining_ratio = rem
+            if float(getattr(pos, "position_qty", 0.0) or 0.0) > 0:
+                pos.position_qty = float(pos.position_qty) * (1.0 - harvest_ratio)
+            # 20% 仓位止损只收紧、不放松（可能已比 max_rr-1.0R 更紧）
+            locked_stop_r = self.max_rr - 1.0
+            if pos.side == Side.LONG:
+                locked_stop_price = ep + locked_stop_r * sd
+            else:
+                locked_stop_price = ep - locked_stop_r * sd
+            self._maybe_tighten_stop(pos, locked_stop_price)
             events.append(TradeEvent(
                 event=EventType.CLOSE_MAX_RR,
                 coin=self.coin,
@@ -2481,428 +2559,66 @@ class V4LiveTrader:
                 side=pos.side,
                 entry_price=round(pos.entry_price, 8),
                 close_price=round(close_price, 8),
-                pnl_r=round(pr * 0.8, 4),
+                pnl_r=round(slice_r, 4),
                 hold_bars=hold_bars,
                 best_r=round(pos.best_r, 4),
                 stop_loss=round(pos.stop_loss, 8),
                 risk_distance=round(pos.risk_distance, 8),
-                close_ratio=0.8,
+                close_ratio=float(harvest_ratio),
             ))
-            logger.warning("[Harvest_V2] %s ROI=%.2f >= %.1f, harvested 80%% at %.4f, R=%.4f" % (self.coin, pos.best_r, self.max_rr, close_price, pr))
+            logger.warning("[Harvest_V2] %s ROI=%.2f >= %.1f, harvested 80%% at %.4f, R=%.4f" % (self.coin, pos.best_r, self.max_rr, close_price, slice_r))
+            logger.warning("[Harvest_V2] %s 20%% position locked at %.4f (target max_rr - 1.0R = %.1fR)" % (self.coin, pos.stop_loss, locked_stop_r))
 
-            # 20%仓位止损锁定在 max_rr - 1.0R
-            locked_stop_r = self.max_rr - 1.0
-            if pos.side == Side.LONG:
-                locked_stop_price = ep + locked_stop_r * sd
-            else:
-                locked_stop_price = ep - locked_stop_r * sd
-            pos.stop_loss = locked_stop_price
             pos._max_rr_harvested = True
-            logger.warning("[Harvest_V2] %s 20%% position locked at %.4f (max_rr - 1.0R = %.1fR)" % (self.coin, locked_stop_price, locked_stop_r))
 
             return events
 
-        if (not gear_enabled) and pos.dream_mode_active and pos.last_stop_update_bar != self._bar_idx:
-            current_atr = self._tr_buf.mean if self._tr_buf.mean > 0 else (sd / self.atr_sl if self.atr_sl > 0 else 0.0)
-            if current_atr > 0:
-                if pos.best_r >= max(self.max_rr + 2.0, pos.dream_mode_trigger_r + 2.0):
-                    dream_atr_mult = 1.5
-                elif pos.best_r >= max(self.max_rr + 1.0, pos.dream_mode_trigger_r + 1.0):
-                    dream_atr_mult = 2.0
-                else:
-                    dream_atr_mult = 2.8
-                if pos.side == Side.LONG:
-                    dream_anchor = max(float(bar.close), float(bar.high), float(pos.stage3_anchor_high or bar.high))
-                    pos.stage3_anchor_high = dream_anchor
-                    dream_stop = dream_anchor - dream_atr_mult * current_atr
-                    if dream_stop > pos.stop_loss:
-                        _emit_trail_update(
-                            dream_stop,
-                            "MOON_MISSION",
-                            f"dream_mode ATR={current_atr:.4f} mult={dream_atr_mult:.2f} best_r={pos.best_r:.2f} old_stop={pos.stop_loss:.4f} new_stop={dream_stop:.4f}",
-                        )
-                else:
-                    dream_anchor = min(float(bar.close), float(bar.low), float(pos.stage3_anchor_low or bar.low))
-                    pos.stage3_anchor_low = dream_anchor
-                    dream_stop = dream_anchor + dream_atr_mult * current_atr
-                    if dream_stop < pos.stop_loss:
-                        _emit_trail_update(
-                            dream_stop,
-                            "MOON_MISSION",
-                            f"dream_mode ATR={current_atr:.4f} mult={dream_atr_mult:.2f} best_r={pos.best_r:.2f} old_stop={pos.stop_loss:.4f} new_stop={dream_stop:.4f}",
-                        )
-
         return events
 
-    def maybe_hermes_stoploss_audit_by_mark(self, *, mark_price: float, now_ts: float | None = None) -> list[TradeEvent]:
-        pos = self._position
-        if pos is None:
-            return []
-        if not getattr(pos, "confirmed", True):
-            return []
-        mp = float(mark_price or 0.0)
-        if mp <= 0:
-            return []
-        if str(os.environ.get("V5_HERMES_STOPLOSS_ENABLE", "0") or "0").strip().lower() not in {"1", "true", "yes", "y", "on"}:
-            return []
-        if str(getattr(pos, "hermes_audit_pending_id", "") or "").strip():
-            return []
-
-        ts0 = float(now_ts) if now_ts is not None else time.time()
-        bar_ts_ms = int(ts0 * 1000)
-
-        sd = float(getattr(pos, "risk_distance", 0.0) or 0.0)
-        ep = float(getattr(pos, "entry_price", 0.0) or 0.0)
-        if sd <= 0 or ep <= 0:
-            return []
-
-        if pos.side == Side.LONG:
-            pnl_r = (mp - ep) / sd
-        else:
-            pnl_r = (ep - mp) / sd
-        if pnl_r >= 0:
-            return []
-
-        lev0 = float(self.live_leverage or 0.0)
-        if lev0 <= 0:
-            lev0 = float(self._effective_leverage() or 0.0)
-        if lev0 <= 0:
-            return []
-
-        hold_bars = int(self._bar_idx - int(getattr(pos, "entry_bar", 0) or 0))
-
-        try:
-            from engine.hermes_stoploss_audit import maybe_stoploss_audit
-
-            btc_state = BTCDirectionManager.get_instance()
-            symbol_bias0 = self.get_symbol_bias()
-            step_dec = maybe_stoploss_audit(
-                coin=str(self.coin or ""),
-                side=str(pos.side.value if hasattr(pos.side, "value") else pos.side),
-                pos_id=f"{self.coin}:{int(getattr(pos,'entry_bar',0) or 0)}:{int(getattr(pos,'entry_time',0.0) or 0.0)}",
-                entry_price=float(ep),
-                mark_price=float(mp),
-                stop_loss=float(getattr(pos, "stop_loss", 0.0) or 0.0),
-                initial_stop_loss=float(getattr(pos, "initial_stop_loss", 0.0) or (getattr(pos, "stop_loss", 0.0) or 0.0)),
-                best_r=float(getattr(pos, "best_r", 0.0) or 0.0),
-                best_gain_pct=float(getattr(pos, "best_gain_pct", 0.0) or 0.0),
-                hold_bars=int(hold_bars),
-                bar_ts_ms=int(bar_ts_ms),
-                now_ts=float(ts0),
-                leverage=float(lev0),
-                last_step_pct=float(getattr(pos, "hermes_audit_last_step_pct", 0.0) or 0.0),
-                last_audit_ts=float(getattr(pos, "hermes_audit_last_ts", 0.0) or 0.0),
-                policy_llm_enabled=str(os.environ.get("V5_HERMES_STOPLOSS_USE_LLM", "0") or "0").strip().lower() in {"1", "true", "yes", "y", "on"},
-                snapshot_extra={
-                    "btc_trend_bias": str(BTCDirectionManager.get_trend_bias() or "FLAT"),
-                    "btc_price": float(getattr(btc_state, "price", 0.0) or 0.0),
-                    "btc_ema_50": float(getattr(btc_state, "ema_50", 0.0) or 0.0),
-                    "btc_ema_200": float(getattr(btc_state, "ema_200", 0.0) or 0.0),
-                    "btc_omega": float(getattr(btc_state, "omega", 0.0) or 0.0),
-                    "btc_vol_ratio": float(getattr(btc_state, "vol_ratio", 0.0) or 0.0),
-                    "symbol_bias": str(symbol_bias0 or "FLAT"),
-                    "omega": float(self._cur_omega or 0.0),
-                    "vol_ratio": float(self._cur_vol_ratio or 0.0),
-                    "h_max_4h": float(self._cur_h_max_4h or 0.0),
-                    "l_min_4h": float(self._cur_l_min_4h or 0.0),
-                },
-            )
-        except Exception:
-            step_dec = None
-
-        if step_dec is None:
-            return []
-
-        pos.hermes_audit_last_step_pct = float(step_dec.step_pct)
-        pos.hermes_audit_last_ts = float(ts0)
-        pos.hermes_audit_last_bar = int(self._bar_idx)
-        pos.hermes_last_decision = str(step_dec.decision)
-        pos.hermes_last_score = float(step_dec.score)
-        pos.hermes_last_reason = str(step_dec.reason or "")
-        pos.hermes_last_tighten_pct = float(step_dec.tighten_pct or 0.0)
-        pos.hermes_stop_state = "B_ASSESSING"
-
-        bar = Bar(timestamp=str(int(bar_ts_ms)), open=mp, high=mp, low=mp, close=mp, volume=0.0)
-
-        if str(step_dec.decision).upper() == "EXIT":
-            close_price = float(mp)
-            pr = float(pnl_r) - (ep * float(self.cost_per_side or 0.0) / sd)
-            evt = self._close_event(bar, EventType.CLOSE_LOGIC_KILL, close_price, pr, hold_bars)
-            evt.instruction_source = "hermes_stoploss"
-            evt.audit_id = str(step_dec.audit_id)
-            evt.audit_score = float(step_dec.score)
-            evt.audit_decision = str(step_dec.decision)
-            evt.audit_step_pct = float(step_dec.step_pct)
-            evt.audit_reason = str(step_dec.reason or "")
-            return [evt]
-
-        if str(step_dec.decision).upper() == "TIGHTEN":
-            tp = float(step_dec.tighten_pct or 0.0)
-            tp = tp if 0.0 < tp < 0.2 else 0.03
-            if pos.side == Side.LONG:
-                new_stop = max(float(getattr(pos, "stop_loss", 0.0) or 0.0), float(mp) * (1.0 - tp))
-                if new_stop > float(getattr(pos, "stop_loss", 0.0) or 0.0) + 1e-12:
-                    pos.stop_loss = new_stop
-                    pos.last_stop_update_bar = int(self._bar_idx)
-                    pos.hermes_audit_pending_id = str(step_dec.audit_id)
-                    return [
-                        TradeEvent(
-                            event=EventType.TRAIL_UPDATE,
-                            coin=self.coin,
-                            timestamp=bar.timestamp,
-                            bar_index=self._bar_idx,
-                            side=pos.side,
-                            new_trail_stop=round(new_stop, 8),
-                            best_r=round(float(getattr(pos, "best_r", 0.0) or 0.0), 4),
-                            instruction_source="hermes_stoploss",
-                            audit_id=str(step_dec.audit_id),
-                            audit_score=float(step_dec.score),
-                            audit_decision=str(step_dec.decision),
-                            audit_step_pct=float(step_dec.step_pct),
-                            audit_reason=str(step_dec.reason or ""),
-                        )
-                    ]
-            else:
-                new_stop = min(float(getattr(pos, "stop_loss", 0.0) or 0.0), float(mp) * (1.0 + tp))
-                if new_stop < float(getattr(pos, "stop_loss", 0.0) or 0.0) - 1e-12:
-                    pos.stop_loss = new_stop
-                    pos.last_stop_update_bar = int(self._bar_idx)
-                    pos.hermes_audit_pending_id = str(step_dec.audit_id)
-                    return [
-                        TradeEvent(
-                            event=EventType.TRAIL_UPDATE,
-                            coin=self.coin,
-                            timestamp=bar.timestamp,
-                            bar_index=self._bar_idx,
-                            side=pos.side,
-                            new_trail_stop=round(new_stop, 8),
-                            best_r=round(float(getattr(pos, "best_r", 0.0) or 0.0), 4),
-                            instruction_source="hermes_stoploss",
-                            audit_id=str(step_dec.audit_id),
-                            audit_score=float(step_dec.score),
-                            audit_decision=str(step_dec.decision),
-                            audit_step_pct=float(step_dec.step_pct),
-                            audit_reason=str(step_dec.reason or ""),
-                        )
-                    ]
-
-        return []
-
-    def maybe_profit_protect_by_mark(self, *, mark_price: float, now_ts: float | None = None) -> list[TradeEvent]:
-        pos = self._position
-        if pos is None:
-            return []
-        if not getattr(pos, "confirmed", True):
-            return []
-        if str(getattr(self, "profit_protect_mode", "") or "").strip().lower() != "gear_lock_profit":
-            return []
-        if int(getattr(pos, "last_stop_update_bar", -1) or -1) == int(self._bar_idx):
-            return []
-        mp = float(mark_price or 0.0)
-        if mp <= 0:
-            return []
-
-        ts0 = float(now_ts) if now_ts is not None else time.time()
-        throttle_sec = float(os.environ.get("V5_GEAR_MARK_THROTTLE_SEC", "15") or 15.0)
-        last_ts = float(getattr(pos, "gear_last_mark_check_ts", 0.0) or 0.0)
-        if ts0 - last_ts < throttle_sec:
-            return []
-        pos.gear_last_mark_check_ts = ts0
-
-        ep = float(getattr(pos, "entry_price", 0.0) or 0.0)
-        if ep <= 0:
-            return []
-        if pos.side == Side.LONG:
-            cg = (mp - ep) / ep
-        else:
-            cg = (ep - mp) / ep
-        if cg > float(getattr(pos, "best_gain_pct", 0.0) or 0.0):
-            pos.best_gain_pct = float(cg)
-
-        hold_bars = int(self._bar_idx - int(getattr(pos, "entry_bar", 0) or 0))
-        timeout_hold = int(getattr(self, "gear_timeout_hold_bars", 0) or 0)
-        timeout = bool(timeout_hold > 0 and hold_bars >= timeout_hold)
-
-        lev_mult = float(self._effective_leverage() or 0.0)
-        if lev_mult <= 0:
-            lev_mult = 1.0
-        best_gain_pct = float(getattr(pos, "best_gain_pct", 0.0) or 0.0) * 100.0 * lev_mult
-        iso = float(getattr(self, "gear_iso_gain_pct", 20.0) or 20.0)
-        start_lock = float(getattr(self, "gear_start_lock_gain_pct", 30.0) or 30.0)
-        step_lock = float(getattr(self, "gear_step_lock_pct", 10.0) or 10.0)
-        step_gain = float(getattr(self, "gear_step_gain_pct", 10.0) or 10.0)
-        timeout_step_gain = float(getattr(self, "gear_timeout_step_gain_pct", 5.0) or 5.0)
-        shrink_per_hour = float(getattr(self, "gear_deadzone_shrink_per_hour_pct", 1.0) or 1.0)
-        initial_sl = float(getattr(pos, "initial_stop_loss", 0.0) or 0.0) or float(getattr(pos, "stop_loss", 0.0) or 0.0)
-
-        events: list[TradeEvent] = []
-        bar_ts_ms = int(ts0 * 1000)
-        bar = Bar(timestamp=str(int(bar_ts_ms)), open=mp, high=mp, low=mp, close=mp, volume=0.0)
-
-        def _emit(new_stop: float) -> None:
-            pos.stop_loss = float(new_stop)
-            pos.last_stop_update_bar = int(self._bar_idx)
-            events.append(
-                TradeEvent(
-                    event=EventType.TRAIL_UPDATE,
-                    coin=self.coin,
-                    timestamp=bar.timestamp,
-                    bar_index=self._bar_idx,
-                    side=pos.side,
-                    new_trail_stop=round(float(new_stop), 8),
-                    best_r=round(float(getattr(pos, "best_r", 0.0) or 0.0), 4),
-                    instruction_source="gear_lock_profit",
-                )
-            )
-
-        if timeout and best_gain_pct < iso and shrink_per_hour > 0:
-            steps = int((hold_bars - timeout_hold) // 20) if hold_bars >= timeout_hold else 0
-            shrink_pct = float(steps) * float(shrink_per_hour)
-            if shrink_pct > 0:
-                shrink_price_pct = float(shrink_pct) / float(lev_mult)
-                if pos.side == Side.LONG:
-                    desired = min(float(ep), float(initial_sl) + float(ep) * (shrink_price_pct / 100.0))
-                    if desired > float(getattr(pos, "stop_loss", 0.0) or 0.0) + 1e-12:
-                        _emit(desired)
-                else:
-                    desired = max(float(ep), float(initial_sl) - float(ep) * (shrink_price_pct / 100.0))
-                    if desired < float(getattr(pos, "stop_loss", 0.0) or 0.0) - 1e-12:
-                        _emit(desired)
-
-        if best_gain_pct >= start_lock and step_lock > 0:
-            lock_pct = 0.0
-            if timeout and timeout_step_gain > 0:
-                lock_pct = float(step_lock) + float(int(max(0.0, (best_gain_pct - start_lock)) // float(timeout_step_gain))) * float(step_lock)
-            elif step_gain > 0:
-                lock_pct = float(int(max(0.0, (best_gain_pct - iso)) // float(step_gain))) * float(step_lock)
-            if lock_pct > 0:
-                lock_price_pct = float(lock_pct) / float(lev_mult)
-                if pos.side == Side.LONG:
-                    desired = float(ep) * (1.0 + float(lock_price_pct) / 100.0)
-                    if desired > float(getattr(pos, "stop_loss", 0.0) or 0.0) + 1e-12:
-                        _emit(desired)
-                else:
-                    desired = float(ep) * (1.0 - float(lock_price_pct) / 100.0)
-                    if desired < float(getattr(pos, "stop_loss", 0.0) or 0.0) - 1e-12:
-                        _emit(desired)
-
-        return events
-
-    def maybe_hermes_takeprofit_audit_by_mark(self, *, mark_price: float, now_ts: float | None = None) -> list[TradeEvent]:
-        pos = self._position
-        if pos is None:
-            return []
-        if not getattr(pos, "confirmed", True):
-            return []
-        if str(os.environ.get("V5_HERMES_TAKEPROFIT_ENABLE", "0") or "0").strip().lower() not in {"1", "true", "yes", "y", "on"}:
-            return []
-        if str(getattr(pos, "hermes_tp_audit_pending_id", "") or "").strip():
-            return []
-        mp = float(mark_price or 0.0)
-        if mp <= 0:
-            return []
-        ts0 = float(now_ts) if now_ts is not None else time.time()
-        bar_ts_ms = int(ts0 * 1000)
-
-        ep = float(getattr(pos, "entry_price", 0.0) or 0.0)
-        sd = float(getattr(pos, "risk_distance", 0.0) or 0.0)
-        if ep <= 0 or sd <= 0:
-            return []
-        if pos.side == Side.LONG:
-            price_gain_pct = (mp - ep) / ep * 100.0
-        else:
-            price_gain_pct = (ep - mp) / ep * 100.0
-        lev0 = float(self._effective_leverage() or 0.0)
-        if lev0 <= 0:
-            lev0 = 1.0
-        current_roi_pct = price_gain_pct * lev0
-        if current_roi_pct <= 0:
-            return []
-
-        best_gain_price_frac = float(getattr(pos, "best_gain_pct", 0.0) or 0.0)
-        best_roi_pct = best_gain_price_frac * 100.0 * lev0
-        if current_roi_pct > best_roi_pct:
-            best_roi_pct = current_roi_pct
-            pos.best_gain_pct = float(current_roi_pct / 100.0 / lev0)
-        if best_roi_pct < float(os.environ.get("V5_HERMES_TP_MIN_BEST_ROI_PCT", "20") or 20.0):
-            return []
-
-        drawdown_pct = max(0.0, float(best_roi_pct) - float(current_roi_pct))
-        dd_step_size = float(os.environ.get("V5_HERMES_TP_DD_STEP_PCT", "5") or 5.0)
-        dd_step_size = dd_step_size if dd_step_size > 0 else 5.0
-        dd_step = float(int(drawdown_pct // dd_step_size) * dd_step_size)
-        if dd_step <= 0.0:
-            return []
-        last_step = float(getattr(pos, "hermes_tp_audit_last_step_pct", 0.0) or 0.0)
-        if dd_step <= last_step + 1e-9:
-            return []
-        pos.hermes_tp_audit_last_step_pct = dd_step
-        pos.hermes_tp_audit_last_ts = ts0
-        pos.hermes_tp_audit_last_bar = int(self._bar_idx)
-
-        hold_bars = int(self._bar_idx - int(getattr(pos, "entry_bar", 0) or 0))
-        try:
-            from engine.hermes_takeprofit_audit import maybe_takeprofit_audit
-
-            btc_state = BTCDirectionManager.get_instance()
-            symbol_bias0 = self.get_symbol_bias()
-            dec = maybe_takeprofit_audit(
-                coin=str(self.coin or ""),
-                side=str(pos.side.value if hasattr(pos.side, "value") else pos.side),
-                pos_id=f"{self.coin}:{int(getattr(pos,'entry_bar',0) or 0)}:{int(getattr(pos,'entry_time',0.0) or 0.0)}",
-                best_roi_pct=float(best_roi_pct),
-                current_roi_pct=float(current_roi_pct),
-                drawdown_step_pct=float(dd_step),
-                drawdown_pct=float(drawdown_pct),
-                hold_bars=int(hold_bars),
-                bar_ts_ms=int(bar_ts_ms),
-                now_ts=float(ts0),
-                policy_llm_enabled=str(os.environ.get("V5_HERMES_TAKEPROFIT_USE_LLM", "0") or "0").strip().lower() in {"1", "true", "yes", "y", "on"},
-                snapshot_extra={
-                    "btc_trend_bias": str(BTCDirectionManager.get_trend_bias() or "FLAT"),
-                    "btc_price": float(getattr(btc_state, "price", 0.0) or 0.0),
-                    "btc_ema_50": float(getattr(btc_state, "ema_50", 0.0) or 0.0),
-                    "btc_ema_200": float(getattr(btc_state, "ema_200", 0.0) or 0.0),
-                    "btc_omega": float(getattr(btc_state, "omega", 0.0) or 0.0),
-                    "btc_vol_ratio": float(getattr(btc_state, "vol_ratio", 0.0) or 0.0),
-                    "symbol_bias": str(symbol_bias0 or "FLAT"),
-                    "omega": float(self._cur_omega or 0.0),
-                    "vol_ratio": float(self._cur_vol_ratio or 0.0),
-                    "h_max_4h": float(self._cur_h_max_4h or 0.0),
-                    "l_min_4h": float(self._cur_l_min_4h or 0.0),
-                },
-            )
-        except Exception:
-            dec = None
-
-        if dec is None:
-            return []
-
-        pos.hermes_tp_last_decision = str(dec.decision)
-        pos.hermes_tp_last_score = float(dec.score)
-        pos.hermes_tp_last_reason = str(dec.reason or "")
-
-        bar = Bar(timestamp=str(int(bar_ts_ms)), open=mp, high=mp, low=mp, close=mp, volume=0.0)
-        if str(dec.decision).upper() == "EXIT":
-            pos.hermes_tp_audit_pending_id = str(dec.audit_id)
-            pnl_r = (mp - ep) / sd if pos.side == Side.LONG else (ep - mp) / sd
-            pr = float(pnl_r) - (ep * float(self.cost_per_side or 0.0) / sd)
-            evt = self._close_event(bar, EventType.CLOSE_LOGIC_KILL, float(mp), float(pr), hold_bars)
-            evt.instruction_source = "hermes_takeprofit"
-            evt.audit_id = str(dec.audit_id)
-            evt.audit_score = float(dec.score)
-            evt.audit_decision = str(dec.decision)
-            evt.audit_step_pct = float(dec.step_pct)
-            evt.audit_reason = str(dec.reason or "")
-            return [evt]
-        return []
+    def _push_close_event(
+        self,
+        events: list,
+        bar: Bar,
+        event_type: EventType,
+        close_price: float,
+        pnl_r: float,
+        hold_bars: int,
+    ) -> Optional[TradeEvent]:
+        evt = self._close_event(bar, event_type, close_price, pnl_r, hold_bars)
+        if evt is not None:
+            events.append(evt)
+        return evt
 
     def _close_event(
         self, bar: Bar, event_type: EventType,
         close_price: float, pnl_r: float, hold_bars: int,
-    ) -> TradeEvent:
-        """创建平仓事件并清理持仓"""
+    ) -> Optional[TradeEvent]:
+        """创建平仓事件并清理持仓。pnl_r 按剩余仓位缩放，避免减仓后再记整仓。"""
         pos = self._position
+        continuity_audit_row: dict = {}
+        try:
+            from engine.position_continuity.integrations import shadow_audit_trader_close
+
+            ok_close, why_close, continuity_audit_row = shadow_audit_trader_close(
+                pos,
+                event_type=event_type,
+                requested_reason=str(event_type.value if hasattr(event_type, "value") else event_type),
+                symbol=self.coin,
+            )
+            if not ok_close:
+                logger.info(
+                    "[%s] position_continuity shadow/enforce blocked close: %s",
+                    self.coin,
+                    why_close,
+                )
+                return None
+        except Exception:
+            pass
+        rem = float(getattr(pos, "remaining_ratio", 1.0) or 1.0)
+        rem = max(0.0, min(1.0, rem))
+        pnl_r = float(pnl_r) * rem
+        src = str(getattr(pos, "engine_source", "") or "") or "MR"
+        reg = str(getattr(pos, "regime", "") or "") or self._current_regime()
         evt = TradeEvent(
             event=event_type,
             coin=self.coin,
@@ -2912,66 +2628,60 @@ class V4LiveTrader:
             entry_price=round(pos.entry_price, 8),
             close_price=round(close_price, 8),
             pnl_r=round(pnl_r, 4),
+            close_ratio=1.0,
             hold_bars=hold_bars,
             best_r=round(pos.best_r, 4),
             stop_loss=round(pos.stop_loss, 8),
             risk_distance=round(pos.risk_distance, 8),
+            engine_source=src,
+            regime=reg,
+        )
+        setattr(
+            evt,
+            "continuity_exit_request_id",
+            str(continuity_audit_row.get("exit_request_id") or ""),
+        )
+        setattr(evt, "continuity_would_deny", bool(continuity_audit_row.get("would_deny", False)))
+        setattr(
+            evt,
+            "continuity_management_mode",
+            str(continuity_audit_row.get("management_mode") or ""),
         )
         self._last_exit_bar = self._bar_idx
-        # V5 Live Stable: 通知保险丝层本笔条目收尾 (平仓)
+        # Record to audit + learning loop (APT-inspired)
         try:
-            DirectionFuse.finalize(self.coin, reason=str(event_type.value if hasattr(event_type, "value") else event_type))
-        except Exception as _e:
-            logger.warning(f"[FUSE] finalize on close failed for {self.coin}: {_e}")
+            er = str(event_type.value if hasattr(event_type, "value") else event_type)
+            src = str(getattr(self, "audit_source", "replay") or "replay").strip().lower()
+            if src not in {"live", "replay"}:
+                src = "replay"
+            # live 平仓在交易所确认前只暂存（verified=False）：
+            # 由 agent 在真实成交确认后 confirm_exit / 失败时 void_exit，
+            # 防止失败平仓/幽灵仓位把虚构 pnl 写进审计与学习回路。
+            live_unverified = src == "live"
+            exit_auditor.record_exit(
+                coin=self.coin,
+                side=str(pos.side.value) if pos and hasattr(pos.side, "value") else "",
+                pnl_r=float(pnl_r),
+                exit_reason=er,
+                omega=float(self._cur_omega) if not math.isnan(self._cur_omega) else 0.0,
+                hold_bars=int(hold_bars),
+                source=src,
+                verified=not live_unverified,
+            )
+            if not live_unverified:
+                learning_loop.on_trade_result(
+                    coin=self.coin,
+                    pnl_r=float(pnl_r),
+                    exit_reason=er,
+                    omega=float(self._cur_omega) if not math.isnan(self._cur_omega) else 0.0,
+                    omega_low=float(self.omega_low),
+                    edge_thr=float(self.edge_thr),
+                    source=src,
+                )
+        except Exception:
+            pass
         self._position = None
         return evt
-
-    def confirm_hermes_stop_applied(self, audit_id: str) -> None:
-        pos = self._position
-        if not pos:
-            return
-        aid = str(audit_id or "").strip()
-        if not aid:
-            return
-        if str(getattr(pos, "hermes_audit_pending_id", "") or "") != aid:
-            return
-        pos.hermes_audit_pending_id = ""
-        pos.hermes_stop_state = "C_TIGHTENED"
-        pos.hermes_last_apply_failed_bar = -999999
-
-    def mark_hermes_stop_apply_failed(self, audit_id: str) -> None:
-        pos = self._position
-        if not pos:
-            return
-        aid = str(audit_id or "").strip()
-        if not aid:
-            return
-        if str(getattr(pos, "hermes_audit_pending_id", "") or "") != aid:
-            return
-        pos.hermes_last_apply_failed_bar = int(self._bar_idx)
-
-    def confirm_hermes_tp_applied(self, audit_id: str) -> None:
-        pos = self._position
-        if not pos:
-            return
-        aid = str(audit_id or "").strip()
-        if not aid:
-            return
-        if str(getattr(pos, "hermes_tp_audit_pending_id", "") or "") != aid:
-            return
-        pos.hermes_tp_audit_pending_id = ""
-        pos.hermes_tp_last_apply_failed_bar = -999999
-
-    def mark_hermes_tp_apply_failed(self, audit_id: str) -> None:
-        pos = self._position
-        if not pos:
-            return
-        aid = str(audit_id or "").strip()
-        if not aid:
-            return
-        if str(getattr(pos, "hermes_tp_audit_pending_id", "") or "") != aid:
-            return
-        pos.hermes_tp_last_apply_failed_bar = int(self._bar_idx)
 
     # ─────────────────────────────────────────
     # 状态查询
@@ -3002,17 +2712,9 @@ class V4LiveTrader:
             else:
                 current_r = (p.entry_price - self._cur_price) / p.risk_distance if p.risk_distance > 0 else 0.0
             
-            margin_loss_distance = self.get_margin_loss_distance(p.entry_price)
-            current_price_move = abs(self._cur_price - p.entry_price)
-            margin_loss_pct = (current_price_move / margin_loss_distance * 100) if margin_loss_distance > 0 else 0
-
-            current_gain_pct = 0.0
-            if float(p.entry_price or 0.0) > 0:
-                if p.side == Side.LONG:
-                    current_gain_pct = (float(self._cur_price) - float(p.entry_price)) / float(p.entry_price) * 100.0
-                else:
-                    current_gain_pct = (float(p.entry_price) - float(self._cur_price)) / float(p.entry_price) * 100.0
-            best_gain_pct = float(getattr(p, "best_gain_pct", 0.0) or 0.0) * 100.0
+            # 距离80%保证金亏损线的R值
+            margin_loss_r = self.max_margin_loss_ratio / self.risk_pct if self.risk_pct > 0 else 999
+            margin_loss_pct = (current_r / margin_loss_r * 100) if margin_loss_r > 0 else 0
             
             # 距离回撤熔断线的R值
             drawdown_distance_r = p.best_r - current_r if p.best_r >= 1.0 else 0.0
@@ -3025,100 +2727,975 @@ class V4LiveTrader:
                 "stop_loss": round(p.stop_loss, 8),
                 "risk_distance": round(p.risk_distance, 8),
                 "best_r": round(p.best_r, 4),
+                "best_gain_pct": round(float(getattr(p, "best_gain_pct", 0.0) or 0.0), 4),
                 "hold_bars": self._bar_idx - p.entry_bar,
                 # Zero-Liquidation 数据
                 "margin_loss_pct": round(margin_loss_pct, 1),
-                "margin_loss_r": round((margin_loss_distance / p.risk_distance) if p.risk_distance > 0 else 0.0, 4),
-                "actual_leverage": int(self._effective_leverage()),
-                "price_risk_cap_pct": round(float(self.max_price_risk) * 100, 4),
-                "margin_loss_cap_pct": round(self.get_current_max_loss_pct() * 100, 4),
+                "margin_loss_r": round(margin_loss_r, 4),
                 "current_r": round(current_r, 4),
-                "current_gain_pct": round(current_gain_pct, 2),
-                "best_gain_pct": round(best_gain_pct, 2),
                 "drawdown_distance_r": round(drawdown_distance_r, 4),
-                "hermes_stop_state": str(getattr(p, "hermes_stop_state", "") or ""),
-                "hermes_audit_pending_id": str(getattr(p, "hermes_audit_pending_id", "") or ""),
-                "hermes_audit_last_step_pct": float(getattr(p, "hermes_audit_last_step_pct", 0.0) or 0.0),
-                "hermes_last_decision": str(getattr(p, "hermes_last_decision", "") or ""),
-                "hermes_last_score": float(getattr(p, "hermes_last_score", 0.0) or 0.0),
-                "hermes_last_reason": str(getattr(p, "hermes_last_reason", "") or ""),
-                "hermes_tp_audit_pending_id": str(getattr(p, "hermes_tp_audit_pending_id", "") or ""),
-                "hermes_tp_audit_last_step_pct": float(getattr(p, "hermes_tp_audit_last_step_pct", 0.0) or 0.0),
-                "hermes_tp_last_decision": str(getattr(p, "hermes_tp_last_decision", "") or ""),
-                "hermes_tp_last_score": float(getattr(p, "hermes_tp_last_score", 0.0) or 0.0),
-                "hermes_tp_last_reason": str(getattr(p, "hermes_tp_last_reason", "") or ""),
                 # GHOST_GUARD 防御模式状态
                 "divergence_detected": p.divergence_detected,
                 "divergence_bars_count": p.divergence_bars_count,
                 "tight_trail_mode": p.tight_trail_mode,
+                "position_qty": round(float(getattr(p, "position_qty", 0.0) or 0.0), 8),
+                "remaining_ratio": round(float(getattr(p, "remaining_ratio", 1.0) or 1.0), 6),
+                "max_rr_harvested": bool(getattr(p, "_max_rr_harvested", False)),
+                "entry_qty": round(float(getattr(p, "position_qty", 0.0) or 0.0), 8),
+                "confirmed": bool(getattr(p, "confirmed", False)),
+                "engine_source": str(getattr(p, "engine_source", "") or ""),
+                "regime": str(getattr(p, "regime", "") or ""),
+                "breakout_price": float(getattr(p, "breakout_price", 0.0) or 0.0),
+                "entry_mode": str(getattr(p, "entry_mode", "") or ""),
+                "origin_engine": str(getattr(p, "origin_engine", "") or getattr(p, "engine_source", "") or ""),
+                "entry_mode_at_open": str(getattr(p, "entry_mode_at_open", "") or getattr(p, "entry_mode", "") or ""),
+                "entry_direction": str(getattr(p, "entry_direction", "") or (p.side.value if getattr(p, "side", None) else "")),
+                "permission_snapshot_id": str(getattr(p, "permission_snapshot_id", "") or ""),
+                "portfolio_regime_at_open": str(getattr(p, "portfolio_regime_at_open", "") or ""),
+                "confirmation_source_at_open": str(getattr(p, "confirmation_source_at_open", "") or ""),
+                "strategy_version": str(getattr(p, "strategy_version", "") or ""),
+                "opened_at": float(getattr(p, "opened_at", 0.0) or getattr(p, "entry_time", 0.0) or 0.0),
+                "fast_transition_id": str(getattr(p, "fast_transition_id", "") or ""),
+            }
+        pend_side = self._pending_signal_side
+        pending = None
+        if int(getattr(self, "_pending_signal_bar", -1)) >= 0:
+            pending = {
+                "stage": str(getattr(self, "_pending_stage", "") or ""),
+                "signal_id": str(getattr(self, "_pending_signal_id", "") or ""),
+                "bar": int(self._pending_signal_bar),
+                "side": str(getattr(pend_side, "value", pend_side) or ""),
+                "tier": str(getattr(self, "_pending_tier", "") or ""),
+                "omega": None if (not isinstance(self._pending_omega, (int, float)) or math.isnan(float(self._pending_omega))) else round(float(self._pending_omega), 6),
+                "bar_ts_ms": int(getattr(self, "_pending_bar_ts_ms", 0) or 0),
+                "need": int(self._execution_confirm_bars()),
+                "waited": max(0, int(self._bar_idx) - int(self._pending_signal_bar)),
+                "origin_engine": str(getattr(self, "_pending_origin_engine", "") or "MR"),
+                "created_at": float(getattr(self, "_pending_created_at", 0.0) or 0.0),
+                "expires_at": float(getattr(self, "_pending_expires_at", 0.0) or 0.0),
+                "portfolio_snapshot_version": str(getattr(self, "_pending_portfolio_snapshot_version", "") or ""),
             }
         return {
             "coin": self.coin,
             "bar_index": self._bar_idx,
             "position": pos_dict,
+            "pending": pending,
             "last_exit_bar": self._last_exit_bar,
-            "last_open_block_reason": self._last_open_block_reason,
             "indicators": {
                 "omega": round(self._cur_omega, 4) if not math.isnan(self._cur_omega) else None,
                 "vol_ratio": round(self._cur_vol_ratio, 4) if not math.isnan(self._cur_vol_ratio) else None,
-                "turnover_3m": round(self._cur_turnover_3m, 6) if self._cur_turnover_3m > 0 else None,
-                "turnover_ratio_20": round(self._cur_turnover_ratio_20, 4) if not math.isnan(self._cur_turnover_ratio_20) else None,
-                "turnover_surge_consec": int(self._turnover_surge_consec),
-                "disp_abs": round(self._cur_disp_abs, 8) if self._cur_disp_abs > 0 else None,
-                "efficiency": round(self._cur_efficiency, 12) if not math.isnan(self._cur_efficiency) else None,
-                "v_ratio": round(self._cur_v_ratio, 4) if not math.isnan(self._cur_v_ratio) else None,
-                "k_ratio": round(self._cur_k_ratio, 4) if not math.isnan(self._cur_k_ratio) else None,
-                "e_ratio": round(self._cur_e_ratio, 4) if not math.isnan(self._cur_e_ratio) else None,
-                "vpe_decision": self._last_vpe_decision,
                 "kappa_mom5": round(self._cur_kappa_mom5, 6),
                 "atr": round(self._cur_atr, 8) if not math.isnan(self._cur_atr) else None,
-                "ema50": round(self._ema_50, 8) if self._ema_50 > 0 else None,
-                "ema200": round(self._ema_200, 8) if self._ema_200 > 0 else None,
-                "ema200_slope_pct": round(self._ema200_slope_pct, 6),
-                "symbol_bias": self.get_symbol_bias(),
-                "shadow_dc_v1": self._shadow_dc_ctx,
-                "shadow_dc_v1_diag": self._shadow_dc_diag,
             },
             "max_margin_loss_ratio": self.max_margin_loss_ratio,
         }
 
+    def confirm_open_filled(
+        self,
+        *,
+        entry_time: float = 0.0,
+        quantity: float = 0.0,
+        entry_price: float = 0.0,
+        stop_loss: float = 0.0,
+    ) -> None:
+        """确认开仓已成交 (backtest parity 兼容)"""
+        pos = self._position
+        if pos is None:
+            return
+        pos.position_qty = float(quantity or 0.0)
+        pos.confirmed = True
+        if entry_time and entry_time > 0:
+            pos.entry_time = float(entry_time)
+        try:
+            ep = float(entry_price or 0.0)
+            if ep > 0:
+                pos.entry_price = ep
+                pos.entry_price_raw = ep
+            sl = float(stop_loss or 0.0)
+            if sl > 0:
+                pos.stop_loss = sl
+                pos.risk_distance = abs(float(pos.entry_price or 0.0) - sl)
+                setattr(pos, "initial_stop_loss", sl)
+        except Exception:
+            pass
+        try:
+            from engine.live.confirm_queue import mark_consumed
+            mark_consumed(
+                str(getattr(self, "_pending_signal_id", "") or ""),
+                reason="FILLED",
+                client_order_id=str(getattr(self, "_pending_client_order_id", "") or ""),
+            )
+        except Exception:
+            pass
+        self._clear_pending()
+
+    def set_actual_leverage(self, leverage: int) -> None:
+        """设置实际交易所杠杆 (供 Zero-Liquidation 60%保证金止损使用)"""
+        try:
+            self.live_leverage = int(leverage or 0)
+        except Exception:
+            self.live_leverage = 0
+
+    def apply_adopted_best_gain(
+        self,
+        *,
+        kline_price_frac: float = 0.0,
+        persisted_best_gain_pct: float = 0.0,
+        mark_price: float = 0.0,
+    ) -> float:
+        """Keep the highest margin-ROI peak across mark / persisted / kline reconstruct.
+
+        Restart adopt used to store a price fraction (0.04) or persisted/100, which
+        made Hermes treat a 53% peak as ~0 and restart tracking from the live mark.
+        """
+        pos = self._position
+        if pos is None:
+            return 0.0
+        lev = float(self.live_leverage or 0.0)
+        if lev <= 0:
+            lev = 1.0
+        cur = 0.0
+        mp = float(mark_price or 0.0)
+        if mp > 0:
+            cur = max(0.0, self._margin_roi_pct(mark_price=mp))
+        persisted = float(persisted_best_gain_pct or 0.0)
+        if 0.0 < persisted < 1.0:
+            persisted_roi = persisted * lev * 100.0
+        else:
+            persisted_roi = max(0.0, persisted)
+        kline_roi = max(0.0, float(kline_price_frac or 0.0)) * lev * 100.0
+        pos.best_gain_pct = max(
+            float(pos.best_gain_pct or 0.0),
+            cur,
+            persisted_roi,
+            kline_roi,
+        )
+        return float(pos.best_gain_pct)
+
+    def get_current_max_loss_pct(self, leverage: float | None = None) -> float:
+        """保证金最大亏损比例 (默认 60%)。"""
+        return float(self.max_margin_loss_ratio)
+
+    def get_dynamic_stop_limit(
+        self,
+        entry_price: float,
+        side: Side,
+        leverage: float | None = None,
+    ) -> float:
+        """按杠杆回推的 60% 保证金止损价；无杠杆时退回 ATR 止损距离。"""
+        ep = float(entry_price or 0.0)
+        if ep <= 0:
+            return 0.0
+        lev = float(leverage if leverage is not None else (self.live_leverage or 0) or 0.0)
+        if lev > 0:
+            max_move = float(self.max_margin_loss_ratio) * ep / lev
+            return (ep - max_move) if side == Side.LONG else (ep + max_move)
+        atr = float(self._cur_atr) if not math.isnan(float(self._cur_atr or float("nan"))) else 0.0
+        sd = (atr * float(self.atr_sl)) if atr > 0 else (ep * 0.002)
+        return (ep - sd) if side == Side.LONG else (ep + sd)
+
+    def calibrate_stop_loss(
+        self,
+        entry_price: float,
+        side: Side,
+        stop_loss: float,
+        leverage: float | None = None,
+    ) -> tuple[float, float, float, bool]:
+        """将逻辑止损收紧到 60% 保证金线以内。
+
+        Returns: (stop_loss, risk_distance, max_margin_loss_ratio, calibrated)
+        """
+        ep = float(entry_price or 0.0)
+        sl = float(stop_loss or 0.0)
+        if ep <= 0 or sl <= 0:
+            return sl, max(abs(ep - sl), 0.0), float(self.max_margin_loss_ratio), False
+        lev = float(leverage if leverage is not None else (self.live_leverage or 0) or 0.0)
+        calibrated = False
+        if lev > 0:
+            max_move = float(self.max_margin_loss_ratio) * ep / lev
+            zsl = (ep - max_move) if side == Side.LONG else (ep + max_move)
+            if side == Side.LONG and sl < zsl:
+                sl = float(zsl)
+                calibrated = True
+            elif side == Side.SHORT and sl > zsl:
+                sl = float(zsl)
+                calibrated = True
+        return sl, abs(ep - sl), float(self.max_margin_loss_ratio), calibrated
+
+    def adopt_exchange_position(
+        self,
+        *,
+        side: Side,
+        entry_price: float,
+        quantity: float,
+        leverage: int = 0,
+        entry_time: float = 0.0,
+        mark_price: float | None = None,
+        stop_loss: float | None = None,
+        provenance: dict | None = None,
+    ) -> None:
+        """接管交易所已有持仓，恢复本地管理（重启后系统仓位，非真正孤儿）。"""
+        ep = float(entry_price or 0.0)
+        qty = float(quantity or 0.0)
+        if ep <= 0 or qty <= 0:
+            return
+        if int(leverage or 0) > 0:
+            self.set_actual_leverage(int(leverage))
+        atr = float(self._cur_atr) if not math.isnan(float(self._cur_atr or float("nan"))) else 0.0
+        sd = (atr * float(self.atr_sl)) if atr > 0 else max(ep * 0.002, 1e-8)
+        if stop_loss is not None and float(stop_loss) > 0:
+            sl = float(stop_loss)
+            sd = max(abs(ep - sl), 1e-8)
+        else:
+            sl = (ep - sd) if side == Side.LONG else (ep + sd)
+            sl, sd, _, _ = self.calibrate_stop_loss(ep, side, sl, leverage=float(self.live_leverage or 0))
+        best_r = 0.0
+        best_gain_pct = 0.0
+        try:
+            mp = float(mark_price or 0.0)
+        except Exception:
+            mp = 0.0
+        if mp > 0 and sd > 1e-12:
+            if side == Side.LONG:
+                best_r = max(0.0, (mp - ep) / sd)
+                best_gain_pct = max(0.0, (mp - ep) / ep * 100.0 * float(self.live_leverage or 1))
+            else:
+                best_r = max(0.0, (ep - mp) / sd)
+                best_gain_pct = max(0.0, (ep - mp) / ep * 100.0 * float(self.live_leverage or 1))
+        self._position = OpenPosition(
+            side=side,
+            entry_bar=int(self._bar_idx or 0),
+            entry_price=ep,
+            entry_price_raw=ep,
+            stop_loss=float(sl),
+            risk_distance=float(sd),
+            best_r=float(best_r),
+            best_gain_pct=float(best_gain_pct),
+            position_qty=qty,
+            cost_per_side=float(self.cost_per_side or 0.0),
+            entry_time=float(entry_time or time.time()),
+            confirmed=True,
+        )
+        try:
+            from engine.orthogonal.runtime import restore_adopted_lot
+            restore_adopted_lot(self, tags=provenance)
+        except Exception:
+            if provenance:
+                for k, v in (provenance or {}).items():
+                    if hasattr(self._position, k) and v not in (None, ""):
+                        try:
+                            setattr(self._position, k, v)
+                        except Exception:
+                            pass
+            elif not getattr(self._position, "origin_engine", ""):
+                self._position.origin_engine = "LEGACY_UNKNOWN"
+        self._clear_pending()
+        self._force_flatten_pending = False
+        try:
+            from engine.hermes_stoploss_audit import restore_stoploss_last_step
+
+            side_s = "LONG" if side == Side.LONG else "SHORT"
+            restored = float(
+                restore_stoploss_last_step(
+                    coin=str(self.coin or ""),
+                    side=side_s,
+                    entry_time=float(entry_time or 0.0),
+                )
+                or 0.0
+            )
+            setattr(self._position, "_adopted_boot", True)
+            setattr(self._position, "_hermes_tp_adopt_block", True)
+            setattr(self._position, "_hermes_sl_last_step", restored)
+        except Exception:
+            try:
+                setattr(self._position, "_adopted_boot", True)
+                setattr(self._position, "_hermes_tp_adopt_block", True)
+            except Exception:
+                pass
+
+    def _margin_roi_pct(self, *, mark_price: float) -> float:
+        pos = self._position
+        if pos is None:
+            return 0.0
+        ep = float(pos.entry_price or 0.0)
+        mp = float(mark_price or 0.0)
+        if ep <= 0 or mp <= 0:
+            return 0.0
+        lev = float(self.live_leverage or 0.0)
+        if lev <= 0:
+            lev = 1.0
+        if pos.side == Side.LONG:
+            return (mp - ep) / ep * 100.0 * lev
+        return (ep - mp) / ep * 100.0 * lev
+
+    def _stop_from_margin_roi(self, *, locked_roi_pct: float) -> float:
+        """Convert locked margin-ROI% into a stop price (never loosens later)."""
+        pos = self._position
+        if pos is None:
+            return 0.0
+        ep = float(pos.entry_price or 0.0)
+        if ep <= 0:
+            return 0.0
+        lev = float(self.live_leverage or 0.0)
+        if lev <= 0:
+            lev = 1.0
+        price_move_pct = float(locked_roi_pct) / lev / 100.0
+        if pos.side == Side.LONG:
+            return ep * (1.0 + price_move_pct)
+        return ep * (1.0 - price_move_pct)
+
+    def _maybe_tighten_stop(self, pos: OpenPosition | None, new_tsl: float) -> bool:
+        """Move SL only when the new price is strictly tighter. Never loosen."""
+        if pos is None:
+            return False
+        try:
+            target = float(new_tsl or 0.0)
+        except (TypeError, ValueError):
+            return False
+        if target <= 0:
+            return False
+        cur = float(getattr(pos, "stop_loss", 0.0) or 0.0)
+        if pos.side == Side.LONG:
+            tighter = target > cur
+        else:
+            tighter = cur <= 0 or target < cur
+        if not tighter:
+            return False
+        pos.stop_loss = target
+        return True
+
+    def _append_trail_if_tighter(
+        self,
+        pos: OpenPosition | None,
+        new_tsl: float,
+        bar: Bar,
+        events: list,
+    ) -> bool:
+        if pos is None:
+            return False
+        side_s = "LONG" if pos.side == Side.LONG else "SHORT"
+        if hold_with_trend(side_s):
+            return False
+        if not self._maybe_tighten_stop(pos, new_tsl):
+            return False
+        events.append(TradeEvent(
+            event=EventType.TRAIL_UPDATE,
+            coin=self.coin,
+            timestamp=str(getattr(bar, "timestamp", "") or ""),
+            bar_index=int(self._bar_idx),
+            side=pos.side,
+            new_trail_stop=round(float(pos.stop_loss), 8),
+            best_r=round(float(pos.best_r or 0.0), 4),
+        ))
+        return True
+
+    def _trail_update_event(
+        self,
+        *,
+        new_tsl: float,
+        timestamp: str,
+        bar_index: int,
+        instruction_source: str = "strategy",
+    ) -> TradeEvent | None:
+        pos = self._position
+        if pos is None or new_tsl <= 0:
+            return None
+        if not self._maybe_tighten_stop(pos, float(new_tsl)):
+            return None
+        evt = TradeEvent(
+            event=EventType.TRAIL_UPDATE,
+            coin=self.coin,
+            timestamp=str(timestamp),
+            bar_index=int(bar_index),
+            side=pos.side,
+            new_trail_stop=round(float(new_tsl), 8),
+            best_r=round(float(pos.best_r or 0.0), 4),
+        )
+        try:
+            setattr(evt, "instruction_source", str(instruction_source or "strategy"))
+        except Exception:
+            pass
+        return evt
+
+    def maybe_dynamic_trail_by_mark(self, *, mark_price: float, now_ts: float = 0.0) -> list[TradeEvent]:
+        """Intra-bar dynamic trailing using mark price (complements 3m on_bar ladder)."""
+        pos = self._position
+        if pos is None or not bool(getattr(pos, "confirmed", False)):
+            return []
+        # TREND / FAST_PROBE keep the initial disaster SL. Mark-trail is MR ladder.
+        if str(getattr(pos, "engine_source", "") or "").upper().strip() == "TREND":
+            return []
+        side_s = "LONG" if pos.side == Side.LONG else "SHORT"
+        if hold_with_trend(side_s):
+            return []
+        mp = float(mark_price or 0.0)
+        ep = float(pos.entry_price or 0.0)
+        sd = float(pos.risk_distance or 0.0)
+        if mp <= 0 or ep <= 0 or sd <= 1e-12:
+            return []
+        ts = float(now_ts or time.time())
+        # Pace exchange TRAIL updates (heartbeat is ~10s).
+        if (ts - float(self._last_mark_trail_ts or 0.0)) < 15.0:
+            return []
+        if pos.side == Side.LONG:
+            cr = (mp - ep) / sd
+        else:
+            cr = (ep - mp) / sd
+        if cr > float(pos.best_r or 0.0):
+            pos.best_r = float(cr)
+        current_roi = float(pos.best_r or 0.0)
+        events: list[TradeEvent] = []
+        ts_s = str(int(ts * 1000))
+        bar_i = int(self._bar_idx or 0)
+        new_tsl = 0.0
+        if current_roi >= float(self.stage3_roi):
+            dd = self._adaptive_drawdown_pct(current_roi)
+            new_tsl = self._ladder_stage3_stop(
+                ep=ep, sd=sd, side=pos.side, best_r=float(pos.best_r or 0.0), drawdown_pct=dd,
+            )
+        elif current_roi >= float(self.stage2_roi):
+            new_tsl = ep + sd * 0.5 if pos.side == Side.LONG else ep - sd * 0.5
+        elif current_roi >= float(self.stage1_roi):
+            new_tsl = ep
+        elif current_roi >= float(self.trail_step):
+            new_tsl = ep + (cr - self.trail_step) * sd if pos.side == Side.LONG else ep - (cr - self.trail_step) * sd
+        evt = self._trail_update_event(
+            new_tsl=float(new_tsl),
+            timestamp=ts_s,
+            bar_index=bar_i,
+            instruction_source="mark_trail",
+        )
+        if evt is not None:
+            self._last_mark_trail_ts = ts
+            events.append(evt)
+            logger.info(
+                "[MARK_TRAIL] %s best_r=%.2f cr=%.2f new_stop=%.6f",
+                self.coin,
+                float(pos.best_r or 0.0),
+                float(cr),
+                float(evt.new_trail_stop),
+            )
+        return events
+
+    def maybe_profit_protect_by_mark(self, *, mark_price: float, now_ts: float = 0.0) -> list[TradeEvent]:
+        """Mark-price gear-lock profit protect (exit_rules.profit_protect)."""
+        pos = self._position
+        if pos is None or not bool(getattr(pos, "confirmed", False)):
+            return []
+        cfg = self.profit_protect if isinstance(self.profit_protect, dict) else {}
+        if not cfg:
+            return []
+        mode = str(cfg.get("mode") or "gear_lock_profit").strip().lower()
+        if mode not in {"gear_lock_profit", "gear_lock", "1", "true", "on"}:
+            return []
+        mp = float(mark_price or 0.0)
+        if mp <= 0:
+            return []
+        gain = self._margin_roi_pct(mark_price=mp)
+        if gain > float(pos.best_gain_pct or 0.0):
+            pos.best_gain_pct = float(gain)
+        best = float(pos.best_gain_pct or 0.0)
+        try:
+            start_lock = float(cfg.get("start_lock_gain_pct", 30.0) or 30.0)
+            iso_gain = float(cfg.get("iso_gain_pct", 18.0) or 18.0)
+            step_gain = float(cfg.get("step_gain_pct", 7.0) or 7.0)
+            step_lock = float(cfg.get("step_lock_pct", 20.0) or 20.0)
+            min_start = float(os.environ.get("V5_GEAR_LOCK_MIN_START_PCT", "0") or 0)
+        except Exception:
+            return []
+        if min_start > 0:
+            start_lock = max(start_lock, min_start)
+        if best < start_lock:
+            return []
+        # Discrete gears above start_lock; each step raises locked margin-ROI.
+        steps = 0
+        if step_gain > 1e-9:
+            steps = int(max(0.0, best - start_lock) // step_gain)
+        # step_lock_pct interpreted as % of step_gain added to the lock floor
+        locked = iso_gain + float(steps) * step_gain * (step_lock / 100.0)
+        locked = max(iso_gain, min(locked, best))
+        new_tsl = self._stop_from_margin_roi(locked_roi_pct=locked)
+        ts = float(now_ts or time.time())
+        evt = self._trail_update_event(
+            new_tsl=float(new_tsl),
+            timestamp=str(int(ts * 1000)),
+            bar_index=int(self._bar_idx or 0),
+            instruction_source="profit_protect",
+        )
+        if evt is None:
+            return []
+        logger.info(
+            "[PROFIT_PROTECT] %s mode=%s best_roi=%.2f%% locked=%.2f%% stop=%.6f",
+            self.coin,
+            mode,
+            best,
+            locked,
+            float(evt.new_trail_stop),
+        )
+        return [evt]
+
+    def _hermes_indicators_trusted(self) -> bool:
+        try:
+            omega = float(self._cur_omega)
+        except Exception:
+            return False
+        if math.isnan(omega):
+            return False
+        amp_ready = bool(getattr(getattr(self, "_amp_buf", None), "ready", False))
+        if not amp_ready:
+            return False
+        if bool(getattr(self, "_history_from_parquet", False)):
+            if int(getattr(self, "_live_closed_bars", 0) or 0) < 1:
+                return False
+        return True
+
+    def _hermes_adopt_exit_blocked(self, pos: Any) -> bool:
+        if pos is None or not bool(getattr(pos, "_adopted_boot", False)):
+            return False
+        return int(getattr(self, "_live_closed_bars", 0) or 0) < 1
+
+    def _hermes_snapshot_extra(self) -> dict:
+        btc = str(getattr(self, "_btc_direction_cache", "") or "FLAT").upper()
+        if btc in {"NONE", ""}:
+            btc = "FLAT"
+        pos = getattr(self, "_position", None)
+        return {
+            "btc_trend_bias": btc,
+            "symbol_bias": "FLAT",
+            "omega": float(self._cur_omega) if not math.isnan(float(self._cur_omega or 0.0)) else 0.0,
+            "vol_ratio": float(self._cur_vol_ratio) if not math.isnan(float(self._cur_vol_ratio or 0.0)) else 0.0,
+            "indicators_trusted": bool(self._hermes_indicators_trusted()),
+            "adopt_exit_blocked": bool(self._hermes_adopt_exit_blocked(pos)),
+        }
+
+    def maybe_hermes_stoploss_audit_by_mark(self, *, mark_price: float, now_ts: float = 0.0) -> list[TradeEvent]:
+        """Hermes SL: audit from 10% loss; hard EXIT at 40%; force EXIT at 60%."""
+        pos = self._position
+        if pos is None or not bool(getattr(pos, "confirmed", False)):
+            return []
+        mp = float(mark_price or 0.0)
+        ep = float(pos.entry_price or 0.0)
+        lev = float(self.live_leverage or 0.0)
+        if mp <= 0 or ep <= 0 or lev <= 0:
+            return []
+        try:
+            from engine.hermes_stoploss_audit import maybe_stoploss_audit
+        except Exception:
+            return []
+        side = "LONG" if pos.side == Side.LONG else "SHORT"
+        # Only audit when currently in loss vs entry.
+        if pos.side == Side.LONG and mp >= ep:
+            return []
+        if pos.side == Side.SHORT and mp <= ep:
+            return []
+        pos_id = str(getattr(pos, "position_lifecycle_id", "") or getattr(pos, "entry_time", "") or self.coin)
+        init_sl = float(getattr(pos, "initial_stop_loss", 0.0) or 0.0)
+        if init_sl <= 0:
+            init_sl = float(pos.stop_loss or 0.0)
+            try:
+                setattr(pos, "initial_stop_loss", float(init_sl))
+            except Exception:
+                pass
+        ts = float(now_ts or time.time())
+        decision = maybe_stoploss_audit(
+            coin=self.coin,
+            side=side,
+            pos_id=pos_id,
+            entry_price=ep,
+            mark_price=mp,
+            stop_loss=float(pos.stop_loss or 0.0),
+            initial_stop_loss=float(init_sl),
+            best_r=float(pos.best_r or 0.0),
+            best_gain_pct=float(pos.best_gain_pct or 0.0),
+            hold_bars=int(max(0, int(self._bar_idx or 0) - int(pos.entry_bar or 0))),
+            bar_ts_ms=int(ts * 1000),
+            now_ts=ts,
+            leverage=lev,
+            last_step_pct=float(getattr(pos, "_hermes_sl_last_step", 0.0) or 0.0),
+            last_audit_ts=float(getattr(pos, "_hermes_sl_last_ts", 0.0) or 0.0),
+            policy_llm_enabled=str(os.environ.get("V5_HERMES_STOPLOSS_USE_LLM", "0") or "0").strip().lower()
+            in {"1", "true", "yes", "y", "on"},
+            snapshot_extra=self._hermes_snapshot_extra(),
+        )
+        if decision is None:
+            return []
+        try:
+            if bool(getattr(decision, "latch_step", True)):
+                setattr(pos, "_hermes_sl_last_step", float(decision.step_pct))
+                setattr(pos, "_hermes_sl_last_ts", float(ts))
+        except Exception:
+            pass
+        events: list[TradeEvent] = []
+        if decision.decision == "EXIT":
+            if pos.side == Side.LONG:
+                pr = (mp - ep) / max(float(pos.risk_distance or 1e-8), 1e-8)
+            else:
+                pr = (ep - mp) / max(float(pos.risk_distance or 1e-8), 1e-8)
+            evt = TradeEvent(
+                event=EventType.CLOSE_HERMES_STOPLOSS,
+                coin=self.coin,
+                timestamp=str(int(ts * 1000)),
+                bar_index=int(self._bar_idx or 0),
+                side=pos.side,
+                entry_price=round(ep, 8),
+                close_price=round(mp, 8),
+                pnl_r=round(pr, 4),
+                stop_loss=round(float(pos.stop_loss or 0.0), 8),
+                risk_distance=round(float(pos.risk_distance or 0.0), 8),
+                best_r=round(float(pos.best_r or 0.0), 4),
+            )
+            setattr(evt, "instruction_source", "hermes_stoploss")
+            setattr(evt, "audit_id", str(decision.audit_id))
+            events.append(evt)
+            logger.warning(
+                "[HERMES_SL] %s EXIT step=%.0f loss=%.1f%% score=%.0f reason=%s",
+                self.coin,
+                float(decision.step_pct),
+                float(decision.margin_loss_pct),
+                float(decision.score),
+                str(decision.reason)[:120],
+            )
+        elif decision.decision == "TIGHTEN":
+            tp = float(decision.tighten_pct or 0.0)
+            if tp > 0:
+                # Pull stop toward entry by tighten_pct of remaining gap.
+                if pos.side == Side.LONG:
+                    new_sl = float(pos.stop_loss) + (ep - float(pos.stop_loss)) * tp
+                else:
+                    new_sl = float(pos.stop_loss) - (float(pos.stop_loss) - ep) * tp
+                evt2 = self._trail_update_event(
+                    new_tsl=float(new_sl),
+                    timestamp=str(int(ts * 1000)),
+                    bar_index=int(self._bar_idx or 0),
+                    instruction_source="hermes_stoploss",
+                )
+                if evt2 is not None:
+                    setattr(evt2, "audit_id", str(decision.audit_id))
+                    events.append(evt2)
+                    logger.info(
+                        "[HERMES_SL] %s TIGHTEN step=%.0f new_stop=%.6f",
+                        self.coin,
+                        float(decision.step_pct),
+                        float(evt2.new_trail_stop),
+                    )
+        return events
+
+    def maybe_hermes_takeprofit_audit_by_mark(self, *, mark_price: float, now_ts: float = 0.0) -> list[TradeEvent]:
+        """Hermes TP: after best ROI≥20%, audit at 10pt pullback; hard close at 20pt."""
+        pos = self._position
+        if pos is None or not bool(getattr(pos, "confirmed", False)):
+            return []
+        if bool(getattr(pos, "_hermes_tp_adopt_block", False)):
+            return []
+        mp = float(mark_price or 0.0)
+        if mp <= 0:
+            return []
+        try:
+            from engine.hermes_takeprofit_audit import maybe_takeprofit_audit
+        except Exception:
+            return []
+        cur = self._margin_roi_pct(mark_price=mp)
+        if cur > float(pos.best_gain_pct or 0.0):
+            pos.best_gain_pct = float(cur)
+        best = float(pos.best_gain_pct or 0.0)
+        side = "LONG" if pos.side == Side.LONG else "SHORT"
+        pos_id = str(getattr(pos, "position_lifecycle_id", "") or getattr(pos, "entry_time", "") or self.coin)
+        ts = float(now_ts or time.time())
+        lev = float(self.live_leverage or 0.0)
+        if lev <= 0:
+            return []
+        decision = maybe_takeprofit_audit(
+            coin=self.coin,
+            side=side,
+            pos_id=pos_id,
+            entry_price=float(pos.entry_price or 0.0),
+            mark_price=mp,
+            stop_loss=float(pos.stop_loss or 0.0),
+            best_roi_pct=best,
+            current_roi_pct=float(cur),
+            hold_bars=int(max(0, int(self._bar_idx or 0) - int(pos.entry_bar or 0))),
+            bar_ts_ms=int(ts * 1000),
+            now_ts=ts,
+            leverage=lev,
+            last_dd_step=float(getattr(pos, "_hermes_tp_last_dd_step", 0.0) or 0.0),
+            last_audit_ts=float(getattr(pos, "_hermes_tp_last_ts", 0.0) or 0.0),
+            policy_llm_enabled=str(os.environ.get("V5_HERMES_TAKEPROFIT_USE_LLM", "0") or "0").strip().lower()
+            in {"1", "true", "yes", "y", "on"},
+            snapshot_extra=self._hermes_snapshot_extra(),
+        )
+        if decision is None:
+            return []
+        try:
+            setattr(pos, "_hermes_tp_last_dd_step", float(max(10.0, int(decision.drawdown_pct // 10.0) * 10.0)))
+            setattr(pos, "_hermes_tp_last_ts", float(ts))
+        except Exception:
+            pass
+        events: list[TradeEvent] = []
+        ep = float(pos.entry_price or 0.0)
+        want = str(decision.decision or "")
+        if want == "EXIT" and hold_with_trend(side):
+            logger.info(
+                "[HERMES_TP] %s skip EXIT on with-trend dd=%.1f%% — wait BTC reverse / hard stop",
+                self.coin, float(decision.drawdown_pct),
+            )
+            want = "TIGHTEN" if float(decision.tighten_pct or 0.0) > 0 else "KEEP"
+        if want == "EXIT":
+            if pos.side == Side.LONG:
+                pr = (mp - ep) / max(float(pos.risk_distance or 1e-8), 1e-8)
+            else:
+                pr = (ep - mp) / max(float(pos.risk_distance or 1e-8), 1e-8)
+            evt = TradeEvent(
+                event=EventType.CLOSE_HERMES_TAKEPROFIT,
+                coin=self.coin,
+                timestamp=str(int(ts * 1000)),
+                bar_index=int(self._bar_idx or 0),
+                side=pos.side,
+                entry_price=round(ep, 8),
+                close_price=round(mp, 8),
+                pnl_r=round(pr, 4),
+                stop_loss=round(float(pos.stop_loss or 0.0), 8),
+                risk_distance=round(float(pos.risk_distance or 0.0), 8),
+                best_r=round(float(pos.best_r or 0.0), 4),
+            )
+            setattr(evt, "instruction_source", "hermes_takeprofit")
+            setattr(evt, "audit_id", str(decision.audit_id))
+            events.append(evt)
+            logger.warning(
+                "[HERMES_TP] %s EXIT best=%.1f%% cur=%.1f%% dd=%.1f%% reason=%s",
+                self.coin,
+                float(decision.best_roi_pct),
+                float(decision.current_roi_pct),
+                float(decision.drawdown_pct),
+                str(decision.reason)[:120],
+            )
+        elif want == "TIGHTEN":
+            # Lock more profit: raise floor toward current ROI by tighten fraction of dd.
+            locked = max(0.0, float(decision.current_roi_pct) + float(decision.drawdown_pct) * float(decision.tighten_pct or 0.0))
+            # Prefer locking at least current - small buffer
+            locked = max(locked, float(decision.current_roi_pct) * 0.5)
+            new_sl = self._stop_from_margin_roi(locked_roi_pct=locked)
+            evt2 = self._trail_update_event(
+                new_tsl=float(new_sl),
+                timestamp=str(int(ts * 1000)),
+                bar_index=int(self._bar_idx or 0),
+                instruction_source="hermes_takeprofit",
+            )
+            if evt2 is not None:
+                setattr(evt2, "audit_id", str(decision.audit_id))
+                events.append(evt2)
+                logger.info(
+                    "[HERMES_TP] %s TIGHTEN best=%.1f%% cur=%.1f%% dd=%.1f%% new_stop=%.6f",
+                    self.coin,
+                    float(decision.best_roi_pct),
+                    float(decision.current_roi_pct),
+                    float(decision.drawdown_pct),
+                    float(evt2.new_trail_stop),
+                )
+        else:
+            logger.info(
+                "[HERMES_TP] %s %s best=%.1f%% cur=%.1f%% dd=%.1f%% score=%.0f reason=%s",
+                self.coin,
+                str(decision.decision),
+                float(decision.best_roi_pct),
+                float(decision.current_roi_pct),
+                float(decision.drawdown_pct),
+                float(decision.score),
+                str(decision.reason)[:120],
+            )
+        return events
+
+    def mark_hermes_stop_apply_failed(self, audit_id: str = "") -> None:
+        _ = audit_id
+
+    def mark_hermes_tp_apply_failed(self, audit_id: str = "") -> None:
+        _ = audit_id
+
+    def confirm_hermes_stop_applied(self, audit_id: str = "") -> None:
+        _ = audit_id
+
+    def confirm_hermes_tp_applied(self, audit_id: str = "") -> None:
+        _ = audit_id
+
+    def _maybe_trend_native_exit(self, bar: Bar, pos: OpenPosition, hold_bars: int):
+        """TREND-native exits: leave STRONG or 4H structure break. No MR fallback."""
+        src = str(getattr(pos, "engine_source", "") or "").upper().strip()
+        if src != "TREND":
+            return None
+        if str(getattr(pos, "entry_mode", "") or "").upper().strip() == "FAST_PROBE":
+            # FAST_PROBE is not a NORMAL_TREND book; never MR-ladder, never old-regime leave.
+            return None
+        invalidate = False
+        why = ""
+        reg = str(self._current_regime() or "").upper()
+        pos_reg = str(getattr(pos, "regime", "") or "").upper()
+        strong = {"STRONG_UP", "STRONG_UPTREND", "STRONG_DOWN", "STRONG_DOWNTREND"}
+        snap = None
+        try:
+            snap = self._htf.snapshot()
+        except Exception:
+            snap = None
+        e50_4h = float(getattr(snap, "ema50_4h", 0.0) or 0.0) if snap is not None else 0.0
+        e200_4h = float(getattr(snap, "ema200_4h", 0.0) or 0.0) if snap is not None else 0.0
+        slope = float(getattr(snap, "ema_slope_4h", 0.0) or 0.0) if snap is not None else 0.0
+        ema_still_up = e50_4h > 0 and e200_4h > 0 and e50_4h > e200_4h and slope >= 0
+        ema_still_dn = e50_4h > 0 and e200_4h > 0 and e50_4h < e200_4h and slope <= 0
+        decision_reason = str(getattr(getattr(self, "_router_decision", None), "reason", "") or "")
+        # 3m ADX can collapse on a smooth 4H grind (HYPE 56.4 -> 17.9 in 34 bars)
+        # while HHHL / EMA50>EMA200 still holds. That is not a leave-STRONG.
+        adx_only_leave = "htf_strong_adx_veto" in decision_reason
+        hold_adx_flicker = adx_only_leave and (
+            (pos.side == Side.LONG and ema_still_up)
+            or (pos.side == Side.SHORT and ema_still_dn)
+        )
+        if reg not in strong:
+            if not hold_adx_flicker:
+                invalidate, why = True, "regime_leave"
+        elif pos_reg in {"STRONG_UP", "STRONG_UPTREND"} and reg in {"STRONG_DOWN", "STRONG_DOWNTREND"}:
+            invalidate, why = True, "regime_flip"
+        elif pos_reg in {"STRONG_DOWN", "STRONG_DOWNTREND"} and reg in {"STRONG_UP", "STRONG_UPTREND"}:
+            invalidate, why = True, "regime_flip"
+        if (not invalidate) and snap is not None:
+            struct = str(getattr(snap, "structure", "") or "")
+            # Lagging 2-bar LHLL during a new 4H uptrend must not scratch a LONG.
+
+            if pos.side == Side.LONG and struct == "LHLL" and not ema_still_up:
+                invalidate, why = True, "htf_structure_break"
+            elif pos.side == Side.SHORT and struct == "HHHL" and not ema_still_dn:
+                invalidate, why = True, "htf_structure_break"
+        # breakout_lost is off by default (0). Old 0.35ATR scratch is disabled.
+        try:
+            bo_buf = float(os.environ.get("V5_TREND_BREAKOUT_LOST_ATR", "0") or 0)
+        except (TypeError, ValueError):
+            bo_buf = 0.0
+        atr = self._cur_atr
+        bo = float(getattr(pos, "breakout_price", 0.0) or 0.0)
+        if (not invalidate) and bo_buf > 0 and bo > 0 and atr == atr and atr > 0:
+            if pos.side == Side.LONG and bar.close < bo - bo_buf * atr:
+                invalidate, why = True, "breakout_lost"
+            elif pos.side == Side.SHORT and bar.close > bo + bo_buf * atr:
+                invalidate, why = True, "breakout_lost"
+        try:
+            max_hold = int(float(os.environ.get("V5_TREND_MAX_HOLD_BARS", "0") or 0))
+        except (TypeError, ValueError):
+            max_hold = 0
+        # 0 means unlimited — do NOT fall back to MR max_hold_bars.
+        if (not invalidate) and max_hold > 0 and hold_bars >= max_hold:
+            invalidate, why = True, "max_hold"
+        e200 = float(getattr(self, "_ema_200", 0.0) or 0.0)
+        if math.isnan(atr):
+            atr = 0.0
+        if not invalidate:
+            return None
+        side_s = "LONG" if pos.side == Side.LONG else "SHORT"
+        if hold_with_trend(side_s):
+            logger.info(
+                "[TREND_EXIT] %s skip with-trend why=%s — wait BTC reverse / hard stop",
+                self.coin, why,
+            )
+            return None
+        sd = pos.risk_distance
+        ep = pos.entry_price
+        close_price = bar.close
+        if pos.side == Side.LONG:
+            pr = (close_price - ep) / sd if sd else 0.0
+        else:
+            pr = (ep - close_price) / sd if sd else 0.0
+        if sd:
+            pr -= ep * pos.cost_per_side / sd
+        logger.info(
+            "[TREND_EXIT] %s %s why=%s px=%.6f ema200=%.6f atr=%.6f",
+            self.coin, pos.side.value, why, close_price, e200, atr,
+        )
+        return self._close_event(bar, EventType.CLOSE_TREND_INVALIDATE, close_price, pr, hold_bars)
+
+    def seed_trend_position(
+        self,
+        *,
+        side: Side,
+        entry_price: float,
+        stop_loss: float,
+        risk_distance: float,
+        entry_price_raw: float = 0.0,
+        breakout_price: float = 0.0,
+        regime: str = "",
+        confirmed: bool = False,
+        entry_time: float = 0.0,
+        bar_index: int | None = None,
+        entry_mode: str = "",
+    ) -> None:
+        """Attach a TREND continuation fill to the local book (one position max)."""
+        if self._position is not None:
+            return
+        ep = float(entry_price or 0.0)
+        sl = float(stop_loss or 0.0)
+        rd = float(risk_distance or 0.0)
+        if rd <= 0 and ep > 0 and sl > 0:
+            rd = abs(ep - sl)
+        self._position = OpenPosition(
+            side=side,
+            entry_bar=int(bar_index if bar_index is not None else self._bar_idx or 0),
+            entry_price=ep,
+            entry_price_raw=float(entry_price_raw or ep),
+            stop_loss=sl,
+            risk_distance=max(rd, 1e-12),
+            best_r=0.0,
+            cost_per_side=float(self.cost_per_side or 0.0),
+            entry_time=float(entry_time or time.time()),
+            confirmed=bool(confirmed),
+            engine_source="TREND",
+            regime=str(regime or self._current_regime()),
+            breakout_price=float(breakout_price or 0.0),
+            entry_mode=str(entry_mode or ""),
+        )
+        try:
+            from engine.orthogonal.runtime import stamp_open_lot
+            stamp_open_lot(
+                self,
+                origin_engine="TREND",
+                entry_mode=str(entry_mode or ""),
+                entry_direction=side.value,
+            )
+        except Exception:
+            if self._position is not None and not getattr(self._position, "origin_engine", ""):
+                self._position.origin_engine = "TREND"
+                self._position.entry_mode_at_open = str(entry_mode or "")
+                self._position.entry_direction = side.value
+        self._clear_pending()
+
+    def abort_open(self, *, force: bool = False) -> None:
+        """中止未成交开仓：清 pending，并丢弃未 confirmed 的本地幽灵仓。
+
+        ``_try_open`` 会先写入 ``_position`` 再发 OPEN_*；若 agent 侧风控/下单失败
+        只清 pending 会留下 internal=OPEN / exchange=NONE，触发 desync 假成交。
+        已 ``confirm_open_filled`` 的真实持仓不受影响。
+        CONFIRMED unique candidate is kept so overlay/quality reject does not re-wait.
+        ``force=True`` (MAJOR_TREND T0) clears even a CONFIRMED MR candidate.
+        """
+        st = str(getattr(self, "_pending_stage", "") or "")
+        keep = (not force) and st == "CONFIRMED" and int(getattr(self, "_pending_signal_bar", -1)) >= 0
+        if not keep:
+            self._clear_pending()
+        pos = self._position
+        if pos is not None and (not bool(getattr(pos, "confirmed", False))):
+            self._position = None
+            # Do not bump _last_exit_bar / flatten cooldown — open never filled.
+
     def force_flatten(self) -> None:
         """强制平仓"""
         if self._position is not None:
+            try:
+                from engine.hermes_stoploss_audit import clear_stoploss_latch
+
+                side_s = "LONG" if self._position.side == Side.LONG else "SHORT"
+                clear_stoploss_latch(coin=str(self.coin or ""), side=side_s)
+            except Exception:
+                pass
             self._force_flatten_pending = True
             self._last_flatten_ts = time.time()  # 记录平仓时间
         self._position = None
         self._last_exit_bar = self._bar_idx
 
-    def abort_open(self) -> None:
-        pos = self._position
-        if pos is None:
-            return
-        if getattr(pos, "confirmed", True):
-            return
-        self._position = None
-
-    def confirm_open_filled(self, *, entry_time: float, quantity: float) -> None:
-        pos = self._position
-        if pos is None:
-            return
-        pos.position_qty = float(quantity or 0.0)
-        pos.entry_time = float(entry_time or pos.entry_time or 0.0)
-        pos.confirmed = True
-        # V5 Live Stable: 开仓确认后登记保险丝条目
-        try:
-            side_str = "LONG" if pos.side == Side.LONG else "SHORT"
-            DirectionFuse.register_entry(
-                symbol=self.coin,
-                side=side_str,
-                entry_price=float(pos.entry_price),
-                risk_distance=float(pos.risk_distance),
-                entry_bar=int(pos.entry_bar),
-                entry_ts=float(pos.entry_time or time.time()),
-            )
-        except Exception as _e:
-            logger.warning(f"[FUSE] register_entry failed for {self.coin}: {_e}")
-
     def confirm_flatten_complete(self) -> None:
         """确认平仓完成，用于解除防双向开单锁定"""
         self._force_flatten_pending = False
+        self._last_flatten_ts = 0.0  # 重置，允许新开仓

@@ -1,0 +1,187 @@
+{
+  "dataset_id": "P3_CROSS_MARKET_24_20260907_11",
+  "symbols": [
+    "HYPEUSDT",
+    "ENAUSDT",
+    "NEARUSDT",
+    "TAOUSDT",
+    "LINKUSDT",
+    "AAVEUSDT",
+    "DOGEUSDT",
+    "ADAUSDT",
+    "XMRUSDT",
+    "SUIUSDT",
+    "FETUSDT",
+    "ORDIUSDT",
+    "SOLUSDT",
+    "ETHUSDT",
+    "XRPUSDT",
+    "LTCUSDT",
+    "AVAXUSDT",
+    "WLDUSDT",
+    "BNBUSDT",
+    "OPUSDT",
+    "TIAUSDT",
+    "RENDERUSDT",
+    "BTCUSDT",
+    "BCHUSDT"
+  ],
+  "symbol_count": 24,
+  "coverage": {
+    "HYPEUSDT": {
+      "source_path": "data/hype_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "ENAUSDT": {
+      "source_path": "data/ena_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "NEARUSDT": {
+      "source_path": "data/near_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "TAOUSDT": {
+      "source_path": "data/tao_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "LINKUSDT": {
+      "source_path": "data/link_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "AAVEUSDT": {
+      "source_path": "data/aave_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "DOGEUSDT": {
+      "source_path": "data/doge_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "ADAUSDT": {
+      "source_path": "data/ada_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "XMRUSDT": {
+      "source_path": "data/xmr_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "SUIUSDT": {
+      "source_path": "data/sui_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "FETUSDT": {
+      "source_path": "data/fet_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "ORDIUSDT": {
+      "source_path": "data/ordi_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "SOLUSDT": {
+      "source_path": "data/sol_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "ETHUSDT": {
+      "source_path": "data/eth_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "XRPUSDT": {
+      "source_path": "data/xrp_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "LTCUSDT": {
+      "source_path": "data/ltc_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "AVAXUSDT": {
+      "source_path": "data/avax_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "WLDUSDT": {
+      "source_path": "data/wld_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "BNBUSDT": {
+      "source_path": "data/bnb_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "OPUSDT": {
+      "source_path": "data/op_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "TIAUSDT": {
+      "source_path": "data/tia_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "RENDERUSDT": {
+      "source_path": "data/render_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "BTCUSDT": {
+      "source_path": "data/btc_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    },
+    "BCHUSDT": {
+      "source_path": "data/bch_futures_3m_4y.parquet",
+      "rows": 1761,
+      "start_ms": 1788739200000,
+      "end_ms": 1789056179999
+    }
+  },
+  "row_count": 42264,
+  "replay_mode": "DELAY_ASSUMPTION_REPLAY",
+  "source_has_observed_arrival_time": false,
+  "arrival_assumption": "arrival_time_ms = close_time_ms + 1000",
+  "assumed_arrival_delay_ms": 1000,
+  "dataset_sha256": "0277f052c2239a5e3911b223c69317b88fba023387323a59fb32867911ee3846",
+  "preregistration_sha256": "3e45f7375f752321c4c9f667c448cfb2f66187a90372a561eca8ac7276aa7f10",
+  "incident_fixture_sha256": "1c2b12e80ba6c43233a5537782ca2c7cbdaed8bb9e4a5b5aa2fc4ff01b21027a",
+  "formal_oos_evaluation": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED"
+}

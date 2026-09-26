@@ -1,0 +1,139 @@
+{
+  "diagnostic_version": "three-early-p34-selection-v1-20260911",
+  "parent_p33": "three-early-p33-evaluation-v1-20260911",
+  "status": "DEV_MODEL_SELECTION",
+  "extension_replacement": "HOLD",
+  "formal_oos_evaluation": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED",
+  "symbol_selection_for_entry": "NOT_IMPLEMENTED",
+  "evaluation_universe": "BTC_DIRECTION_ONLY",
+  "locked_dev_artifacts": {
+    "note": "All hashes frozen. These windows and 16-grid results remain DEV/regression and MUST NOT be counted as OOS.",
+    "p33_preregistration_sha256": "c021e95706e6ddae31be110c7761ecf93e5502ddd98bd8c4630180a8a567f870",
+    "p33_evaluation_result_sha256": "444e892100b05be61b146fe9a347c6a40f61685e30372ada295f6090dcb348de",
+    "p32_comparison_result_sha256": "d0a70ecbb652a9eb79df30c1d1b0bcc4a117342dfaef4b649675e7a0c3d03682",
+    "p3_diagnostic_result_sha256": "606b71aa173061376d3c004ae8b4e70edaf9215aec8ffbad093d33b008a97a30",
+    "incident_fixture_sha256": "1c2b12e80ba6c43233a5537782ca2c7cbdaed8bb9e4a5b5aa2fc4ff01b21027a",
+    "cross_market_sha256": "0277f052c2239a5e3911b223c69317b88fba023387323a59fb32867911ee3846",
+    "pressure_dataset_sha256": "c8128582b7b66ed126765355d96eb9eead72af071e7a82299890e1b180f6865e"
+  },
+  "observation": {
+    "candidate_horizon_ms": 3600000,
+    "first_segment_ms": 900000,
+    "rapid_adverse_ms": 900000,
+    "block_horizon_ms": 3600000,
+    "round_trip_fee_pct": 0.0004,
+    "significant_adverse_pct": 0.004,
+    "valid_space_pct": 0.005,
+    "structure_invalidation": "first 3m close through registered invalidation"
+  },
+  "arm_selection_rule": {
+    "id": "ARM_SELECTION_RULE_V1",
+    "eligible": ["P32_ARM_ONLY", "P32_COMBINED"],
+    "secondary_only": ["P3_BASELINE", "P32_STRENGTH_ONLY"],
+    "primary": "per-side median(MFE_pct - MAE_pct) among BTC direction candidates; no-candidate is NOT_EVALUATED not zero",
+    "secondary": "missed_valid_trend count on TRUE_TREND windows, lower better",
+    "tertiary": "false_candidate rate on FALSE_BREAK and FALSE_BREAKOUT",
+    "decision": [
+      "Select only if one eligible model is better on BOTH UP and DOWN primary without worse secondary",
+      "If ARM_ONLY vs COMBINED split by side, CONTINUE_RESEARCH",
+      "If they differ only by EARLY_ENTRY vs PROBE and |median net| < 0.15 percentage points, CONTINUE_RESEARCH"
+    ],
+    "sensitivity_flip": "CONTINUE_RESEARCH if winner flips when early_confirmed_score +/-2 or acceleration_gate_score +/-3"
+  },
+  "extension_selection_rule": {
+    "id": "EXT_SELECTION_RULE_V1",
+    "models": ["P3_GLOBAL_FORMULA", "ORIGIN_CANDIDATE_PATH"],
+    "labels": ["TRUE_BLOCK", "FALSE_BLOCK", "MISSED_BLOCK", "CORRECT_ALLOW"],
+    "not_allowed_objective": "whether 20:54 is blocked",
+    "score": "TRUE_BLOCK + CORRECT_ALLOW - FALSE_BLOCK - MISSED_BLOCK, UP and DOWN separate",
+    "decision": [
+      "Select a model only if it dominates the other by net_score >= 2 on BOTH sides",
+      "If they disagree on 20:54 and neither dominates both sides, CONTINUE_RESEARCH or REJECT_BOTH",
+      "20:54 three clocks must be disclosed before any extension choice"
+    ]
+  },
+  "sensitivity": {
+    "early_confirmed_score": [68.0, 70.0, 72.0],
+    "acceleration_gate_score": [19.0, 22.0, 25.0],
+    "extension_block_score": [65.0, 70.0, 75.0]
+  },
+  "locked_p33_scenarios": [
+    "INCIDENT_TRUE_TREND_DOWN",
+    "UNTRIGGERED_FLAT",
+    "FALSE_BREAK_DOWN",
+    "TRUE_TREND_UP_WINDOW"
+  ],
+  "p34_new_scenarios": [
+    {
+      "id": "SHARP_DROP",
+      "type": "SHARP_DROP",
+      "side": "DOWN",
+      "start_utc": "2026-09-09T14:15:00Z",
+      "end_utc": "2026-09-09T16:00:00Z"
+    },
+    {
+      "id": "SLOW_DROP",
+      "type": "SLOW_DROP",
+      "side": "DOWN",
+      "start_utc": "2026-09-08T02:00:00Z",
+      "end_utc": "2026-09-08T08:00:00Z"
+    },
+    {
+      "id": "SHARP_RALLY",
+      "type": "SHARP_RALLY",
+      "side": "UP",
+      "start_utc": "2026-09-08T13:45:00Z",
+      "end_utc": "2026-09-08T15:30:00Z"
+    },
+    {
+      "id": "SLOW_RALLY",
+      "type": "SLOW_RALLY",
+      "side": "UP",
+      "start_utc": "2026-09-09T00:00:00Z",
+      "end_utc": "2026-09-09T08:00:00Z"
+    },
+    {
+      "id": "FALSE_BREAKOUT_UP",
+      "type": "FALSE_BREAKOUT",
+      "side": "UP",
+      "start_utc": "2026-09-09T03:45:00Z",
+      "end_utc": "2026-09-09T10:00:00Z"
+    },
+    {
+      "id": "CHOP",
+      "type": "CHOP",
+      "side": "NONE",
+      "start_utc": "2026-09-07T08:00:00Z",
+      "end_utc": "2026-09-07T12:00:00Z"
+    },
+    {
+      "id": "BTC_SIPHON",
+      "type": "BTC_SIPHON",
+      "side": "DOWN",
+      "start_utc": "2026-09-08T13:00:00Z",
+      "end_utc": "2026-09-08T14:00:00Z"
+    },
+    {
+      "id": "PULLBACK_CONTINUATION_DOWN",
+      "type": "PULLBACK_CONTINUATION",
+      "side": "DOWN",
+      "start_utc": "2026-09-08T14:45:00Z",
+      "end_utc": "2026-09-08T20:00:00Z"
+    }
+  ],
+  "isolated_2054_ms": 1789044844466,
+  "reload_requirements": {
+    "requires_pullback_complete": true,
+    "requires_continuation_structure": true,
+    "requires_position_ok": true,
+    "requires_rearm": true,
+    "bypasses_acceleration_gate_only": true
+  },
+  "sample_role": {
+    "all_p34_scenarios": "DEV_SELECTION_ONLY",
+    "locked_p33": "DEV_REGRESSION_ONLY",
+    "formal_oos": "HOLD"
+  }
+}

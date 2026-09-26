@@ -1,0 +1,96 @@
+{
+  "name": "MP1_PIT_EVIDENCE_CONTRACT",
+  "version": "mp1-20260912",
+  "frozen_before_results": true,
+  "objective": "reconstruct_point_in_time_premise_evidence",
+  "mp1_is_not": [
+    "classifier",
+    "score",
+    "gate",
+    "threshold_search",
+    "strategy_optimization",
+    "live_decision_logic"
+  ],
+  "grants_entry_permission": false,
+  "execution_order_id": "",
+  "live": "DENIED",
+  "composite_score": "FORBIDDEN",
+  "enter_mp2": false,
+  "mp1r": "HOLD_UNTIL_MP1_PASS",
+  "anchors": {
+    "t_touch": "first_time_this_4h_edge_process_is_on_edge",
+    "t0": "first_native_mr_kernel_signal",
+    "t_eval": "t0_plus_horizon_ms"
+  },
+  "horizon_ms": 14400000,
+  "bar_ms": 180000,
+  "atr_lookback_bars": 14,
+  "band_lookback_bars": 80,
+  "windows_ms": {
+    "15m": 900000,
+    "30m": 1800000,
+    "60m": 3600000
+  },
+  "edge_thr_default": 0.005,
+  "reclaim_window": "t_touch_to_t0_inclusive",
+  "forbid_post_t0_reclaim_as_evidence": true,
+  "evidence_observed_at_max": "t0",
+  "outcome_uses_future": true,
+  "isolate_evidence_from_outcome": true,
+  "descriptive_deadzone_atr": 0.15,
+  "descriptive_labels_are_not_gates": true,
+  "burst_count_is_index_not_invalidity_threshold": true,
+  "beta_adjusted_residual": "NOT_IN_MP1",
+  "priority_domains": [
+    "BOUNDARY_MOTION",
+    "PRE_SIGNAL_RECLAIM",
+    "MARKET_SYNCHRONY"
+  ],
+  "incremental_domains": [
+    "LOCAL_STRUCTURE",
+    "RELATIVE_STRENGTH"
+  ],
+  "boundary_motion_states": [
+    "STABLE",
+    "DRIFTING_WITH_PRICE",
+    "DRIFTING_AGAINST_PRICE",
+    "INSUFFICIENT"
+  ],
+  "width_states": [
+    "EXPANDING",
+    "CONTRACTING",
+    "STEADY",
+    "INSUFFICIENT"
+  ],
+  "structure_states": [
+    "REJECTION",
+    "ACCEPTANCE",
+    "UNCLEAR",
+    "INSUFFICIENT"
+  ],
+  "quality": ["AVAILABLE", "PARTIAL", "NOT_EVALUABLE"],
+  "fill_missing_with_zero": false,
+  "long_short_sign": {
+    "LONG_MR": 1,
+    "SHORT_MR": -1,
+    "positive": "favorable_to_mean_reversion_premise"
+  },
+  "tables": [
+    "mr_premise_episode_v1",
+    "mr_premise_evidence_v1",
+    "mr_premise_outcome_v1"
+  ],
+  "mp1_pass": [
+    "episode_reconstruction_deterministic",
+    "all_evidence_strictly_pit_safe",
+    "five_domains_materially_reconstructed",
+    "long_short_symmetry_verified",
+    "missingness_explicit",
+    "outcome_generation_isolated_from_evidence",
+    "corpus_reproducible_from_frozen_inputs"
+  ],
+  "mp1_does_not_answer": "IS_THERE_EARLY_PREMISE_INFORMATION",
+  "next_if_pass": "MP1R",
+  "next_if_no_separation_at_t0": "MR_PREMISE_GATING = NO-EVIDENCE STOP",
+  "cannot_train_on_forward_regime": true
+}

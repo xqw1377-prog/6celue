@@ -76,8 +76,8 @@ def _dotenv_candidates() -> list[Path]:
     return out
 
 
-def _resolve_deepseek_api_key() -> str:
-    names = ("DEEPSEEK_API_KEY", "deepseek_API_KEY", "DeepSeek_API_KEY")
+def _resolve_anthropic_api_key() -> str:
+    names = ("ANTHROPIC_API_KEY", "anthropic_api_key", "Anthropic_API_Key")
     for name in names:
         v = str(os.getenv(name) or "").strip()
         if v:
@@ -90,24 +90,131 @@ def _resolve_deepseek_api_key() -> str:
     return ""
 
 
-def v8_deepseek_dispatch_model(task_type: str | None) -> str:
-    """按任务类型选择首选 DeepSeek 模型（与 hermes_chat_completion 分流一致）。"""
-    if (task_type or "").strip().upper() == "DEEP_AUDIT":
-        return "deepseek-v4-pro"
-    return "deepseek-v4-flash"
+def _resolve_bai_api_key() -> str:
+    names = ("BAI_API_KEY", "bai_api_key", "BAIAPIKEY")
+    for name in names:
+        v = str(os.getenv(name) or "").strip()
+        if v:
+            return v
+    for dotenv_path in _dotenv_candidates():
+        for name in names:
+            v = _read_dotenv_value(name, dotenv_path).strip()
+            if v:
+                return v
+    return ""
 
 
-def _deepseek_model_sequence(requested: str) -> list[str]:
-    """首选模型失败后依次尝试稳定版与 chat。"""
-    fallbacks = ["deepseek-v4", "deepseek-v4-preview", "deepseek-chat"]
+def _resolve_bai_base_url() -> str:
+    names = ("BAI_BASE_URL", "bai_base_url")
+    for name in names:
+        v = str(os.getenv(name) or "").strip()
+        if v:
+            return v
+    for dotenv_path in _dotenv_candidates():
+        for name in names:
+            v = _read_dotenv_value(name, dotenv_path).strip()
+            if v:
+                return v
+    return "https://api.b.ai/v1"
+
+
+def _resolve_deepseek_api_key() -> str:
+    names = ("DEEPSEEK_API_KEY", "deepseek_api_key")
+    for name in names:
+        v = str(os.getenv(name) or "").strip()
+        if v:
+            return v
+    for dotenv_path in _dotenv_candidates():
+        for name in names:
+            v = _read_dotenv_value(name, dotenv_path).strip()
+            if v:
+                return v
+    return ""
+
+
+def _resolve_deepseek_base_url() -> str:
+    names = ("DEEPSEEK_BASE_URL", "deepseek_base_url")
+    for name in names:
+        v = str(os.getenv(name) or "").strip()
+        if v:
+            raw = v
+            break
+    else:
+        raw = ""
+    for dotenv_path in _dotenv_candidates():
+        for name in names:
+            v = _read_dotenv_value(name, dotenv_path).strip()
+            if v:
+                raw = v
+                break
+        if raw:
+            break
+    if not raw:
+        raw = "https://api.deepseek.com/v1"
+    b = str(raw).strip().rstrip("/")
+    if b.endswith("api.deepseek.com") and (not b.endswith("/v1")):
+        b = b + "/v1"
+    return b
+
+
+def _resolve_openai_compat_api_key(explicit: str | None = None) -> str:
+    k0 = str(explicit or "").strip()
+    if k0:
+        return k0
+    dk = _resolve_deepseek_api_key()
+    if dk:
+        return dk
+    return _resolve_bai_api_key()
+
+
+def _resolve_openai_compat_base_url() -> str:
+    if _resolve_deepseek_api_key():
+        return _resolve_deepseek_base_url()
+    return _resolve_bai_base_url()
+
+
+def _resolve_hermes_model(task_type: str | None, explicit: str | None = None) -> str:
+    e = str(explicit or "").strip()
+    if e:
+        return e
+    for k in ("HERMES_LLM_MODEL", "V5_HERMES_LLM_MODEL", "HERMES_MODEL"):
+        v = str(os.getenv(k) or "").strip()
+        if v:
+            return v
+    _ = task_type
+    return "deepseek-v4-pro"
+
+
+def _model_sequence(requested: str) -> list[str]:
     out: list[str] = []
     r = str(requested or "").strip()
     if r:
         out.append(r)
-    for m in fallbacks:
-        if m not in out:
-            out.append(m)
+    fallback = str(os.getenv("HERMES_LLM_FALLBACK") or "").strip()
+    is_deepseek = bool(_resolve_deepseek_api_key())
+    if not fallback:
+        fallback = "deepseek-v4-flash" if is_deepseek else "claude-sonnet-4.6"
+    if is_deepseek and "claude" in fallback.lower():
+        fallback = ""
+    if fallback and fallback not in out:
+        out.append(fallback)
     return out
+
+
+def _join_url(base: str, path: str) -> str:
+    b = str(base or "").strip()
+    p = str(path or "").strip()
+    if not b:
+        return p
+    if b.endswith("/") and p.startswith("/"):
+        return b[:-1] + p
+    if (not b.endswith("/")) and (not p.startswith("/")):
+        return b + "/" + p
+    return b + p
+
+
+def v8_claude_dispatch_model(task_type: str | None) -> str:
+    return _resolve_hermes_model(task_type, explicit=None)
 
 
 def _ensure_proxy_from_dotenv() -> None:
@@ -131,20 +238,18 @@ def _hermes_apply_xibao_hint(result: dict[str, Any]) -> dict[str, Any]:
     detail = str(out.get("http_detail") or "")
     blob = f"{raw_err}\n{detail}"
 
-    if raw_err == "missing_deepseek_api_key":
-        hint = "【曦宝诊断】未找到 DeepSeek Key。请在 `.env` 配置 `DEEPSEEK_API_KEY`（或启动前注入环境变量）。"
-    elif raw_err == "deepseek_all_models_failed":
-        hint = "【曦宝诊断】DeepSeek 全部候选模型均不可用。请检查网络、代理、余额与模型名称是否在官方支持列表内。"
+    if raw_err == "missing_bai_api_key":
+        hint = "【曦宝诊断】未找到 Key。请配置 `BAI_API_KEY`（建议通过系统配置入口/安全存储注入，或启动前注入环境变量）。"
+    elif raw_err == "missing_anthropic_api_key":
+        hint = "【曦宝诊断】未找到 Claude Key。请配置 `ANTHROPIC_API_KEY`（建议通过系统配置入口/安全存储注入，或启动前注入环境变量）。"
+    elif raw_err in {"bai_all_models_failed", "openai_compat_all_models_failed", "anthropic_all_models_failed"}:
+        hint = "【曦宝诊断】大模型全部候选模型均不可用。请检查网络、代理、余额与模型名称是否可用。"
     elif "http_402" in raw_err or '"code":402' in detail or '"code": 402' in detail:
-        hint = "【曦宝诊断】余额或配额不足（402）。请检查 DeepSeek 控制台余额与套餐。"
+        hint = "【曦宝诊断】余额或配额不足（402）。请检查控制台余额与套餐。"
     elif "http_403" in raw_err or "403" in blob or "Terms Of Service" in detail or "TOS" in detail.upper():
-        hint = "【曦宝诊断】请求被拒绝（403）。常见原因：内容安全/策略限制、或 Key 权限不足；请检查 DeepSeek 控制台策略与 Key 范围。"
+        hint = "【曦宝诊断】请求被拒绝（403）。常见原因：内容安全/策略限制、或 Key 权限不足；请检查控制台策略与 Key 范围。"
     elif "http_404" in raw_err or "404" in blob or "No endpoints" in detail or "No allowed providers" in detail:
-        hint = (
-            "【曦宝诊断】模型不可用（404）。请确认 DeepSeek 官方文档中的 `model` 字段拼写；"
-            "分流：`DEEP_AUDIT`→`deepseek-v4-pro`，否则→`deepseek-v4-flash`，"
-            "之后依次 `deepseek-v4` → `deepseek-v4-preview` → `deepseek-chat`。"
-        )
+        hint = "【曦宝诊断】模型不可用（404）。请确认 `model` 字段拼写与账号权限。"
     elif "http_401" in raw_err or '"code":401' in detail:
         hint = "【曦宝诊断】鉴权失败（401）。请检查 API Key 是否有效、是否复制完整。"
     elif "http_429" in raw_err or '"code":429' in detail or "rate" in detail.lower():
@@ -327,55 +432,60 @@ def generate_daily_audit(
     return payload
 
 
-def hermes_chat_completion(
-    *,
+def _build_messages(
     user_prompt: str,
     system_prompt: str | None = None,
-    model: str = "",
-    task_type: str | None = None,
-    api_key: str | None = None,
-    timeout_sec: int = 120,
-) -> dict[str, Any]:
-    """Hermes LLM：DeepSeek 官方 OpenAI 兼容接口。
+    image_paths: list[str | Path] | None = None,
+    *,
+    for_anthropic: bool = False,
+) -> tuple[list[dict[str, Any]], str | None]:
+    """构建 messages 列表，支持可选的图片路径。
 
-    模型分流：task_type 为 DEEP_AUDIT 时首选 deepseek-v4-pro，否则首选 deepseek-v4-flash。
-    若 model 非空则覆盖上述分流，再按 _deepseek_model_sequence 回退。
+    Returns:
+        (messages, system_text): OpenAI 格式 messages 列表 + 分离的 system prompt（Anthropic 用）。
     """
-    _ensure_proxy_from_dotenv()
-    explicit = str(model or "").strip()
-    model0 = explicit if explicit else v8_deepseek_dispatch_model(task_type)
+    messages: list[dict[str, Any]] = []
+    system_text: str | None = str(system_prompt) if system_prompt else None
 
-    messages: list[dict[str, str]] = []
-    if system_prompt:
-        messages.append({"role": "system", "content": system_prompt})
-    messages.append({"role": "user", "content": user_prompt})
+    if image_paths:
+        user_content: list[dict[str, Any]] = [{"type": "text", "text": str(user_prompt or "")}]
+        for ip in image_paths:
+            try:
+                p = Path(ip)
+                b = p.read_bytes()
+                mt, _ = mimetypes.guess_type(str(p))
+                mime = str(mt or "image/png")
+                payload = base64.b64encode(b).decode("ascii")
+                if for_anthropic:
+                    user_content.append({"type": "image", "source": {"type": "base64", "media_type": mime, "data": payload}})
+                else:
+                    user_content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{payload}"}})
+            except Exception:
+                continue
+        if not for_anthropic and system_text:
+            messages.append({"role": "system", "content": system_text})
+        messages.append({"role": "user", "content": user_content})
+    else:
+        if not for_anthropic and system_text:
+            messages.append({"role": "system", "content": system_text})
+        messages.append({"role": "user", "content": str(user_prompt or "")})
 
-    key = str(api_key or _resolve_deepseek_api_key() or "").strip()
-    if not key:
-        return _hermes_apply_xibao_hint({"ok": False, "error": "missing_deepseek_api_key", "content": ""})
+    return messages, system_text
 
-    referer = (os.getenv("HERMES_DEEPSEEK_HTTP_REFERER") or "").strip()
-    if not referer:
-        for path in _dotenv_candidates():
-            referer = _read_dotenv_value("HERMES_DEEPSEEK_HTTP_REFERER", path).strip()
-            if referer:
-                break
-    if not referer:
-        referer = "http://localhost:5173"
-    title = (os.getenv("HERMES_DEEPSEEK_X_TITLE") or "").strip() or "V8_DeepSeek_Upgrade"
 
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {key}",
-        "HTTP-Referer": referer,
-        "X-Title": title,
-    }
-
+def _call_openai_compat(
+    messages: list[dict[str, Any]],
+    model0: str,
+    base_url: str,
+    headers: dict[str, str],
+    timeout_sec: int,
+) -> dict[str, Any]:
+    """调用 OpenAI 兼容接口，含多模型回退。"""
     last_err: dict[str, Any] = {"ok": False, "error": "unknown_error", "content": ""}
-    for mm in _deepseek_model_sequence(model0):
+    for mm in _model_sequence(model0):
         payload = {"model": mm, "messages": messages}
         req = urllib.request.Request(
-            url="https://api.deepseek.com/v1/chat/completions",
+            url=_join_url(base_url, "/chat/completions"),
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
             headers=headers,
             method="POST",
@@ -388,7 +498,7 @@ def hermes_chat_completion(
                 content = str((((data.get("choices") or [])[0] or {}).get("message") or {}).get("content") or "")
             except Exception:
                 content = ""
-            return {"ok": True, "error": "", "content": content, "raw": data, "model_used": mm, "backend": "deepseek"}
+            return {"ok": True, "error": "", "content": content, "raw": data, "model_used": mm, "backend": "openai_compat"}
         except urllib.error.HTTPError as e:
             detail = ""
             try:
@@ -404,19 +514,94 @@ def hermes_chat_completion(
         except Exception as e:
             last_err = {"ok": False, "error": str(e), "content": "", "model_used": mm}
             continue
-
-    return _hermes_apply_xibao_hint(
-        {**last_err, "error": "deepseek_all_models_failed", "http_detail": last_err.get("http_detail", "")}
-    )
+    return _hermes_apply_xibao_hint({**last_err, "error": "openai_compat_all_models_failed", "http_detail": last_err.get("http_detail", "")})
 
 
-def _encode_image_data_url(path: str | Path) -> str:
-    p = Path(path)
-    b = p.read_bytes()
-    mt, _ = mimetypes.guess_type(str(p))
-    mime = str(mt or "image/png")
-    payload = base64.b64encode(b).decode("ascii")
-    return f"data:{mime};base64,{payload}"
+def _call_anthropic(
+    messages: list[dict[str, Any]],
+    system_text: str | None,
+    model0: str,
+    headers: dict[str, str],
+    timeout_sec: int,
+) -> dict[str, Any]:
+    """调用 Anthropic API，含多模型回退。"""
+    last_err: dict[str, Any] = {"ok": False, "error": "unknown_error", "content": ""}
+    for mm in _model_sequence(model0):
+        payload2: dict[str, Any] = {
+            "model": mm,
+            "max_tokens": 1200,
+            "messages": messages,
+        }
+        if system_text:
+            payload2["system"] = system_text
+        req2 = urllib.request.Request(
+            url="https://api.anthropic.com/v1/messages",
+            data=json.dumps(payload2, ensure_ascii=False).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req2, timeout=timeout_sec) as resp:
+                body = resp.read().decode("utf-8", errors="replace")
+                data = json.loads(body)
+            try:
+                parts = data.get("content") or []
+                if isinstance(parts, list):
+                    content = "".join([str(p.get("text") or "") for p in parts if isinstance(p, dict)])
+                else:
+                    content = ""
+            except Exception:
+                content = ""
+            return {"ok": True, "error": "", "content": content, "raw": data, "model_used": mm, "backend": "anthropic"}
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = e.read().decode("utf-8", errors="replace")
+            except Exception:
+                detail = ""
+            last_err = {"ok": False, "error": f"http_{e.code}", "content": "", "http_detail": detail, "model_used": mm}
+            continue
+        except urllib.error.URLError as e:
+            reason = getattr(e, "reason", e)
+            last_err = {"ok": False, "error": f"url_error:{reason!s}", "content": "", "http_detail": "", "model_used": mm}
+            continue
+        except Exception as e:
+            last_err = {"ok": False, "error": str(e), "content": "", "model_used": mm}
+            continue
+    return _hermes_apply_xibao_hint({**last_err, "error": "anthropic_all_models_failed", "http_detail": last_err.get("http_detail", "")})
+
+
+def hermes_chat_completion(
+    *,
+    user_prompt: str,
+    system_prompt: str | None = None,
+    model: str = "",
+    task_type: str | None = None,
+    api_key: str | None = None,
+    timeout_sec: int = 120,
+    image_paths: list[str | Path] | None = None,
+) -> dict[str, Any]:
+    """Hermes LLM：默认走 BAI（OpenAI 兼容接口，模型 claude-sonnet-4.6），若未配置则回退 Anthropic。
+
+    支持可选的 image_paths 参数用于多模态调用。
+    """
+    _ensure_proxy_from_dotenv()
+    model0 = _resolve_hermes_model(task_type, explicit=str(model or ""))
+
+    key_oa = _resolve_openai_compat_api_key(api_key)
+    base_url = _resolve_openai_compat_base_url()
+    if key_oa:
+        messages, _ = _build_messages(user_prompt, system_prompt, image_paths, for_anthropic=False)
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {key_oa}"}
+        return _call_openai_compat(messages, model0, base_url, headers, timeout_sec)
+
+    key_anthropic = str(_resolve_anthropic_api_key() or "").strip()
+    if not key_anthropic:
+        return _hermes_apply_xibao_hint({"ok": False, "error": "missing_bai_api_key", "content": ""})
+
+    messages, system_text = _build_messages(user_prompt, system_prompt, image_paths, for_anthropic=True)
+    headers = {"Content-Type": "application/json", "x-api-key": key_anthropic, "anthropic-version": "2023-06-01"}
+    return _call_anthropic(messages, system_text, model0, headers, timeout_sec)
 
 
 def hermes_chat_completion_multimodal(
@@ -429,89 +614,27 @@ def hermes_chat_completion_multimodal(
     api_key: str | None = None,
     timeout_sec: int = 120,
 ) -> dict[str, Any]:
-    _ensure_proxy_from_dotenv()
-    explicit = str(model or "").strip()
-    model0 = explicit if explicit else v8_deepseek_dispatch_model(task_type)
-
-    user_content: list[dict[str, Any]] = [{"type": "text", "text": str(user_prompt or "")}]
-    for ip in image_paths or []:
-        try:
-            url = _encode_image_data_url(ip)
-        except Exception:
-            continue
-        user_content.append({"type": "image_url", "image_url": {"url": url}})
-
-    messages: list[dict[str, Any]] = []
-    if system_prompt:
-        messages.append({"role": "system", "content": str(system_prompt)})
-    messages.append({"role": "user", "content": user_content})
-
-    key = str(api_key or _resolve_deepseek_api_key() or "").strip()
-    if not key:
-        return _hermes_apply_xibao_hint({"ok": False, "error": "missing_deepseek_api_key", "content": ""})
-
-    referer = (os.getenv("HERMES_DEEPSEEK_HTTP_REFERER") or "").strip()
-    if not referer:
-        for path in _dotenv_candidates():
-            referer = _read_dotenv_value("HERMES_DEEPSEEK_HTTP_REFERER", path).strip()
-            if referer:
-                break
-    if not referer:
-        referer = "http://localhost:5173"
-    title = (os.getenv("HERMES_DEEPSEEK_X_TITLE") or "").strip() or "V8_DeepSeek_Upgrade"
-
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {key}",
-        "HTTP-Referer": referer,
-        "X-Title": title,
-    }
-
-    last_err: dict[str, Any] = {"ok": False, "error": "unknown_error", "content": ""}
-    for mm in _deepseek_model_sequence(model0):
-        payload = {"model": mm, "messages": messages}
-        req = urllib.request.Request(
-            url="https://api.deepseek.com/v1/chat/completions",
-            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-            headers=headers,
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
-                body = resp.read().decode("utf-8", errors="replace")
-                data = json.loads(body)
-            try:
-                content = str((((data.get("choices") or [])[0] or {}).get("message") or {}).get("content") or "")
-            except Exception:
-                content = ""
-            return {"ok": True, "error": "", "content": content, "raw": data, "model_used": mm, "backend": "deepseek"}
-        except urllib.error.HTTPError as e:
-            detail = ""
-            try:
-                detail = e.read().decode("utf-8", errors="replace")
-            except Exception:
-                detail = ""
-            last_err = {"ok": False, "error": f"http_{e.code}", "content": "", "http_detail": detail, "model_used": mm}
-            if int(e.code) in {400, 404}:
-                break
-            continue
-        except urllib.error.URLError as e:
-            reason = getattr(e, "reason", e)
-            last_err = {"ok": False, "error": f"url_error:{reason!s}", "content": "", "http_detail": "", "model_used": mm}
-            continue
-        except Exception as e:
-            last_err = {"ok": False, "error": str(e), "content": "", "model_used": mm}
-            continue
-
-    text_fallback = hermes_chat_completion(
+    """多模态 LLM 调用，委托给 hermes_chat_completion 的 image_paths 参数。"""
+    result = hermes_chat_completion(
         user_prompt=user_prompt,
         system_prompt=system_prompt,
-        model=model0,
+        model=model,
         task_type=task_type,
         api_key=api_key,
         timeout_sec=timeout_sec,
+        image_paths=image_paths,
     )
-    if not text_fallback.get("ok"):
-        return _hermes_apply_xibao_hint({**last_err, "error": "deepseek_all_models_failed", "http_detail": last_err.get("http_detail", "")})
-    return {**text_fallback, "multimodal_fallback": True}
+    if not result.get("ok") and result.get("backend") == "anthropic":
+        # Anthropic 多模态失败时回退纯文本
+        text_fallback = hermes_chat_completion(
+            user_prompt=user_prompt,
+            system_prompt=system_prompt,
+            model=model,
+            task_type=task_type,
+            api_key=api_key,
+            timeout_sec=timeout_sec,
+        )
+        if text_fallback.get("ok"):
+            return {**text_fallback, "multimodal_fallback": True}
+    return result
 

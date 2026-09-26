@@ -1,44 +1,66 @@
-# 6celue — 六币种 V4 策略 + 4年历史数据
+# 6celue_v5
 
-## 概述
+多币种均值回归量化交易系统（SPES）：23 币种，4H 边缘触发 + Ω 物理层 + 阶梯追踪退出。
 
-6 个币种的 V4 量化交易策略配置 + 4 年合约 3M K 线历史数据，供前端交易测试使用。
+## 启动入口（唯一）
 
-## 币种
+```bash
+# 启动交易（demo 模式，当前 .env 配置：V5_DEMO=1 LIVE_TRADING=true）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start_live14.ps1
 
-| 币种 | 配置文件 | ATR | Trail | WR% | MaxCL | 年化% | DD% |
-|------|---------|-----|-------|-----|-------|-------|-----|
-| BTC | `btc02_golden.json` | 15.0 | 0.7 | 50.4 | 8 | 457 | 16.6 |
-| ETH | `eth02_golden.json` | 12.0 | 0.5 | 57.2 | 8 | 637 | 16.2 |
-| SOL | `sol02_golden.json` | 12.0 | 0.5 | 59.6 | 6 | 670 | 9.5 |
-| BNB | `bnb02_golden.json` | 10.0 | 0.7 | 50.3 | 9 | 730 | 19.3 |
-| DOGE | `doge02_golden.json` | 10.0 | 0.7 | 52.5 | 9 | 853 | 14.2 |
-| XRP | `xrp02_golden.json` | 8.0 | 0.7 | 54.4 | 7 | 989 | 15.6 |
+# 重启（停后端+dashboard 再启动）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/restart_live14.ps1
 
-## 目录结构
-
-```
-config/strategies/    # V4 策略配置 JSON (6 个币种)
-data/                 # 4 年合约 3M K 线数据 (parquet, Git LFS)
+# 单独启动 dashboard
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start_dashboard.ps1
 ```
 
-## 成本模型
+**模式由 `.env` 控制：**
+- `V5_DEMO=1` + `LIVE_TRADING=true` → demo-fapi.binance.com（真实行情 + 虚拟资金）
+- `V5_TESTNET=1` + `LIVE_TRADING=true` → testnet.binancefuture.com（假行情）
+- 都不设 + `LIVE_TRADING=true` → 主网实盘（需主网 key）
+- `LIVE_TRADING=false` → dry_run（不发单）
 
-- Fee: 0.04%/side (Binance USDT-M taker)
-- Slippage: 0.02%/side
-- Round-trip: 0.12%
-- 已内嵌在回测引擎中
+## 三引擎（实盘真路径）
 
-## 数据说明
+| 引擎 | 模块 | 何时说话 |
+|------|------|----------|
+| 0 智能路由 | `engine/regime_router.py` | 先分类：RANGE→MR；STRONG_*→TREND；TRANSITION→都不开 |
+| 1 4H 反转 | `engine/trader.py` `V4LiveTrader` | 只在 RANGE 开仓，MR 仓走 MR 出场 |
+| 2 趋势续航 | `engine/trend_continuation_engine.py` | 只在 STRONG 开仓，TREND 原生离场优先 |
 
-- 时间范围: 2022-04-07 ~ 2026-04-06 (4 年)
-- K 线周期: 3 分钟
-- 每币种约 701,000 根 K 线
-- 数据格式: Parquet (通过 Git LFS 存储)
-- 列: open, high, low, close, volume, timestamp
+启动：`scripts/start_live14.ps1`（SHADOW/ENFORCE/TREND_OPENS=1，`V5_TREND_MIN_OMEGA=1.5`）。  
+回测三引擎：`python run_v5.py --coin BTC --triple-engine --skip-sync`。  
+旧 `strategy_chain` Dual Engine **仅离线**，不是 live 选择器。详见 `docs/spes_v6_regime_router.md`。
 
-## 回测参数
+## 核心架构
 
-- Risk: 5% (固定金额, 非复利)
-- 信号层: κ/Ω 引擎 (Ω∈[各币种区间])
-- 约束: WR >= 42%, MaxCL <= 12
+| 层 | 模块 | 职责 |
+|---|---|---|
+| 信号层 | `engine/trader.py` `engine/physics.py` | 4H边缘触发 + κ/Ω物理指标 |
+| 回测层 | `engine/backtest.py` | bt_v4（纯MR）/ bt_v4_ladder（阶梯追踪） |
+| 执行层 | `engine/live/agent.py` `engine/live/orchestrator.py` | 信号→下单→持仓→止损 |
+| 风控层 | `engine/global_risk_manager.py` | 保证金池分配 + confidence 缩放 |
+| 方向层 | `engine/alpha_override.py` | BTC 方向 advisory |
+
+## 常用工具
+
+| 用途 | 命令 |
+|---|---|
+| 回测单币 | `python run_v5.py --coin BTC` |
+| 数据同步 | `python fetch_coin_data.py --years 2` |
+| 健康检查 | `python scripts/health_check_live.py` |
+| 验证脚本 | `scripts/validation/` 目录 |
+
+## 策略配置
+
+- 生效配置：`config/strategies/*02_golden.json`（23 币）
+- demo 备份：`config/strategies_demo_backup/`（原始 omega/vol 参数，还原用）
+- 币种真源：`engine/coin_registry.py`
+
+## 运行态产物（state_live/）
+
+- `state.json` — 热状态快照
+- `trades.jsonl` / `signals.jsonl` — 交易与信号审计
+- `logs/live_*.out.log` — 实时日志
+- `open_allow_symbols.json` — 交易白名单（控制哪些币可开仓）

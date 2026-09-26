@@ -1,0 +1,37 @@
+{
+  "name": "MP1R_SEAL",
+  "version": "mp1r-seal-20260912",
+  "jq_step": "MP1R_DIAGNOSTIC",
+  "mp1r": "COMPLETE",
+  "primary_n_broken": 15986,
+  "primary_n_valid": 18689,
+  "domain_verdicts": {
+    "boundary_motion": "WEAK",
+    "pre_signal_reclaim": "WEAK",
+    "local_structure": "NO STABLE SEPARATION",
+    "market_synchrony": "WEAK",
+    "relative_strength": "NO STABLE SEPARATION"
+  },
+  "strongest_cliffs_delta": {
+    "rc.reclaim_fraction": -0.2507,
+    "sy.signed_market_ret_60m": -0.1904,
+    "bm.mid_move_60m_atr": -0.1691
+  },
+  "repeatable_min": 0.33,
+  "repeatable_fields": [],
+  "present_before_t0": ["sy.signed_market_ret_60m"],
+  "early_premise_information": "NO-EVIDENCE",
+  "mp2": "STOP",
+  "implement_abc_gate": false,
+  "threshold_search": false,
+  "combination_search": false,
+  "machine_learning": false,
+  "grants_entry_permission": false,
+  "live": "DENIED",
+  "production_authority": "P0_ONLY",
+  "program_closed": true,
+  "continue_mp2": "FORBIDDEN",
+  "weak_mean_shift_is_not_a_gate": true,
+  "digest": "7de1e5959083e9cbba25115caf9f0bfaf0026f224cb10365d65cfb496b7bac75",
+  "source": "analysis/mr_premise_mp1r_20260912/mp1r_audit.json"
+}

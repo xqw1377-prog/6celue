@@ -1,0 +1,100 @@
+{
+  "name": "MP0_MR_PREMISE_TRUTH_CONTRACT",
+  "version": "mp0-20260912",
+  "frozen_before_results": true,
+  "grants_entry_permission": false,
+  "execution_order_id": "",
+  "live": "DENIED",
+  "shadow_only": true,
+  "statistical_unit": "symbol_premise_episode_first_kernel_signal",
+  "forbidden_unit": "raw_kernel_signals_707005",
+  "mr_universe": "FROZEN_KERNEL_ALL_ELIGIBLE_NOT_FILLS_ONLY",
+  "forbid_regenerated_mr_universe": true,
+  "timing_validity": "INTRABAR_TIMING_NOT_HISTORICALLY_VALIDATED",
+  "replay_resolution": "3m",
+  "bar_ms": 180000,
+  "atr_lookback_bars": 14,
+  "horizon_ms": 14400000,
+  "episode_merge_gap_ms": 14400000,
+  "burst_window_ms": 3600000,
+  "burst_min_symbols": 2,
+  "burst_same_side": true,
+  "min_band_width_atr": 1.5,
+  "invalidation_atr": 1.0,
+  "reversion_target": "FROZEN_4H_MIDLINE",
+  "invalidation": "FROZEN_EDGE_PLUS_ATR",
+  "expansion_without_target_is_broken": true,
+  "native_salvage_cannot_rewrite_premise": true,
+  "sides_must_pass_separately": true,
+  "jq0_amendment_1": {
+    "research_only": true,
+    "may_train_mp_gates": false,
+    "must_validate_before_use": [
+      "MEAN_REVERTING_contains_valid_MR",
+      "DIRECTIONAL_corresponds_to_edge_expansion",
+      "CHOP_vs_TRANSITION_separable",
+      "episode_independence_and_coverage"
+    ]
+  },
+  "premise_path_outcomes": [
+    "REVERSION_VALID",
+    "PREMISE_BROKEN",
+    "MIXED",
+    "NOT_EVALUABLE"
+  ],
+  "native_strategy_outcomes": [
+    "HARMFUL_COUNTER_MR",
+    "BENEFICIAL_COUNTER_MR",
+    "MIXED_COUNTER_MR",
+    "NOT_EVALUABLE"
+  ],
+  "mp1_evidence_families": [
+    "MOVING_BOUNDARY",
+    "EDGE_RECLAIM",
+    "LOCAL_STRUCTURE",
+    "MARKET_SYNC",
+    "SYMBOL_RELATIVE_STRENGTH"
+  ],
+  "mp1_notes": {
+    "biased_is_risk_not_broken_alone": true,
+    "structure_must_be_visible_at_signal": true,
+    "no_composite_score": true
+  },
+  "mp2_candidate_gates": [
+    "MOVING_BOUNDARY",
+    "FAILED_EDGE_RECLAIM",
+    "SYNCHRONIZED_REPRICING"
+  ],
+  "mp2_evaluate": ["A", "B", "C", "A+B", "A+C", "B+C"],
+  "mp2_forbid_weight_search": true,
+  "capability_targets": {
+    "LONG": {
+      "harmful_MR_block_recall": 0.60,
+      "beneficial_MR_keep_rate": 0.70,
+      "premise_broken_precision": 0.70,
+      "first_harmful_signal_prevented": 0.60
+    },
+    "SHORT": {
+      "harmful_MR_block_recall": 0.60,
+      "beneficial_MR_keep_rate": 0.70,
+      "premise_broken_precision": 0.70,
+      "first_harmful_signal_prevented": 0.60
+    },
+    "portfolio": {
+      "must_report": [
+        "portfolio_burst_blocked",
+        "same_side_exposure_avoided",
+        "max_simultaneous_harmful_MR"
+      ],
+      "cannot_pass_by_block_all": true
+    }
+  },
+  "baselines": ["ALLOW_ALL", "BLOCK_ALL"],
+  "mr_premise_status": ["VALID", "WEAK", "BROKEN", "UNKNOWN"],
+  "action_table": "SHADOW_CANDIDATE_ONLY",
+  "cannot_prove": [
+    "portfolio_L3_is_not_this_trade_premise",
+    "native_pnl_does_not_prove_premise",
+    "forward_regime_not_validated"
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "diagnostic_version": "three-early-p38-coverage-lateness-v1-20260911",
+  "parent_p37": "three-early-p37-strength-persistence-v1-20260911",
+  "status": "COVERAGE_AND_LATENESS_DIAGNOSIS",
+  "parameter_changes": "HOLD",
+  "no_v0_v3_changes": true,
+  "validation_fold_already_consumed_by_p37": true,
+  "p38_descriptive_only": true,
+  "arm_policy": "HOLD",
+  "extension": "HOLD",
+  "formal_oos": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED",
+  "full_macro_coverage_gates": {
+    "TREND_UP": 10,
+    "TREND_DOWN": 10
+  },
+  "gap_dimensions": [
+    "core_pool",
+    "dynamic_breadth",
+    "structure",
+    "propagation",
+    "behavior",
+    "freshness"
+  ],
+  "late_attribution_tags": [
+    "PRESSURE_LATE",
+    "STRUCTURE_LATE",
+    "PROPAGATION_LATE",
+    "BEHAVIOR_LATE",
+    "PERSISTENCE_LATE",
+    "THRESHOLD_LATE",
+    "UPDATE_CADENCE_LATE"
+  ],
+  "selection_comparator_frozen_in_p37": {
+    "selection_margin": 0.05,
+    "decimal_precision": 3,
+    "comparison_operator": "rounded_delta_gt_margin",
+    "floating_tolerance": 1e-9
+  },
+  "split": {
+    "train_fraction": 0.70,
+    "max_evaluation_window_ms": 14400000
+  },
+  "next_steps_blocked_until": [
+    "FULL_FEATURE_MACRO_COVERAGE_PASS",
+    "DOWN_LATE_ATTRIBUTION_ROOT_CAUSE"
+  ]
+}

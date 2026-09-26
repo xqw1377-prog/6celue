@@ -33,45 +33,14 @@ from statistics import mean
 import numpy as np
 import polars as pl
 
-from engine.backtest import bt_v4, bt_v4_trader_parity, bt_v4_trader_parity_trace, gen_signals, gen_edge_touch_signals, filter_signals_post_vpe, precompute, calc_metrics, vpe_filter_signals
+from engine.backtest import bt_v4, bt_v4_trader_parity, bt_v4_trader_parity_trace, bt_triple_engine, gen_signals, gen_edge_touch_signals, filter_signals_post_vpe, precompute, calc_metrics, vpe_filter_signals
+from engine.coin_registry import COIN_MAP
 from engine.dynamic_universe import build_daily_top_n_universe, filter_signals_by_daily_universe
 from fetch_coin_data import sync_backtest_data
 
 ROOT = Path(__file__).resolve().parent
 
-# 币种 -> config 文件 + 数据文件
-COIN_MAP = {
-    "BTC":  ("btc02_golden.json",  "btc_futures_3m_4y.parquet"),
-    "ETH":  ("eth02_golden.json",  "eth_futures_3m_4y.parquet"),
-    "SOL":  ("sol02_golden.json",  "sol_futures_3m_4y.parquet"),
-    "BNB":  ("bnb02_golden.json",  "bnb_futures_3m_4y.parquet"),
-    "DOGE": ("doge02_golden.json", "doge_futures_3m_4y.parquet"),
-    "XRP":  ("xrp02_golden.json",  "xrp_futures_3m_4y.parquet"),
-    "ADA":  ("ada02_golden.json",  "ada_futures_3m_4y.parquet"),
-    "LINK": ("link02_golden.json", "link_futures_3m_4y.parquet"),
-    "LTC":  ("ltc02_golden.json",  "ltc_futures_3m_4y.parquet"),
-    "ZEC":  ("zec02_golden.json",  "zec_futures_3m_4y.parquet"),
-    "ENJ":  ("enj02_golden.json",  "enj_futures_3m_4y.parquet"),
-    "AVAX": ("avax02_golden.json", "avax_futures_3m_4y.parquet"),
-    "TAO":  ("tao02_golden.json",  "tao_futures_3m_4y.parquet"),
-    "AAVE": ("aave02_golden.json", "aave_futures_3m_4y.parquet"),
-    "WLD":  ("wld02_golden.json",  "wld_futures_3m_4y.parquet"),
-    "NEAR": ("near02_golden.json", "near_futures_3m_4y.parquet"),
-    "SUI":  ("sui02_golden.json",  "sui_futures_3m_4y.parquet"),
-    "BCH":  ("bch02_golden.json",  "bch_futures_3m_4y.parquet"),
-    "OP":   ("op02_golden.json",   "op_futures_3m_4y.parquet"),
-    "ATOM": ("atom02_golden.json", "atom_futures_3m_4y.parquet"),
-    "FET":  ("fet02_golden.json",  "fet_futures_3m_4y.parquet"),
-    "XLM":  ("xlm02_golden.json",  "xlm_futures_3m_4y.parquet"),
-    "XMR":  ("xmr02_golden.json",  "xmr_futures_3m_4y.parquet"),
-    "DASH": ("dash02_golden.json", "dash_futures_3m_4y.parquet"),
-    "ENA":  ("ena02_golden.json",  "ena_futures_3m_4y.parquet"),
-    "HYPE": ("hype02_golden.json", "hype_futures_3m_4y.parquet"),
-    "ORDI": ("ordi02_golden.json", "ordi_futures_3m_4y.parquet"),
-    "RENDER": ("render02_golden.json", "render_futures_3m_4y.parquet"),
-    "TIA":  ("tia02_golden.json",  "tia_futures_3m_4y.parquet"),
-}
-
+# COIN_MAP: see engine/coin_registry.py (single source of truth)
 
 def load_config(coin: str) -> dict:
     cfg_file = ROOT / "config" / "strategies" / COIN_MAP[coin][0]
@@ -89,13 +58,26 @@ def load_data(coin: str) -> pl.DataFrame:
     if df is None:
         data_file = ROOT / "data" / COIN_MAP[coin][1]
         if not data_file.exists():
-            raise FileNotFoundError(f"数据文件不存在: {data_file}")
+            alt = str(COIN_MAP[coin][1]).replace("_4y.parquet", "_2y.parquet")
+            alt_file = ROOT / "data" / alt
+            if alt != COIN_MAP[coin][1] and alt_file.exists():
+                data_file = alt_file
+            else:
+                raise FileNotFoundError(f"数据文件不存在: {data_file}")
         df = pl.read_parquet(data_file)
 
     start_ms = _parse_ts_ms_env("BACKTEST_START_TS_MS", "BACKTEST_START_DATE", is_end=False)
     end_excl_ms = _parse_ts_ms_env("BACKTEST_END_TS_MS", "BACKTEST_END_DATE", is_end=True)
     if start_ms is not None:
-        df = df.filter(pl.col("timestamp") >= int(start_ms))
+        warmup_bars = 480
+        try:
+            extra = int(float(os.environ.get("V5_HTF_WARMUP_BARS", "0") or 0))
+        except (TypeError, ValueError):
+            extra = 0
+        if extra > 0:
+            warmup_bars = max(warmup_bars, extra)
+        warmup_ms = int(warmup_bars) * 180000
+        df = df.filter(pl.col("timestamp") >= int(start_ms) - warmup_ms)
     if end_excl_ms is not None:
         df = df.filter(pl.col("timestamp") < int(end_excl_ms))
     return df
@@ -109,7 +91,7 @@ def _parse_ts_ms_env(ms_key: str, date_key: str, *, is_end: bool) -> int | None:
         except ValueError:
             ms_val = None
         if ms_val is not None:
-            return ms_val + (1 if is_end else 0)
+            return ms_val
 
     date_raw = os.environ.get(date_key)
     if date_raw is None or str(date_raw).strip() == "":
@@ -129,7 +111,7 @@ def _parse_ts_ms_env(ms_key: str, date_key: str, *, is_end: bool) -> int | None:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     if is_end:
-        return int(dt.timestamp() * 1000) + 1
+        return int(dt.timestamp() * 1000)
     return int(dt.timestamp() * 1000)
 
 
@@ -178,6 +160,11 @@ def _load_data_from_replay_feed(coin: str, replay_feed_path: str) -> pl.DataFram
                 ts = obj.get("ts")
             if ts is None:
                 ts = obj.get("t")
+            if ts is None:
+                ts = obj.get("kline_start_ms")
+            if ts is None:
+                raw = obj.get("raw_payload") if isinstance(obj.get("raw_payload"), dict) else {}
+                ts = raw.get("timestamp") if isinstance(raw, dict) else None
             if ts is None:
                 continue
             try:
@@ -364,6 +351,7 @@ def run_coin(
     universe_diag_by_date: dict[str, list] | None = None,
     cfg: dict | None = None,
     precomputed: tuple[pl.DataFrame, dict] | None = None,
+    triple_engine: bool | None = None,
 ) -> dict | None:
     """运行单个币种的 V5 回测, 返回指标 dict。
 
@@ -387,6 +375,17 @@ def run_coin(
     sig = cfg["signal"]
     ex = cfg.get("exit_rules") or cfg.get("exit") or {}
     risk_cfg = cfg.get("risk") or {}
+
+    vpe_profile = cfg.get("vpe_profile") or {}
+    offline_env = cfg.get("offline_env") or {}
+    prev_env: dict[str, str | None] = {}
+    for key, value in vpe_profile.items():
+        prev_env[key] = os.environ.get(key)
+        os.environ[key] = str(value)
+    for key, value in offline_env.items():
+        if key not in prev_env:
+            prev_env[key] = os.environ.get(key)
+        os.environ[key] = str(value)
 
     # 信号层参数
     omega_low = sig["omega_range"][0]
@@ -444,16 +443,6 @@ def run_coin(
 
     # 成本
     cost_per_side = cfg["cost_model"]["total_per_side"]
-    vpe_profile = cfg.get("vpe_profile") or {}
-    offline_env = cfg.get("offline_env") or {}
-    prev_env: dict[str, str | None] = {}
-    for key, value in vpe_profile.items():
-        prev_env[key] = os.environ.get(key)
-        os.environ[key] = str(value)
-    for key, value in offline_env.items():
-        if key not in prev_env:
-            prev_env[key] = os.environ.get(key)
-        os.environ[key] = str(value)
 
     try:
         # 加载数据 + 预计算指标
@@ -468,8 +457,7 @@ def run_coin(
 
             ind = precompute(df)
 
-        # 生成信号
-        use_kf = sig["kappa_direction_filter"]
+        # 生成信号（use_kf 已在第386行读取，此处不再重复赋值以防误导）
         use_af = sig.get("adx_filter", False)
         sig_r, sig_s = gen_edge_touch_signals(
             ind["h_max_4h"], ind["l_min_4h"], ind["c"], edge_thr,
@@ -491,17 +479,63 @@ def run_coin(
             )
             universe_diag["enabled"] = 1
 
+        use_triple = triple_engine
+        if use_triple is None:
+            use_triple = str(os.environ.get("V5_BT_TRIPLE_ENGINE", "0") or "0").strip().lower() in {"1", "true", "yes", "y", "on"}
+
+        if use_triple:
+            if precomputed is None:
+                df = load_data(coin)
+                n_bars = len(df)
+                years = n_bars / (365.25 * 24 * 20)
+            else:
+                df, ind = precomputed
+                n_bars = len(df)
+                years = n_bars / (365.25 * 24 * 20)
+            prs, trade_trace = bt_triple_engine(df, str(cfg_path), coin=coin)
+            m = calc_metrics(prs, years, risk_pct)
+            elapsed = time.time() - t0
+            if verbose and m:
+                print(f"\n{'='*50} {coin} triple-engine {'='*50}")
+                print(f"  K线: {n_bars:,} | 年数: {years:.2f} | trades: {len(prs)} | 耗时: {elapsed:.1f}s")
+                print(f"  交易/年: {m['n_yr']:>7.1f} | avg_R: {m['avg_R']:.4f} | WR: {m['wr']*100:.1f}%")
+            if m:
+                m["years"] = float(years)
+                m["engine"] = "triple"
+                srcs = {}
+                for tr in trade_trace:
+                    k = str(tr.get("engine_source") or "?")
+                    srcs[k] = srcs.get(k, 0) + 1
+                m["engine_source_counts"] = srcs
+            return m
+
         # 运行回测
         trace_path: Path | None = None
-        if _parity_trace_dir() is not None:
-            prs, trade_trace = bt_v4_trader_parity_trace(
+        eval_from_raw = str(os.environ.get("_BACKTEST_EVAL_FROM_MS") or "").strip()
+        eval_until_raw = str(os.environ.get("_BACKTEST_EVAL_UNTIL_EXCL_MS") or "").strip()
+        use_eval_slice = bool(eval_from_raw or eval_until_raw)
+
+        if use_eval_slice or _parity_trace_dir() is not None:
+            prs_arr, trade_trace = bt_v4_trader_parity_trace(
                 df,
                 str(cfg_path),
                 sig_r,
                 sig_s,
                 coin=coin,
             )
-            trace_path = _write_parity_trace(coin, cfg_path, trade_trace)
+            prs = prs_arr
+            if _parity_trace_dir() is not None:
+                trace_path = _write_parity_trace(coin, cfg_path, trade_trace)
+            if use_eval_slice:
+                efv = int(float(eval_from_raw)) if eval_from_raw else -(10**18)
+                euv = int(float(eval_until_raw)) if eval_until_raw else (10**18)
+                filt_trades = [t for t in trade_trace if efv <= int(t.get("entry_ts", 0) or 0) < euv]
+                prs = np.asarray([float(t.get("pnl_r", 0.0) or 0.0) for t in filt_trades], dtype=np.float64)
+                ts_arr = df["timestamp"].to_numpy().astype(np.int64)
+                lo = efv if eval_from_raw else int(ts_arr.min())
+                hi = euv if eval_until_raw else int(ts_arr.max()) + 1
+                eval_bars = int(np.sum((ts_arr >= lo) & (ts_arr < hi)))
+                years = max(eval_bars, 1) / (365.25 * 24 * 20)
         else:
             prs = bt_v4_trader_parity(
                 df,
@@ -646,9 +680,12 @@ def main():
     parser.add_argument("--export-universe-diag", type=str, default="", help="Export daily universe ranking diagnostics to a JSON file")
     parser.add_argument("--topn-scan", type=str, default="", help="Run comma-separated Dynamic Universe scan values, e.g. 8,10,12,14")
     parser.add_argument("--replay-feed", type=str, default="", help="Replay feed path (jsonl file or directory)")
+    parser.add_argument("--triple-engine", action="store_true", help="Run router + MR + TREND continuation backtest")
     args = parser.parse_args()
 
     coins = [c.upper() for c in args.coin] if args.coin else list(COIN_MAP.keys())
+    if args.triple_engine or str(os.environ.get("V5_BT_TRIPLE_ENGINE", "0") or "0").strip().lower() in {"1", "true", "yes", "y", "on"}:
+        os.environ["V5_BT_TRIPLE_ENGINE"] = "1"
 
     print("=" * 110)
     print("  V5 六币种回测引擎 — 多维精调优化 (出场4D + 信号5D + confirm/maxhold)")

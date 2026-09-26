@@ -2,21 +2,93 @@
 Global Risk Manager V2 - 动态保证金分配器
 
 核心逻辑：
-1. 总池子 = 钱包 × 50%
-2. 已用保证金 = 所有持仓的保证金总和
-3. 可用 = 总池子 - 已用
-4. 每币预算 = 可用 / (24 - 已持仓数)
-5. 信心加权：S级×1.5, A级×1.0, B级×0.6
+1. 基础池 = 钱包 × V5_OPEN_BUDGET_RATIO（默认 50%）
+2. 全仓 ROI ≥ 20% 时，可向钱包借支：借支上限 = 未实现收益额 × 50%（且不超过池外余额）
+3. 有效池 = 基础池 + 借支；可用 = 有效池 - 已用保证金
+4. 每币预算 = 可用 / 剩余坑位
+5. 信心加权：S/A/B
 6. 单笔不能超过可用的80%（防止一单抽干）
 """
 
 from __future__ import annotations
 import logging
+import math
 import os
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from engine.exception_tracker import EXCEPTION_LOG
 
 logger = logging.getLogger(__name__)
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, str(default)) or default)
+    except Exception:
+        return float(default)
+
+
+def open_budget_ratio() -> float:
+    """基础开仓资金池占钱包比例（默认 50%）。"""
+    v = _env_float("V5_OPEN_BUDGET_RATIO", 0.5)
+    if v <= 0 or v > 1.0:
+        return 0.5
+    return float(v)
+
+
+def profit_borrow_roi_threshold() -> float:
+    """触发借支的全仓收益率阈值（默认 20%）。"""
+    v = _env_float("V5_PROFIT_BORROW_ROI", 0.20)
+    return float(max(0.0, min(5.0, v)))
+
+
+def profit_borrow_ratio() -> float:
+    """借支占未实现收益额的比例上限（默认 50%）。"""
+    v = _env_float("V5_PROFIT_BORROW_RATIO", 0.50)
+    return float(max(0.0, min(1.0, v)))
+
+
+def calc_effective_margin_pool(
+    wallet_balance: float,
+    active_positions: Sequence["CoinPosition"] | None = None,
+    *,
+    wallet_ratio: float | None = None,
+    used_margin: float | None = None,
+    unrealized_pnl: float | None = None,
+) -> Tuple[float, float, float, float, float]:
+    """
+    计算有效保证金池。
+
+    Returns:
+        (effective_pool, base_pool, borrow_amount, portfolio_roi, total_upnl)
+    """
+    wallet = max(0.0, float(wallet_balance or 0.0))
+    wr = float(open_budget_ratio() if wallet_ratio is None else wallet_ratio)
+    if wr <= 0 or wr > 1.0:
+        wr = 0.5
+    base_pool = wallet * wr
+
+    positions = list(active_positions or [])
+    if used_margin is None:
+        used = sum(max(0.0, float(getattr(p, "margin", 0.0) or 0.0)) for p in positions)
+    else:
+        used = max(0.0, float(used_margin or 0.0))
+
+    if unrealized_pnl is None:
+        upnl = sum(float(getattr(p, "unrealized_pnl", 0.0) or 0.0) for p in positions)
+    else:
+        upnl = float(unrealized_pnl or 0.0)
+
+    roi = (upnl / used) if used > 1e-12 else 0.0
+    borrow = 0.0
+    thr = profit_borrow_roi_threshold()
+    br = profit_borrow_ratio()
+    if roi >= thr and upnl > 0:
+        outside = max(0.0, wallet - base_pool)
+        borrow = min(float(upnl) * br, outside)
+
+    return float(base_pool + borrow), float(base_pool), float(borrow), float(roi), float(upnl)
 
 TIER_RANK = {"B": 1, "A": 2, "S": 3}
 
@@ -143,6 +215,7 @@ class CoinPosition:
     omega: float         # 信号强度
     tier: str            # S/A/B
     pnl_r: float = 0.0
+    unrealized_pnl: float = 0.0
     entry_price: float = 0.0
     trend_score: float = 0.0
     alignment_score: float = 0.0
@@ -187,8 +260,8 @@ class RiskCheckResult:
 class MarginAllocator:
     """动态保证金分配器"""
     
-    def __init__(self, wallet_ratio: float = 0.5, total_slots: int = 24):
-        self.wallet_ratio = wallet_ratio      # 50%限制
+    def __init__(self, wallet_ratio: float | None = None, total_slots: int = 24):
+        self.wallet_ratio = float(open_budget_ratio() if wallet_ratio is None else wallet_ratio)
         self.total_slots = total_slots        # 交易池币种数（用于均分可用保证金）
     
     def calculate(
@@ -198,7 +271,7 @@ class MarginAllocator:
         confidence_level: str,
         grade_margin_mult: float = 1.0,
         target_notional: float = 0,
-        max_leverage: int = 60
+        max_leverage: int = 50
     ) -> RiskCheckResult:
         """
         计算下一笔单子该给多少保证金
@@ -210,8 +283,12 @@ class MarginAllocator:
             target_notional: 目标名义价值
             max_leverage: 最大杠杆
         """
-        # 1. 计算总池子
-        total_pool = wallet_balance * self.wallet_ratio
+        # 1. 有效池 = 基础池(钱包×预算比) + 收益借支(全仓ROI达标时)
+        total_pool, base_pool, borrow_amt, port_roi, port_upnl = calc_effective_margin_pool(
+            wallet_balance,
+            active_positions,
+            wallet_ratio=self.wallet_ratio,
+        )
         
         # 2. 计算当前已用保证金（实打实的占用）
         used_margin = sum(pos.margin for pos in active_positions)
@@ -225,7 +302,10 @@ class MarginAllocator:
                 notional=0, leverage=0, margin=0,
                 total_notional=0, total_margin=used_margin,
                 available_margin=0, per_coin_budget=0,
-                reason=f"保证金池已干: Pool={total_pool:.1f}, Used={used_margin:.1f}",
+                reason=(
+                    f"保证金池已干: Pool={total_pool:.1f}(base={base_pool:.1f}+borrow={borrow_amt:.1f}), "
+                    f"Used={used_margin:.1f}, ROI={port_roi*100:.1f}%, uPnL={port_upnl:.1f}"
+                ),
                 tier=confidence_level
             )
         
@@ -300,7 +380,10 @@ class MarginAllocator:
             total_margin=used_margin + margin,
             available_margin=available_margin - margin,
             per_coin_budget=per_coin_budget,
-            reason=f"通过: Pool={total_pool:.0f}, Used={used_margin:.0f}, Budget={per_coin_budget:.1f}U",
+            reason=(
+                f"通过: Pool={total_pool:.0f}(base={base_pool:.0f}+borrow={borrow_amt:.0f}), "
+                f"Used={used_margin:.0f}, Budget={per_coin_budget:.1f}U, ROI={port_roi*100:.1f}%"
+            ),
             tier=confidence_level
         )
 
@@ -314,22 +397,50 @@ class GlobalRiskManager:
     OMEGA_A = 1.25
     SINGLE_MARGIN_MAX = 180.0
     SINGLE_NOTIONAL_MAX = 10000.0
-    MAX_LEVERAGE = 60.0
+    MAX_LEVERAGE = 50.0
     BASE_SHARE = 4200.0
+    SIZE_SCALE_REF_WALLET = 1000.0
+    SIZE_SCALE_EXP = 0.38
+    SIZE_SCALE_CAP = 2.0
     
     TIER_MULT = {"S": 1.0, "A": 0.9, "B": 0.8}
     TIER_NOTIONAL_CAP = {"S": 10000.0, "A": 8000.0, "B": 4200.0}
     TIER_MARGIN_CAP = {"S": 180.0, "A": 140.0, "B": 70.0}
-    TIER_LEVERAGE_CAP = {"S": 60.0, "A": 50.0, "B": 40.0}
+    TIER_LEVERAGE_CAP = {"S": 50.0, "A": 50.0, "B": 50.0}
     VOL_ADJ_MIN = 0.8
     VOL_ADJ_MAX = 1.2
     TARGET_ATR_PCT = 0.015
     
-    def __init__(self, *, wallet_ratio: float = 0.5, total_slots: int = 24):
+    def __init__(self, *, wallet_ratio: float | None = None, total_slots: int = 24):
         self.wallet_balance: float = 0.0
         self._positions: Dict[str, CoinPosition] = {}
         self._atr_4h: Dict[str, float] = {}
-        self._allocator = MarginAllocator(wallet_ratio=float(wallet_ratio or 0.5), total_slots=int(total_slots or 24))
+        wr = float(open_budget_ratio() if wallet_ratio is None else wallet_ratio)
+        self._allocator = MarginAllocator(wallet_ratio=wr, total_slots=int(total_slots or 24))
+        # Symbol Confidence: 从 forward test 派生的数据驱动仓位缩放
+        # key=base_symbol(如"BTC"), value=risk_weight(0.4~1.0). 默认1.0(全权).
+        self._symbol_confidence: Dict[str, float] = {}
+
+    def set_symbol_confidence(self, base_symbol: str, risk_weight: float) -> None:
+        """设置单币的 confidence risk_weight (0.4~1.0). 供 Capital Topology 联动."""
+        bs = str(base_symbol or "").replace("USDT", "").upper()
+        rw = float(risk_weight)
+        if rw < 0.1:
+            rw = 0.1
+        if rw > 1.0:
+            rw = 1.0
+        self._symbol_confidence[bs] = rw
+        logger.info(f"[GRM] symbol_confidence {bs} = {rw:.2f}")
+
+    def load_symbol_confidence(self, confidence_map: Dict[str, float]) -> None:
+        """批量加载 {base_symbol: risk_weight}. 来源: symbol_confidence.py 输出."""
+        for sym, rw in (confidence_map or {}).items():
+            self.set_symbol_confidence(sym, rw)
+
+    def get_symbol_confidence_mult(self, symbol: str) -> float:
+        """获取单币的 confidence 乘数 (默认1.0)."""
+        bs = str(symbol or "").replace("USDT", "").upper()
+        return float(self._symbol_confidence.get(bs, 1.0))
 
     def set_total_slots(self, total_slots: int) -> None:
         ts = int(total_slots or 0)
@@ -339,10 +450,70 @@ class GlobalRiskManager:
     
     def update_wallet_balance(self, balance: float) -> None:
         self.wallet_balance = max(0, balance)
+
+    def _calc_size_scale(self) -> float:
+        wallet0 = float(self.wallet_balance or 0.0)
+        ref_wallet0 = float(self.SIZE_SCALE_REF_WALLET or 1000.0)
+        if wallet0 <= 0 or ref_wallet0 <= 0:
+            return 1.0
+        try:
+            scale = (wallet0 / ref_wallet0) ** float(self.SIZE_SCALE_EXP or 0.0)
+        except Exception:
+            scale = 1.0
+        cap = float(self.SIZE_SCALE_CAP or 1.0)
+        if cap <= 1.0:
+            cap = 1.0
+        return float(max(1.0, min(cap, float(scale))))
+
+    def _wallet_structure_scale(self) -> float:
+        """Scale ANCHOR/TACTICAL structure floors for wallets below reference (7000U)."""
+        en = str(os.environ.get("V5_GRM_WALLET_SCALE_ENABLE", "1") or "1").strip().lower()
+        if en in {"0", "false", "no", "off"}:
+            return 1.0
+        w = float(self.wallet_balance or 0.0)
+        try:
+            ref = float(os.environ.get("V5_GRM_WALLET_SCALE_REF", "7000") or 7000)
+        except (TypeError, ValueError):
+            ref = 7000.0
+        try:
+            min_scale = float(os.environ.get("V5_GRM_WALLET_SCALE_MIN", "0.12") or 0.12)
+        except (TypeError, ValueError):
+            min_scale = 0.12
+        min_scale = max(0.05, min(1.0, min_scale))
+        if w <= 0 or ref <= 0:
+            return min_scale
+        return max(min_scale, min(1.0, w / ref))
     
     @property
     def total_margin_budget(self) -> float:
-        return self.wallet_balance * self._allocator.wallet_ratio
+        effective, _, _, _, _ = calc_effective_margin_pool(
+            self.wallet_balance,
+            list(self._positions.values()),
+            wallet_ratio=self._allocator.wallet_ratio,
+        )
+        return float(effective)
+
+    @property
+    def base_margin_budget(self) -> float:
+        return float(max(0.0, self.wallet_balance) * float(self._allocator.wallet_ratio))
+
+    @property
+    def profit_borrow_amount(self) -> float:
+        _, _, borrow, _, _ = calc_effective_margin_pool(
+            self.wallet_balance,
+            list(self._positions.values()),
+            wallet_ratio=self._allocator.wallet_ratio,
+        )
+        return float(borrow)
+
+    @property
+    def portfolio_roi(self) -> float:
+        _, _, _, roi, _ = calc_effective_margin_pool(
+            self.wallet_balance,
+            list(self._positions.values()),
+            wallet_ratio=self._allocator.wallet_ratio,
+        )
+        return float(roi)
     
     @property
     def used_margin(self) -> float:
@@ -426,12 +597,18 @@ class GlobalRiskManager:
     
     def update_atr(self, symbol: str, atr: float) -> None:
         self._atr_4h[symbol] = atr
-    
-    def calc_vol_adj(self, symbol: str, price: float) -> float:
+
+    def calc_atr_pct(self, symbol: str, price: float) -> float:
         atr = self._atr_4h.get(symbol, 0.0)
         if atr <= 0 or price <= 0:
-            return 1.0
+            return 0.0
         atr_pct = atr / price
+        if atr_pct <= 0:
+            return 0.0
+        return float(atr_pct)
+    
+    def calc_vol_adj(self, symbol: str, price: float) -> float:
+        atr_pct = self.calc_atr_pct(symbol, price)
         if atr_pct <= 0:
             return 1.0
         vol_adj = self.TARGET_ATR_PCT / atr_pct
@@ -470,25 +647,47 @@ class GlobalRiskManager:
         grade_cap_mult = self.get_grade_cap_mult(quality_grade)
         grade_margin_mult = self.get_grade_margin_mult(quality_grade)
         grade_leverage_mult = self.get_grade_leverage_mult(quality_grade)
+        # Symbol Confidence: 数据驱动的独立缩放 (forward test 派生, 叠加在 grade 之上)
+        confidence_mult = self.get_symbol_confidence_mult(symbol)
+        # 合并 grade + confidence 为最终 margin 缩放
+        grade_margin_mult = float(grade_margin_mult) * float(confidence_mult)
         tier_mult = self.get_tier_mult(tier)
         vol_adj = self.calc_vol_adj(symbol, price)
+        atr_pct = self.calc_atr_pct(symbol, price)
         omega_adj = self.calc_omega_size_factor(omega, tier)
         
-        target_notional = self.BASE_SHARE * tier_mult * vol_adj * omega_adj * structure.target_mult
+        size_scale = float(self._calc_size_scale())
+        wallet_struct_scale = float(self._wallet_structure_scale())
+        struct_scale = size_scale * wallet_struct_scale
+        base_share = float(self.BASE_SHARE) * size_scale
+        target_notional = base_share * tier_mult * vol_adj * omega_adj * structure.target_mult
         target_notional *= grade_target_mult
         target_notional *= max(0.1, float(overlay.notional_scale or 1.0))
-        structure_notional_floor = float(structure.notional_floor.get(tier, 0.0) or 0.0) * grade_floor_mult
-        structure_notional_cap = float(structure.notional_cap.get(tier, self.SINGLE_NOTIONAL_MAX) or self.SINGLE_NOTIONAL_MAX) * grade_cap_mult
+        structure_notional_floor = float(structure.notional_floor.get(tier, 0.0) or 0.0) * grade_floor_mult * struct_scale
+        structure_notional_cap = float(structure.notional_cap.get(tier, self.SINGLE_NOTIONAL_MAX) or self.SINGLE_NOTIONAL_MAX) * grade_cap_mult * struct_scale
         if tier == "S":
             target_notional = structure_notional_cap
         else:
             target_notional = max(target_notional, structure_notional_floor)
-            target_notional = min(target_notional, self.get_tier_notional_cap(tier), structure_notional_cap, self.SINGLE_NOTIONAL_MAX)
+            target_notional = min(target_notional, self.get_tier_notional_cap(tier) * size_scale, structure_notional_cap, self.SINGLE_NOTIONAL_MAX)
         leverage_cap_limit = min(
             self.MAX_LEVERAGE,
             self.get_tier_leverage_cap(tier) * max(0.1, float(overlay.leverage_cap_scale or 1.0)),
             float(structure.leverage_cap.get(tier, self.MAX_LEVERAGE) or self.MAX_LEVERAGE) * grade_leverage_mult,
         )
+        try:
+            lev_target = float(os.environ.get("V5_GRM_ATR_LEVERAGE_TARGET_PCT", str(self.TARGET_ATR_PCT)) or self.TARGET_ATR_PCT)
+        except Exception:
+            lev_target = float(self.TARGET_ATR_PCT)
+        try:
+            lev_min_scale = float(os.environ.get("V5_GRM_ATR_LEVERAGE_MIN_SCALE", "0.5") or 0.5)
+        except Exception:
+            lev_min_scale = 0.5
+        lev_min_scale = max(0.05, min(1.0, float(lev_min_scale)))
+        if atr_pct > 0 and lev_target > 0:
+            lev_scale = lev_target / atr_pct
+            lev_scale = min(1.0, max(lev_min_scale, float(lev_scale)))
+            leverage_cap_limit = float(leverage_cap_limit) * float(lev_scale)
         
         # 调用分配器
         result = self._allocator.calculate(
@@ -508,19 +707,20 @@ class GlobalRiskManager:
         result.trend_leverage_cap_scale = float(overlay.leverage_cap_scale or 1.0)
 
         if result.approved:
+            cap_scale = float(size_scale)
             leverage_cap = leverage_cap_limit
             margin_cap = min(
-                self.SINGLE_MARGIN_MAX,
-                self.get_tier_margin_cap(tier),
-                float(structure.margin_cap.get(tier, self.SINGLE_MARGIN_MAX) or self.SINGLE_MARGIN_MAX) * grade_margin_mult,
+                self.SINGLE_MARGIN_MAX * cap_scale,
+                self.get_tier_margin_cap(tier) * cap_scale,
+                float(structure.margin_cap.get(tier, self.SINGLE_MARGIN_MAX) or self.SINGLE_MARGIN_MAX) * grade_margin_mult * cap_scale,
             )
             margin_floor = min(
                 margin_cap,
-                float(structure.margin_floor.get(tier, 0.0) or 0.0) * grade_margin_mult,
+                float(structure.margin_floor.get(tier, 0.0) or 0.0) * grade_margin_mult * struct_scale,
             )
             notional_cap = min(
                 self.SINGLE_NOTIONAL_MAX,
-                self.get_tier_notional_cap(tier),
+                self.get_tier_notional_cap(tier) * cap_scale,
                 structure_notional_cap,
             )
             desired_notional = min(float(target_notional or 0.0), notional_cap)
@@ -536,8 +736,8 @@ class GlobalRiskManager:
                         desired_notional = min(desired_notional, float(result.per_coin_budget or 0.0) * hard_cap)
                         leverage_cap = hard_cap
                         strong_trend_note = f", strong_trend_lev_cap={hard_cap:.0f}, implied_lev={implied_lev:.1f}"
-            except Exception:
-                pass
+            except Exception as e:
+                EXCEPTION_LOG.record("grm.strong_trend_cap", e)
             result.leverage = min(float(result.leverage or 0.0), leverage_cap)
             if result.leverage <= 0:
                 result.approved = False
@@ -600,14 +800,25 @@ class GlobalRiskManager:
             del self._positions[symbol]
             logger.info(f"[GRM] 移除 {symbol}: used_margin={self.used_margin:.1f}")
     
-    def update_position_pnl(self, symbol: str, pnl_r: float) -> None:
+    def update_position_pnl(self, symbol: str, pnl_r: float, unrealized_pnl: float | None = None) -> None:
         if symbol in self._positions:
             self._positions[symbol].pnl_r = pnl_r
+            if unrealized_pnl is not None:
+                self._positions[symbol].unrealized_pnl = float(unrealized_pnl or 0.0)
     
     def get_risk_summary(self) -> dict:
+        effective, base_pool, borrow, roi, upnl = calc_effective_margin_pool(
+            self.wallet_balance,
+            list(self._positions.values()),
+            wallet_ratio=self._allocator.wallet_ratio,
+        )
         return {
             "wallet_balance": self.wallet_balance,
-            "total_margin_budget": self.total_margin_budget,
+            "total_margin_budget": effective,
+            "base_margin_budget": base_pool,
+            "profit_borrow": borrow,
+            "portfolio_roi": roi,
+            "portfolio_upnl": upnl,
             "used_margin": self.used_margin,
             "available_margin": self.available_margin,
             "used_notional": self.used_notional,
@@ -619,6 +830,7 @@ class GlobalRiskManager:
                     "leverage": p.leverage,
                     "tier": p.tier,
                     "pnl_r": p.pnl_r,
+                    "unrealized_pnl": p.unrealized_pnl,
                     "trend_score": p.trend_score,
                     "alignment_score": p.alignment_score,
                     "trend_tag": p.trend_tag,
@@ -648,6 +860,13 @@ def init_global_risk_manager(*, total_slots: int | None = None) -> GlobalRiskMan
     ts = int(total_slots or 0)
     if ts <= 0:
         ts = 24
-    _global_manager = GlobalRiskManager(wallet_ratio=0.5, total_slots=ts)
-    logger.info("[GRM V2] 初始化: Pool=钱包×50%%, Slots=%d, Tier(S/A/B)=1.0/0.9/0.8", ts)
+    wr = open_budget_ratio()
+    _global_manager = GlobalRiskManager(wallet_ratio=wr, total_slots=ts)
+    logger.info(
+        "[GRM V2] 初始化: Pool=钱包×%.0f%% + 收益借支(ROI≥%.0f%%→借支收益×%.0f%%), Slots=%d, Tier(S/A/B)=1.0/0.9/0.8",
+        wr * 100.0,
+        profit_borrow_roi_threshold() * 100.0,
+        profit_borrow_ratio() * 100.0,
+        ts,
+    )
     return _global_manager

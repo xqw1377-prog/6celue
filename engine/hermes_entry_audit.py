@@ -8,7 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from engine.exception_tracker import EXCEPTION_LOG
 from engine.hermes_auditor import hermes_chat_completion
+from engine.hermes_async import submit as _async_submit
+from engine.v5_state_dir import resolve_v5_state_dir
 
 
 @dataclass(frozen=True)
@@ -34,13 +37,6 @@ def _safe_float(v: Any, default: float = 0.0) -> float:
 def _env_flag(key: str, default: str = "1") -> bool:
     v = os.environ.get(key, default)
     return str(v or "").strip().lower() in {"1", "true", "yes", "y", "on"}
-
-
-def _now_state_dir() -> Path:
-    raw = str(os.environ.get("V5_STATE_DIR", "") or "").strip()
-    if raw:
-        return Path(raw)
-    return Path("state_live")
 
 
 def _append_jsonl(path: Path, obj: dict[str, Any]) -> None:
@@ -76,6 +72,8 @@ def _rule_score_category(snapshot: dict[str, Any]) -> tuple[float, str, str]:
     sym_bias = str(snapshot.get("symbol_bias") or "FLAT").upper()
     omega = _safe_float(snapshot.get("omega"), 0.0)
     vol_ratio = _safe_float(snapshot.get("vol_ratio"), 0.0)
+    mom_dir = str(snapshot.get("mom_dir") or "").upper()
+    mom_score = _safe_float(snapshot.get("mom_score"), 0.0)
 
     bullish = {"BULLISH", "STRONG_BULLISH"}
     bearish = {"BEARISH", "STRONG_BEARISH"}
@@ -126,6 +124,19 @@ def _rule_score_category(snapshot: dict[str, Any]) -> tuple[float, str, str]:
     elif 0 < vol_ratio <= 0.8:
         score -= 3.0
         tags.append("VOL_WEAK")
+
+    try:
+        if mom_score >= 70.0 and mom_dir in {"UP", "DOWN"}:
+            aligned_mom = (side in {"LONG", "BUY"} and mom_dir == "UP") or (side in {"SHORT", "SELL"} and mom_dir == "DOWN")
+            counter_mom = (side in {"LONG", "BUY"} and mom_dir == "DOWN") or (side in {"SHORT", "SELL"} and mom_dir == "UP")
+            if aligned_mom:
+                score += 6.0
+                tags.append("MOMENTUM_SUPPORT")
+            elif counter_mom:
+                score -= 14.0
+                tags.append("MOMENTUM_PRESSURE")
+    except Exception:
+        pass
 
     category = "UNKNOWN"
     if btc_bias in {"FLAT", "RANGE", "NEUTRAL"} and sym_bias in {"FLAT", "RANGE", "NEUTRAL"}:
@@ -179,16 +190,48 @@ def maybe_entry_audit(
     model_used = "RULE"
 
     if policy_llm_enabled and _env_flag("V5_HERMES_ENTRY_AUDIT_USE_LLM", "0"):
-        try:
-            raw = hermes_chat_completion(_llm_prompt(snap), timeout_sec=18)
-            obj = json.loads(raw) if isinstance(raw, str) else (raw if isinstance(raw, dict) else {})
-            if isinstance(obj, dict):
-                score = float(_safe_float(obj.get("score"), score))
-                category = str(obj.get("category") or category).strip().upper() or category
-                reason = str(obj.get("reason") or reason).strip()[:300]
-                model_used = "LLM"
-        except Exception:
-            pass
+        async_enable = _env_flag("V5_HERMES_AUDIT_ASYNC_ENABLE", "1")
+        model = str(os.environ.get("V5_HERMES_ENTRY_AUDIT_MODEL", "") or "").strip()
+        timeout_sec = int(float(os.environ.get("V5_HERMES_ENTRY_AUDIT_TIMEOUT_SEC", "18") or 18))
+        if async_enable:
+            submitted = _async_submit(
+                audit_id,
+                hermes_chat_completion,
+                user_prompt=_llm_prompt(snap),
+                system_prompt=None,
+                model=model,
+                task_type="ENTRY_AUDIT",
+                timeout_sec=timeout_sec,
+            )
+            if submitted:
+                model_used = "ASYNC_PENDING"
+        else:
+            try:
+                res = hermes_chat_completion(
+                    user_prompt=_llm_prompt(snap),
+                    system_prompt=None,
+                    model=model,
+                    task_type="ENTRY_AUDIT",
+                    timeout_sec=timeout_sec,
+                )
+                if res.get("ok"):
+                    try:
+                        obj = json.loads(str(res.get("content") or "{}"))
+                    except Exception as e:
+                        EXCEPTION_LOG.record("hermes_entry_audit.llm_parse", e)
+                        obj = {}
+                    if isinstance(obj, dict):
+                        score = float(_safe_float(obj.get("score"), score))
+                        category = str(obj.get("category") or category).strip().upper() or category
+                        reason = str(obj.get("reason") or reason).strip()[:300]
+                        model_used = str(res.get("model_used") or "LLM")
+                else:
+                    model_used = str(res.get("model_used") or "")
+                    rr = str(res.get("error") or "")
+                    if rr:
+                        reason = rr
+            except Exception as e:
+                EXCEPTION_LOG.record("hermes_entry_audit.llm_call", e)
 
     out = {
         "ts": float(now_ts or time.time()),
@@ -202,9 +245,10 @@ def maybe_entry_audit(
         "score": float(score),
         "model_used": str(model_used),
         "reason": str(reason or "")[:600],
+        "llm_async": bool(policy_llm_enabled and str(model_used) == "ASYNC_PENDING"),
         "snapshot": snap,
     }
-    _append_jsonl(_now_state_dir() / "hermes_audit" / "entry_audit.jsonl", out)
+    _append_jsonl(resolve_v5_state_dir() / "hermes_audit" / "entry_audit.jsonl", out)
     return EntryAuditResult(
         audit_id=str(audit_id),
         score=float(score),
@@ -214,3 +258,26 @@ def maybe_entry_audit(
         snapshot=snap,
     )
 
+
+def append_entry_llm_result(
+    *,
+    audit_id: str,
+    llm_result: dict[str, Any],
+    applied_ts: float,
+    coin: str,
+    side: str,
+) -> None:
+    log_path = resolve_v5_state_dir() / "hermes_audit" / "entry_audit.jsonl"
+    rec: dict[str, Any] = {
+        "ts": float(applied_ts),
+        "audit_id": str(audit_id or ""),
+        "policy_version": "ENTRY_AUDIT_V1",
+        "coin": str(coin or "").upper(),
+        "side": str(side or "").upper(),
+        "llm_async_result": True,
+        "llm_ok": bool(llm_result.get("ok")),
+        "llm_model_used": str(llm_result.get("model_used") or ""),
+        "llm_error": str(llm_result.get("error") or ""),
+        "llm_content": str(llm_result.get("content") or "")[:8000],
+    }
+    _append_jsonl(log_path, rec)

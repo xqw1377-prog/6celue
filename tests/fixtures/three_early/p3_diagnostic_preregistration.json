@@ -1,0 +1,71 @@
+{
+  "diagnostic_version": "three-early-p3-diagnostic-v1-20260911",
+  "frozen_at_utc": "2026-09-11T03:02:00Z",
+  "status": "DIAGNOSTIC_ONLY",
+  "formal_oos_evaluation": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED",
+  "data": {
+    "pressure_dataset": "tests/fixtures/three_early/incident_20260910_2054_market.jsonl.gz",
+    "cross_market_dataset": "tests/fixtures/three_early/p3_cross_market_20260907_11.jsonl.gz",
+    "incident_fixture": "tests/fixtures/three_early/incident_20260910_2054.json",
+    "arrival_mode": "DELAY_ASSUMPTION_REPLAY",
+    "assumed_arrival_delay_ms": 1000,
+    "incident_fixture_sha256": "1c2b12e80ba6c43233a5537782ca2c7cbdaed8bb9e4a5b5aa2fc4ff01b21027a"
+  },
+  "windows": {
+    "fast_minutes": 15,
+    "medium_minutes": 60,
+    "slow_sources": ["1d_confirmed", "4h_confirmed", "4h_developing"],
+    "incident_start_utc": "2026-09-10T00:00:00Z",
+    "incident_end_utc": "2026-09-10T14:00:00Z",
+    "untriggered_start_utc": "2026-09-09T00:00:00Z",
+    "untriggered_end_utc": "2026-09-09T06:00:00Z",
+    "checkpoint_minutes": 15
+  },
+  "diagnostic_thresholds": {
+    "building_score": 55.0,
+    "early_confirmed_score": 70.0,
+    "clear_score": 78.0,
+    "extension_candidate_score": 70.0,
+    "climax_candidate_score": 85.0,
+    "minimum_evidence_families": ["structure", "propagation", "behavior"],
+    "evidence_persistence_checkpoints": 2,
+    "operational_breakout_atr": 0.15,
+    "fresh_breakout_checkpoints": 2,
+    "effective_atr_median_floor": 0.6,
+    "squeeze_release_first_checkpoints": 2,
+    "squeeze_release_extension_factor": 0.65,
+    "false_break_reclaim_minutes": 60
+  },
+  "case_selection": {
+    "incident": "fixed legacy FAST_PROBE at 2026-09-10T12:54:04.466Z",
+    "untriggered": "fixed preregistered window; no requirement that it remain untriggered",
+    "false_break": "earliest causal operational breakout in dataset that reclaims its preregistered level within 60 minutes; selection uses future only for evaluation label, never runtime state"
+  },
+  "hard_boundaries": {
+    "candidate_output": "ENTRY_CANDIDATE_ONLY",
+    "execution_status_without_orderbook": "EXECUTION_NOT_EVALUATED",
+    "shadow_intent_consumes_arm": true,
+    "legacy_orders_do_not_consume_shadow_arm": true,
+    "production_imports_shadow": false,
+    "order_id": "",
+    "claims_not_presupposed": [
+      "earlier legal permission exists",
+      "20:54 should be blocked",
+      "20:54 is EXTENDED",
+      "20:54 Arm is CONSUMED"
+    ]
+  },
+  "protected_file_start_sha256": {
+    "engine/trader.py": "d05cd6a20d28d7723c6609a815626d8f81107edf117a2cd889f1bb1d3ed72110",
+    "engine/live/agent.py": "a038e3c2ac49e94f079d763a1f72a5cd7c163ef71dbefbd9015306529a6c7a4f",
+    "engine/hermes_stoploss_audit.py": "616a5cc0ebbb1e7dda02814d3ee3d2c62c3aca3d8fc58a5bfb00c33668df4469",
+    "engine/hermes_takeprofit_audit.py": "e5a01fee6f903bd5508af9e67a45c08a4902c1193528c84260023d78c6a528b7",
+    "engine/orthogonal/btc_shock.py": "402694e3f367be8dff3d2f66d423b7fd1d609b549de1935275f130692e3c61dd",
+    "engine/orthogonal/major_trend.py": "b10c9234a8bcdb50b74d21329f0e847026c6c1c983c59d9b82f320d9587f2725",
+    "engine/live/decision_handover.py": "91c5c5e97efb9fe74201dcff7b44999ba8e83922d0daa67d5fa814f79276b7e8",
+    "engine/capital_opportunity.py": "a72a88122e1a50905614bfece86ecd6ac594702210ba2c5a1908ce328b62ab93",
+    "scripts/start_live14.ps1": "059912ca78755915fd7b3d074d3325e29b2639a68ba956df337be8aadae420c1"
+  }
+}

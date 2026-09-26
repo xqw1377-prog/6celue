@@ -1,0 +1,47 @@
+{
+  "name": "JQ2A_L3_TIMING",
+  "version": "jq2a-real-replay-20260912",
+  "jq2b": "DESCRIPTIVE_ONLY",
+  "jq3": "HOLD",
+  "jq5": "HOLD",
+  "live_authority": "P0_ONLY",
+  "retune_l3_on_failure": false,
+  "statistical_unit": "market_episode",
+  "snapshot_unit": "15s_timeline_only",
+  "replay_resolution": "3m",
+  "arrival_assumption": "BAR_CLOSE_PLUS_1000MS",
+  "timing_validity": "INTRABAR_TIMING_NOT_HISTORICALLY_VALIDATED",
+  "episode_selection": "JQ0_MARKET_FACTS_ONLY",
+  "j1_must_not_select_episodes": true,
+  "mr_universe": "FROZEN_KERNEL_ALL_ELIGIBLE_NOT_FILLS_ONLY",
+  "forbid_regenerated_mr_universe": true,
+  "l3_horizons": ["30m", "2h"],
+  "forbidden_proof": ["8h_must_not_prove_l3_guard", "intrabar_15s_lead", "net_pnl", "go_live"],
+  "counter_mr": {
+    "harmful_mae_min": 0.004,
+    "beneficial_mfe_min": 0.006,
+    "mixed_both_min": 0.005
+  },
+  "coverage_min": {
+    "UP_harmful_counter_mr_episodes": 10,
+    "DOWN_harmful_counter_mr_episodes": 10,
+    "RANGE_MIXED_negative_episodes": 20,
+    "merge_sides_to_fill_coverage": false
+  },
+  "pass": {
+    "direction_precision": 0.70,
+    "direction_recall": 0.65,
+    "positive_lead_rate": 0.60,
+    "median_guard_lead_minutes": 0.0,
+    "false_guard_in_range_max": 0.10,
+    "false_guard_duration_ratio_max": 0.10
+  },
+  "regression_lock_only": [
+    "2026-09-10T20:54_FAST_DUMP",
+    "2026-09-11_SLOW_UP_MR_SHORT",
+    "2026-09-12_SLOW_DOWN_MR_LONG",
+    "CURRENT_20DOWN_4UP_GUARD"
+  ],
+  "action_table": "ACTION_COUNTERFACTUAL_DESCRIPTION",
+  "grants_entry_permission": false
+}

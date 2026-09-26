@@ -1,0 +1,22 @@
+{
+  "registry_version": "p38a-instrument-listing-v1-20260911",
+  "note": "instrument_listing_ms = exchange perpetual launch visibility, NOT local parquet first bar",
+  "instruments": {
+    "BTCUSDT": {
+      "instrument_listing_ms": 1568851200000,
+      "source": "binance_usdm_btc_perp_approx_2019-09-19"
+    },
+    "ETHUSDT": {
+      "instrument_listing_ms": 1571683200000,
+      "source": "binance_usdm_eth_perp_approx_2019-10-22"
+    },
+    "BNBUSDT": {
+      "instrument_listing_ms": 1586880000000,
+      "source": "binance_usdm_bnb_perp_approx_2020-04-15"
+    },
+    "SOLUSDT": {
+      "instrument_listing_ms": 1633046400000,
+      "source": "binance_usdm_sol_perp_approx_2021-10-01"
+    }
+  }
+}

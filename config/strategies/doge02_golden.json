@@ -22,20 +22,20 @@
   "signal": {
     "omega_range": [
       1.425,
-      3.325
+      4.5
     ],
-    "edge_threshold": 0.006,
+    "edge_threshold": 0.008,
     "kappa_direction_filter": true,
     "adx_filter": true,
     "adx_threshold": 25.0,
-    "volume_ratio_max": 0.35
+    "volume_ratio_max": 1.5
   },
   "exit_rules": {
-    "atr_sl_multiplier": 23.0,
+    "atr_sl_multiplier": 25,
     "atr_period": 60,
     "trailing_step": 0.2,
-    "max_rr": 4.0,
-    "cooldown_bars": 35,
+    "max_rr": 2.0,
+    "cooldown_bars": 7,
     "confirm_bars": 2,
     "max_hold_bars": 1920,
     "risk_pct": 0.05
@@ -90,6 +90,41 @@
       "wr": 0.7675,
       "max_cl": 4,
       "note": "4年回测：达标约束搜索，WR/PF/DD/CL同步提升"
+    }
+  },
+  "audit_fixes": {
+    "omega_range_restore": {
+      "old": [
+        0.0,
+        9999.0
+      ],
+      "new": [
+        1.425,
+        3.325
+      ],
+      "source": "description",
+      "date": "2026-08-11",
+      "reason": "omega_range was [0,9999] (ineffective); restored optimized threshold to fix live win-rate collapse"
+    },
+    "volume_ratio_max_restore": {
+      "old": 9999.0,
+      "new": 0.35,
+      "source": "strategies_demo_backup",
+      "date": "2026-08-13",
+      "reason": "volume_ratio_max was 9999 (ineffective); restored last optimized threshold to reject high-volume junk signals"
+    },
+    "2026-08-15_wide_scan": {
+      "source": "freq_wr_return_scan_wide_probe",
+      "date": "2026-08-15",
+      "parity": "STRONG: n 310->429, WR 73.2%->77.4%, total_R 62.1->90.7",
+      "best_exit": {
+        "cooldown": 7
+      },
+      "best_signal": {
+        "edge": 0.008,
+        "vol_max": 1.5,
+        "omega_high": 4.5
+      }
     }
   }
 }

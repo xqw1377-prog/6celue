@@ -30,14 +30,18 @@ if str(os.environ.get("V5_DIAGNOSTICS_LOG_DISABLE", "") or "").strip().lower() i
     logger.disabled = True
 
 
-# ── 定版参数 ────────────────────────────────────────────────────────────────
-WINDOW_BARS = 20           # MAE 观察窗口 (≈ 60m @ 3m)
-FAIL_R_THRESHOLD = -0.5    # MAE_R 失败阈值
-FAIL_COUNT_TRIGGER = 3     # 同向失败计数触发保护态
-PROTECT_DURATION_SEC = 120 * 60  # 保护态持续时间 (秒)
-OMEGA_LOW_DELTA = 0.3      # 保护态: omega_low 抬高
-EDGE_THR_MULT = 0.7        # 保护态: edge_thr 收紧系数
-STRONG_OMEGA_DELTA = 1.0   # 超强信号豁免: omega >= omega_low + 1.0
+# ── 定版参数 (可通过环境变量覆盖) ────────────────────────────────────────────
+WINDOW_BARS = int(os.environ.get("DF_WINDOW_BARS", "20"))           # MAE 观察窗口 (≈ 60m @ 3m)
+FAIL_R_THRESHOLD = float(os.environ.get("DF_FAIL_R_THRESHOLD", "-0.5"))    # MAE_R 失败阈值
+FAIL_COUNT_TRIGGER = int(os.environ.get("DF_FAIL_COUNT_TRIGGER", "3"))     # 同向失败计数触发保护态
+PROTECT_DURATION_SEC = int(os.environ.get("DF_PROTECT_DURATION_SEC", str(120 * 60)))  # 保护态持续时间 (秒)
+OMEGA_LOW_DELTA = float(os.environ.get("DF_OMEGA_LOW_DELTA", "0.3"))      # 保护态: omega_low 抬高
+EDGE_THR_MULT = float(os.environ.get("DF_EDGE_THR_MULT", "0.7"))        # 保护态: edge_thr 收紧系数
+STRONG_OMEGA_DELTA = float(os.environ.get("DF_STRONG_OMEGA_DELTA", "1.0"))   # 超强信号豁免: omega >= omega_low + 1.0
+LOSS_R_THRESHOLD = float(os.environ.get("DF_LOSS_R_THRESHOLD", "-0.05"))
+LOSS_PROTECT_DURATION_SEC = int(os.environ.get("DF_LOSS_PROTECT_DURATION_SEC", str(120 * 60)))
+LOSS_OMEGA_LOW_DELTA = float(os.environ.get("DF_LOSS_OMEGA_LOW_DELTA", "0.12"))
+LOSS_EDGE_THR_MULT = float(os.environ.get("DF_LOSS_EDGE_THR_MULT", "0.85"))
 
 
 def _norm_side(side: str) -> str:
@@ -70,7 +74,10 @@ class _ProtectionState:
     fail_short: int = 0
     protect_long_until: float = 0.0
     protect_short_until: float = 0.0
+    loss_long_until: float = 0.0
+    loss_short_until: float = 0.0
     last_reason: str = ""
+    last_loss_reason: str = ""
 
 
 class DirectionFuse:
@@ -86,6 +93,15 @@ class DirectionFuse:
     _lock = threading.Lock()
     _state = _ProtectionState()
     _entries: dict[str, FuseEntry] = {}  # key = symbol
+    _bar_ts: float = 0.0  # 当前bar时间戳(秒), 回测时由trader设置
+
+    @classmethod
+    def set_bar_ts(cls, ts_sec: float) -> None:
+        cls._bar_ts = float(ts_sec)
+
+    @classmethod
+    def _now(cls) -> float:
+        return cls._bar_ts if cls._bar_ts > 0 else time.time()
 
     # ── 注册/更新/收尾 ────────────────────────────────────────────────────
     @classmethod
@@ -111,7 +127,7 @@ class DirectionFuse:
                 entry_price=float(entry_price),
                 risk_distance=float(risk_distance),
                 entry_bar=int(entry_bar),
-                entry_ts=float(entry_ts if entry_ts is not None else time.time()),
+                entry_ts=float(entry_ts if entry_ts is not None else cls._now()),
             )
         logger.info(
             "[FUSE] registered entry: %s %s entry=%.8f sd=%.8f bar=%d",
@@ -170,6 +186,38 @@ class DirectionFuse:
             cls._finalize_locked(symbol, reason)
 
     @classmethod
+    def record_close(cls, side: str, pnl_r: float, *, reason: str = "") -> None:
+        s = _norm_side(side)
+        if s not in {"LONG", "SHORT"}:
+            return
+        try:
+            enable = str(os.environ.get("V5_FUSE_LOSS_PROTECT", "1") or "1").strip().lower() in {
+                "1", "true", "yes", "y", "on",
+            }
+        except Exception:
+            enable = True
+        if not enable:
+            return
+        try:
+            thr = float(os.environ.get("V5_FUSE_LOSS_R_THRESHOLD", str(LOSS_R_THRESHOLD)) or LOSS_R_THRESHOLD)
+        except Exception:
+            thr = LOSS_R_THRESHOLD
+        if float(pnl_r) >= float(thr):
+            return
+        try:
+            dur = float(os.environ.get("V5_FUSE_LOSS_PROTECT_SEC", str(LOSS_PROTECT_DURATION_SEC)) or LOSS_PROTECT_DURATION_SEC)
+        except Exception:
+            dur = float(LOSS_PROTECT_DURATION_SEC)
+        dur = max(60.0, min(6 * 3600.0, float(dur)))
+        with cls._lock:
+            now = cls._now()
+            if s == "LONG":
+                cls._state.loss_long_until = max(cls._state.loss_long_until, now + dur)
+            else:
+                cls._state.loss_short_until = max(cls._state.loss_short_until, now + dur)
+            cls._state.last_loss_reason = (reason or "")[:220]
+
+    @classmethod
     def _finalize_locked(cls, symbol: str, reason: str) -> None:
         entry = cls._entries.get(symbol)
         if entry is None or entry.finalized:
@@ -184,7 +232,7 @@ class DirectionFuse:
                 cls._state.fail_short = max(0, cls._state.fail_short - 1)
 
             # 保护态内出现 1 笔合格同向入场 -> 立即清零解除
-            now = time.time()
+            now = cls._now()
             if side == "LONG" and cls._state.protect_long_until > now:
                 cls._state.fail_long = 0
                 cls._state.protect_long_until = 0.0
@@ -202,7 +250,7 @@ class DirectionFuse:
     # ── 保护态 ────────────────────────────────────────────────────────────
     @classmethod
     def _maybe_arm_protection_locked(cls, side: str, reason: str) -> None:
-        now = time.time()
+        now = cls._now()
         if side == "LONG" and cls._state.fail_long >= FAIL_COUNT_TRIGGER:
             if cls._state.protect_long_until <= now:
                 cls._state.protect_long_until = now + PROTECT_DURATION_SEC
@@ -222,13 +270,17 @@ class DirectionFuse:
 
     @classmethod
     def _auto_expire_locked(cls) -> None:
-        now = time.time()
+        now = cls._now()
         if cls._state.protect_long_until and cls._state.protect_long_until <= now:
             cls._state.protect_long_until = 0.0
             logger.warning("[FUSE] LONG protection auto-expired")
         if cls._state.protect_short_until and cls._state.protect_short_until <= now:
             cls._state.protect_short_until = 0.0
             logger.warning("[FUSE] SHORT protection auto-expired")
+        if cls._state.loss_long_until and cls._state.loss_long_until <= now:
+            cls._state.loss_long_until = 0.0
+        if cls._state.loss_short_until and cls._state.loss_short_until <= now:
+            cls._state.loss_short_until = 0.0
 
     @classmethod
     def is_protected(cls, side: str) -> tuple[bool, float]:
@@ -236,11 +288,13 @@ class DirectionFuse:
         s = _norm_side(side)
         with cls._lock:
             cls._auto_expire_locked()
-            now = time.time()
+            now = cls._now()
             if s == "LONG":
                 remaining = max(0.0, cls._state.protect_long_until - now)
+                remaining = max(remaining, max(0.0, cls._state.loss_long_until - now))
             elif s == "SHORT":
                 remaining = max(0.0, cls._state.protect_short_until - now)
+                remaining = max(remaining, max(0.0, cls._state.loss_short_until - now))
             else:
                 return (False, 0.0)
             return (remaining > 0, remaining)
@@ -259,18 +313,46 @@ class DirectionFuse:
         effective_omega_low = float(base_omega_low)
         effective_edge_thr = float(base_edge_thr)
         exempt = False
+        mode = ""
         if protected:
             # 超强信号豁免 (仅豁免阈值抬升, 不豁免方向层)
             if float(omega) >= float(base_omega_low) + STRONG_OMEGA_DELTA:
                 exempt = True
             else:
-                effective_omega_low = float(base_omega_low) + OMEGA_LOW_DELTA
-                effective_edge_thr = float(base_edge_thr) * EDGE_THR_MULT
+                with cls._lock:
+                    cls._auto_expire_locked()
+                    now = cls._now()
+                    in_cluster = False
+                    in_loss = False
+                    if s == "LONG":
+                        in_cluster = cls._state.protect_long_until > now
+                        in_loss = cls._state.loss_long_until > now
+                    elif s == "SHORT":
+                        in_cluster = cls._state.protect_short_until > now
+                        in_loss = cls._state.loss_short_until > now
+                if in_cluster:
+                    mode = "cluster"
+                    effective_omega_low = max(effective_omega_low, float(base_omega_low) + OMEGA_LOW_DELTA)
+                    effective_edge_thr = min(effective_edge_thr, float(base_edge_thr) * EDGE_THR_MULT)
+                if in_loss:
+                    if not mode:
+                        mode = "loss"
+                    try:
+                        lod = float(os.environ.get("V5_FUSE_LOSS_OMEGA_LOW_DELTA", str(LOSS_OMEGA_LOW_DELTA)) or LOSS_OMEGA_LOW_DELTA)
+                    except Exception:
+                        lod = LOSS_OMEGA_LOW_DELTA
+                    try:
+                        lem = float(os.environ.get("V5_FUSE_LOSS_EDGE_THR_MULT", str(LOSS_EDGE_THR_MULT)) or LOSS_EDGE_THR_MULT)
+                    except Exception:
+                        lem = LOSS_EDGE_THR_MULT
+                    effective_omega_low = max(effective_omega_low, float(base_omega_low) + float(lod))
+                    effective_edge_thr = min(effective_edge_thr, float(base_edge_thr) * float(lem))
         return {
             "side": s,
             "protected": protected,
             "exempt": exempt,
             "remaining_sec": remaining,
+            "mode": mode,
             "effective_omega_low": effective_omega_low,
             "effective_edge_thr": effective_edge_thr,
             "base_omega_low": float(base_omega_low),
@@ -282,13 +364,16 @@ class DirectionFuse:
     def snapshot(cls) -> dict:
         with cls._lock:
             cls._auto_expire_locked()
-            now = time.time()
+            now = cls._now()
             return {
                 "fail_long": cls._state.fail_long,
                 "fail_short": cls._state.fail_short,
                 "protect_long_remaining_sec": max(0.0, cls._state.protect_long_until - now),
                 "protect_short_remaining_sec": max(0.0, cls._state.protect_short_until - now),
+                "loss_long_remaining_sec": max(0.0, cls._state.loss_long_until - now),
+                "loss_short_remaining_sec": max(0.0, cls._state.loss_short_until - now),
                 "last_reason": cls._state.last_reason,
+                "last_loss_reason": cls._state.last_loss_reason,
                 "active_entries": {
                     sym: {
                         "side": e.side,
@@ -308,6 +393,10 @@ class DirectionFuse:
                     "omega_low_delta": OMEGA_LOW_DELTA,
                     "edge_thr_mult": EDGE_THR_MULT,
                     "strong_omega_delta": STRONG_OMEGA_DELTA,
+                    "loss_r_threshold": LOSS_R_THRESHOLD,
+                    "loss_protect_min": LOSS_PROTECT_DURATION_SEC // 60,
+                    "loss_omega_low_delta": LOSS_OMEGA_LOW_DELTA,
+                    "loss_edge_thr_mult": LOSS_EDGE_THR_MULT,
                 },
             }
 
@@ -317,3 +406,4 @@ class DirectionFuse:
         with cls._lock:
             cls._state = _ProtectionState()
             cls._entries = {}
+            cls._bar_ts = 0.0

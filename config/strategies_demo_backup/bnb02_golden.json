@@ -1,0 +1,95 @@
+{
+  "strategy_id": "bnb02_golden",
+  "display_name": "BNB02 Golden",
+  "version": 5,
+  "status": "fully_optimized",
+  "description": "BNB v5 指标增强优化（接近目标水平）。WR=75.7%, PF=6.08, CL=4, DD=6.7%。atr=23+trail=0.2+max_rr=7.0+cd=25+cf=4, omega=[1.5,4.0], vol_max=0.7, edge=0.006，启用ADX过滤。",
+  "lineage": {
+    "base": "bnb02_v4",
+    "optimization_method": "4年回测：以 DD<=7% 且 CL<=4 为硬约束，最大化 WR/PF",
+    "data_range": "2022-04-07 -> 2026-04-06 (4年, 700,801 bars)",
+    "search_space": "ol: [1.0-2.0], oh: [3.0-8.0], edge: [0.003-0.008], atr: [18-30], trail: [0.15-0.35], max_rr: [2.0-6.0], cd: [15-30], cf: [2-5]",
+    "selection_criterion": "WR>=74%, CL<=4, 优先WR最大化并压低DD"
+  },
+  "cost_model": {
+    "fee_per_side": 0.0004,
+    "slippage_per_side": 0.0002,
+    "total_per_side": 0.0006,
+    "round_trip": 0.0012,
+    "application": "Entry: ep_actual = ep_raw * (1+/-cost); Exit: pr -= ep*cost/sd (R单位)",
+    "note": "fee=0.04% (Binance USDT-M taker) + slip=0.02% (conservative for 3M bars)"
+  },
+  "signal": {
+    "omega_range": [
+      0.8,
+      7.36
+    ],
+    "volume_ratio_max": 0.35,
+    "edge_threshold": 0.0069,
+    "kappa_direction_filter": false,
+    "adx_filter": false,
+    "adx_threshold": 25.0
+  },
+  "exit_rules": {
+    "atr_sl_multiplier": 20,
+    "atr_period": 60,
+    "trailing_step": 0.25,
+    "max_rr": 2.0,
+    "cooldown_bars": 12,
+    "confirm_bars": 3,
+    "max_hold_bars": 2400,
+    "risk_pct": 0.05
+  },
+  "backtest_metrics_rmultiple": {
+    "method": "R-multiple (含成本 fee=0.04%+slip=0.02%)",
+    "trades_per_year": 440.3,
+    "years": 4.0,
+    "total_R": 235.21,
+    "avg_R": 0.1326,
+    "win_rate": 0.757,
+    "profit_factor": 6.08,
+    "max_consec_loss": 4,
+    "risk_scaling_table": {
+      "risk_5pct": {
+        "ann_ret_pct": 291.9,
+        "max_dd_pct": 6.7,
+        "ret_dd": 43.8
+      }
+    }
+  },
+  "vs_previous": {
+    "v4_with_cost": {
+      "atr": 10.0,
+      "trail": 0.7,
+      "n_yr": 591,
+      "ann_pct": 730,
+      "dd_pct": 19.3,
+      "r_dd": 37.8,
+      "wr": 0.503,
+      "max_cl": 9,
+      "note": "V4基线"
+    },
+    "v5_old": {
+      "atr": 18.0,
+      "trail": 0.2,
+      "n_yr": 337,
+      "ann_pct": 337,
+      "dd_pct": 20.2,
+      "r_dd": 16.7,
+      "wr": 0.719,
+      "max_cl": 5,
+      "note": "V5旧版"
+    },
+    "v5_new": {
+      "atr": 23.0,
+      "trail": 0.2,
+      "n_yr": 440.3,
+      "ann_pct": 291.9,
+      "dd_pct": 6.7,
+      "r_dd": 43.8,
+      "wr": 0.757,
+      "max_cl": 4,
+      "note": "4年回测复跑：CL/DD显著改善，WR/PF大幅提升"
+    }
+  }
+}

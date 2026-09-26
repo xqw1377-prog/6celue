@@ -21,33 +21,33 @@
   },
   "signal": {
     "omega_range": [
-      1.0,
-      2.5
+      1.2,
+      6.0
     ],
     "edge_threshold": 0.0035,
     "kappa_direction_filter": false,
     "adx_filter": false,
-    "adx_threshold": 20.0,
-    "volume_ratio_max": 0.15
+    "adx_threshold": 25.0,
+    "volume_ratio_max": 0.35
   },
   "exit_rules": {
-    "atr_sl_multiplier": 35.0,
+    "atr_sl_multiplier": 22,
     "atr_period": 60,
-    "trailing_step": 0.15,
-    "max_rr": 1.8,
-    "cooldown_bars": 30,
-    "confirm_bars": 5,
+    "trailing_step": 0.18,
+    "max_rr": 2.5,
+    "cooldown_bars": 15,
+    "confirm_bars": 1,
     "max_hold_bars": 2880,
     "risk_pct": 0.05,
     "profit_protect": {
       "mode": "gear_lock_profit",
-      "iso_gain_pct": 20.0,
-      "start_lock_gain_pct": 30.0,
-      "step_gain_pct": 10.0,
-      "step_lock_pct": 10.0,
-      "timeout_hold_bars": 300,
-      "timeout_step_gain_pct": 5.0,
-      "deadzone_shrink_per_hour_pct": 1.0
+      "iso_gain_pct": 18.0,
+      "start_lock_gain_pct": 70.0,
+      "step_gain_pct": 7.0,
+      "step_lock_pct": 20.0,
+      "timeout_hold_bars": 900,
+      "timeout_step_gain_pct": 2.0,
+      "deadzone_shrink_per_hour_pct": 0.8
     }
   },
   "backtest_metrics_rmultiple": {
@@ -100,6 +100,28 @@
       "wr": 0.7612,
       "max_cl": 3,
       "note": "V5高质量承载版, WR与PF同步提升且DD维持稳定"
+    }
+  },
+  "audit_fixes": {
+    "omega_range_restore": {
+      "old": [
+        0.0,
+        9999.0
+      ],
+      "new": [
+        1.2,
+        6.0
+      ],
+      "source": "conservative_default",
+      "date": "2026-08-11",
+      "reason": "omega_range was [0,9999] (ineffective); restored optimized threshold to fix live win-rate collapse"
+    },
+    "volume_ratio_max_restore": {
+      "old": 9999.0,
+      "new": 0.35,
+      "source": "strategies_demo_backup",
+      "date": "2026-08-13",
+      "reason": "volume_ratio_max was 9999 (ineffective); restored last optimized threshold to reject high-volume junk signals"
     }
   }
 }

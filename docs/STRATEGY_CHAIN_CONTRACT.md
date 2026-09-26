@@ -51,12 +51,13 @@
 
 - 订阅 `V4LiveTrader.on_bar` 的 OPEN/CLOSE 事件（这些事件已包含策略链全部决策）
 - 与 Binance 通信：下单 / 撤单 / 查询余额 / 同步持仓
-- 写 `state.json`（trades / signals / execution_events）
+- 写 `STATE_DIR/state.json` 热状态，并追加 `trades.jsonl` / `signals.jsonl` / `execution_events.jsonl`
 - WebSocket 重连、orphan position 处理、event_mode（PANIC_EXIT / REDUCE_ONLY）
+- rollout / survival 保护：baseline allowlist、BTC master only 配置、组合仓位上限、日损熔断、保守 regime 冻结
 
 **不再加**：
 
-- 任何新 gate / 风控 / 决策
+- 任何新的策略侧 signal gate / 方向 gate / 参数微调 / reason 分叉
 - 任何 reason 字符串或参数微调（必须先在策略链验证后同步）
 
 ### 1.3 共享内核 — `engine/trader.py` (V4LiveTrader)
@@ -106,7 +107,7 @@ outputs/live_input_recording/<DATE_UTC>/<SYMBOL>.jsonl
 
 ```text
 Step 1  Capture
-        - state.json (live trades + signals + execution_events)
+        - STATE_DIR/state.json + trades.jsonl + signals.jsonl + execution_events.jsonl
         - outputs/live_input_recording/<日期>/<symbol>.jsonl 同窗口剪取
         - 把 jsonl 转成 strategy_chain 兼容格式（脚本：build_replay_from_recording.py）
 
@@ -193,7 +194,7 @@ run_strategy_chain(
     enable_grm=True,
     wallet_balance_usd=<起点真实初始资金, 默认 2000>,
     wallet_rolling=True,                    # 4 年尺度必开
-    default_leverage=60,
+    default_leverage=50,
     max_notional_usd_per_trade=10.0,
     signal_tier_s_omega=2.0,
     signal_tier_a_omega=1.0,
@@ -493,3 +494,46 @@ python main_v5.py --symbols DOGEUSDT,ADAUSDT,FETUSDT,ETHUSDT,XRPUSDT,LTCUSDT,SOL
 # 实盘紧急停（不 kill 进程，只下发事件）
 # 修改 outputs/event_state.json 为 {"status":"requested","mode":"PANIC_EXIT"}
 ```
+
+---
+
+## 6. Strict Comparable 附录（并入原 `strategy_rules_final_v1_1.md` 的保留要点）
+
+以下条目用于补齐 strict comparable、唯一键与“交易链只执行”的硬约束；若与本文前文有冲突，以“策略链做决策、交易链只做执行”的总纲为准。
+
+### 6.1 必须可追溯的唯一键
+
+为保证 strict comparable 样本可逐笔回放，建议并优先保持以下链路键可落盘、可回放、可对账：
+
+- `decision_id`：策略链对某一根 reference bar 的某个 symbol / action 产出的唯一决策 ID
+- `attempt_id`：交易链对某个 `decision_id` 的执行尝试 ID（重试时变化）
+- `position_lifecycle_id`：从开仓到完全平仓的生命周期 ID
+- `open_client_order_id` / `close_client_order_id`：交易所 client order id
+- `reference_bar_hash`：决策依据 bar 或窗口快照的哈希
+
+### 6.2 strict comparable 样本约束
+
+纳入 strict comparable 的样本，应尽量同时满足：
+
+- 属于固定验收窗口
+- live 与 replay 均存在可对应 lifecycle
+- 非手工单、非强平、非外部干预
+- 能由 `position_lifecycle_id` 或 client order id 串起完整链路
+
+缺关键 link key 的样本不应混入 strict comparable 统计，但必须进入单独报告桶。
+
+### 6.3 交易链的工程职责边界
+
+交易链允许处理工程问题，但不得把工程治理演变成新决策层：
+
+- 允许：幂等去重、部分成交归并、撤改单、保护单治理、交易所最小下单量/步长校验
+- 禁止：新增 BTC master / Top-N / GRM / 趋势锁 / 重复持仓等策略性 gate
+- 若因 reference bar 过期而拒绝执行，应明确标记为 `invalid_instruction` 或等价工程拒绝桶，而非策略拒绝
+
+### 6.4 strategy_only_execution 原则
+
+当系统处于 strategy-only execution 模式时：
+
+- 交易链只消费策略链给出的决策事件流
+- 任何会改变开不开仓、怎么平仓、是否减仓的逻辑，都必须回到策略链或共享内核修改
+- 若交易链额外引入会改变回放结果的 gate，应视为 parity 违规

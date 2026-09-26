@@ -1,0 +1,76 @@
+{
+  "diagnostic_version": "three-early-p37-strength-persistence-v1-20260911",
+  "parent_p36b": "three-early-p36b-hierarchy-v1-20260911",
+  "status": "STRENGTH_AND_PERSISTENCE_SELECTION",
+  "parameter_changes": "HOLD",
+  "arm_lifecycle": "RETAIN_FIXED",
+  "arm_policy_selection": "HOLD",
+  "extension_selection": "HOLD",
+  "formal_oos": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED",
+  "data_boundary": {
+    "p36b_730d_corpus": "DEV_VALIDATION_ONLY",
+    "not_formal_oos": true,
+    "validation_fold_read_once_after_rule_freeze": true
+  },
+  "unit": "macro_regime_id",
+  "entry_episode_same_fold_as_macro": true,
+  "versions": {
+    "V0": {"strength_axis": "composite_legacy", "persistence": "checkpoint_15m_x2"},
+    "V1": {"strength_axis": "persistence_axis_70", "persistence": "checkpoint_15m_x2"},
+    "V2": {"strength_axis": "persistence_axis_recalibrated", "persistence": "actual_minutes"},
+    "V3": {"strength_axis": "persistence_axis_recalibrated", "persistence": "htf_accumulation_short_confirm"}
+  },
+  "macro_feature_flags": [
+    "btc_daily_4h_complete",
+    "core_pool_complete",
+    "dynamic_breadth_available",
+    "behavior_features_complete",
+    "eligible_for_strength_calibration",
+    "eligible_for_full_candidate_evaluation"
+  ],
+  "selection": {
+    "strength_rule_id": "p37_strength_val_margin_v1",
+    "persistence_rule_id": "p37_persistence_val_v1",
+    "selection_margin": 0.05,
+    "decimal_precision": 3,
+    "comparison_operator": "rounded_delta_gt_margin",
+    "floating_tolerance": 1e-9,
+    "min_val_margin": 0.05,
+    "min_val_score": 0.15,
+    "min_persistence_val_score": 0.10,
+    "penalize_late_confirmation": true,
+    "metrics": [
+      "macro_direction_recognition_by_side",
+      "building_lead_minutes",
+      "early_confirmed_lead_minutes",
+      "miss_at_breakout_rate",
+      "false_confirmation_on_negative_controls",
+      "flip_rate",
+      "confirmed_after_move_rate",
+      "early_confirmed_to_armed_to_candidate_funnel",
+      "fast_vs_slow_trend_strata"
+    ]
+  },
+  "split": {
+    "kind": "DEV_TRAIN_VAL_NOT_OOS",
+    "group_by": "macro_regime_id",
+    "train_fraction": 0.70,
+    "max_evaluation_window_ms": 14400000,
+    "purge": "train_end_plus_max_evaluation_window",
+    "embargo": "val_start_after_purge"
+  },
+  "claims_not_made": [
+    "arm_policy_selected",
+    "extension_selected",
+    "three_early_overall_pass",
+    "formal_oos_pass",
+    "paper_ready",
+    "live_approved"
+  ],
+  "allowed_rulings": {
+    "STRENGTH_MODEL": ["SELECTED", "CONTINUE_RESEARCH"],
+    "PERSISTENCE_MODEL": ["SELECTED", "CONTINUE_RESEARCH"]
+  }
+}

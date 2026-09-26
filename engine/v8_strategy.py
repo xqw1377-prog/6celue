@@ -32,6 +32,7 @@ class V8MotherDefinition:
         "direction_fuse",
         "alpha_override",
         "zero_liquidation",
+        "regime_conservative_overlay",
     ])
     excluded_layers: list[str] = field(default_factory=lambda: [
         "capital_allocation",

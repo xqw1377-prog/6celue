@@ -1,0 +1,22 @@
+{
+  "dataset_id": "P2_BTCUSDT_3M_20260601_20260911",
+  "linked_incident_id": "20260910T2051_2054_FAST_PROBE_SHORT",
+  "source_path": "data/btc_futures_3m_4y.parquet",
+  "source_has_observed_arrival_time": false,
+  "replay_mode": "DELAY_ASSUMPTION_REPLAY",
+  "arrival_assumption": "arrival_time_ms = close_time_ms + 1000",
+  "assumed_arrival_delay_ms": 1000,
+  "coverage_start_ms": 1780272000000,
+  "coverage_end_ms": 1789056179999,
+  "row_count": 48801,
+  "dataset_sha256": "c8128582b7b66ed126765355d96eb9eead72af071e7a82299890e1b180f6865e",
+  "incident_fixture_path": "tests/fixtures/three_early/incident_20260910_2054.json",
+  "incident_fixture_sha256": "1c2b12e80ba6c43233a5537782ca2c7cbdaed8bb9e4a5b5aa2fc4ff01b21027a",
+  "pressure_version": "diagnostic-pressure-v1-unregistered",
+  "formal_thresholds_registered": false,
+  "permissions_evaluated": false,
+  "three_early_capability": "NOT_YET_EVALUATED",
+  "chase_block_2054": "NOT_YET_EVALUATED",
+  "paper": "HOLD",
+  "live": "DENIED"
+}

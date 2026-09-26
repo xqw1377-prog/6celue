@@ -1,0 +1,61 @@
+{
+  "diagnostic_version": "three-early-p35-reachability-v1-20260911",
+  "parent_p34": "three-early-p34-selection-v1-20260911",
+  "status": "REACHABILITY_DIAGNOSIS",
+  "arm_selection": "INSUFFICIENT_EVIDENCE_PAUSED",
+  "extension_selection": "INSUFFICIENT_EVIDENCE_PAUSED",
+  "extension_replacement": "HOLD",
+  "formal_oos_evaluation": "HOLD",
+  "paper": "HOLD",
+  "live": "DENIED",
+  "evaluation_universe": "BTC_DIRECTION_ONLY",
+  "terminology": {
+    "excursion_spread": "MFE_pct - MAE_pct; not a realizable return",
+    "fixed_horizon_return": "close-to-entry at a frozen horizon, pre-cost",
+    "rule_based_exit_return": "NOT_EVALUATED until shared invalidation and exit rules are frozen",
+    "fees_and_slippage": "NOT_EVALUATED; round-trip fee assumption 4bps is recorded only"
+  },
+  "arm_risk_comparison_prereq": {
+    "PROBE_risk_multiplier": "NOT_FROZEN",
+    "EARLY_ENTRY_risk_multiplier": "NOT_FROZEN",
+    "shared_invalidation": "NOT_FROZEN",
+    "shared_exit_rule": "NOT_FROZEN"
+  },
+  "extension_next_design": {
+    "macro_stretch": "daily and 4H distance traveled; caps new-trend first-entry risk, does not permanently forbid continuation",
+    "local_impulse_extension": "causally confirmed local release only; CHASE_BLOCK lives here",
+    "local_origin_reset": "only after confirmed pullback or compression; new extremes update wave extreme only"
+  },
+  "success_criterion": "explain every no-candidate; do not maximize candidate count",
+  "class_labels": [
+    "CORRECT_SILENCE",
+    "RULE_TOO_STRICT",
+    "DATA_INSUFFICIENT",
+    "LABEL_INVALID",
+    "IMPLEMENTATION_UNREACHABLE"
+  ],
+  "ablations": [
+    {"id": "CONTRACT", "door": null, "note": "P32 COMBINED unmodified"},
+    {"id": "RELAX_BUILD", "door": "build_score", "building_score": 40.0},
+    {"id": "RELAX_PERSISTENCE", "door": "persistence", "evidence_persistence_checkpoints": 1},
+    {"id": "RELAX_STRUCTURE", "door": "structure_evidence"},
+    {"id": "RELAX_PROPAGATION", "door": "propagation_hold"},
+    {"id": "RELAX_BEHAVIOR", "door": "behavior_evidence"},
+    {"id": "RELAX_TIME_ALIGN", "door": "warmup_window", "extend_start_ms": 86400000}
+  ],
+  "warmup": {
+    "min_confirmed_4h_bars": 2,
+    "min_confirmed_15m_bars": 18,
+    "min_cross_symbols": 20,
+    "min_cross_lookback_ms": 3600000
+  },
+  "sample_role": "DEV_DIAGNOSIS_ONLY",
+  "locked_dev_artifacts": {
+    "note": "P3.4 selection is locked as DEV-only. P3.5 does not resume Arm/Extension selection.",
+    "p34_preregistration_sha256": "f8e731d412b7689852f8b7bcb9bf7b4814cf04897252db2e4ac87c40e910db3b",
+    "p34_selection_result_sha256": "a8acc0b45a92660dae919077f33785ee0bedfef02a7760dd658acdd6ab933d88",
+    "incident_fixture_sha256": "1c2b12e80ba6c43233a5537782ca2c7cbdaed8bb9e4a5b5aa2fc4ff01b21027a",
+    "cross_market_sha256": "0277f052c2239a5e3911b223c69317b88fba023387323a59fb32867911ee3846",
+    "pressure_dataset_sha256": "c8128582b7b66ed126765355d96eb9eead72af071e7a82299890e1b180f6865e"
+  }
+}

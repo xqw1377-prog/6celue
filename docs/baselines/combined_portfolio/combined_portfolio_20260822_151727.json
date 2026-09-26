@@ -1,0 +1,25 @@
+{
+  "constraints": {
+    "max_total": 7,
+    "max_same_direction": 4,
+    "allow_tiers": "SAB",
+    "funding_enabled": "1",
+    "slippage_model": "per_coin_golden_cost_model"
+  },
+  "summary": {
+    "executed_opens": 6280,
+    "rejected_opens": 6242,
+    "max_positions_open": 0,
+    "realized_pnl_usd": 0.0,
+    "portfolio_gate_rejects": {
+      "MaxSameDirection": 2858,
+      "MaxTotalPositions": 2629
+    },
+    "reject_reasons": {}
+  },
+  "window": {
+    "start": "2026-07-23T07:17:28+00:00",
+    "end": "2026-08-22T07:17:28+00:00",
+    "hours": 720.0
+  }
+}
