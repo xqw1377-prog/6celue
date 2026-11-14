@@ -154,3 +154,7 @@ def _dump_json(path: Path, payload: dict[str, Any]) -> None:
 def _dump_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     body = "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows)
     path.write_text(body, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

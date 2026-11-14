@@ -1,0 +1,79 @@
+{
+  "archive_sha256": null,
+  "archive_sha256_note": "gzip 哈希只写在压缩包旁边的 ARCHIVE_RECORD.json。写进被打包的文件会改变压缩包字节。",
+  "collection_started_at": null,
+  "config_file_sha256": "4e99fb39a4008445ba0fa728b6dd7eb964416d5b462e0efb6659587657773796",
+  "config_hash_note": "config_semantic_hash 是去掉 config_hash 字段后的规范 JSON。config_file_sha256 是 config_v1.json 原始字节。二者不相等。",
+  "config_semantic_hash": "aa746639a01bc331d17b3880285725a54144d09183dd8c28b2bc0bfe3e4cc5b5",
+  "excluded_from_file_list": [
+    "shadow_exit_overlay/SOURCE_MANIFEST.json"
+  ],
+  "files": [
+    {
+      "path": "shadow_exit_overlay/__init__.py",
+      "sha256": "e7c8b299e29cc8e824ed70a6bf8d10209f3a4af138400daad31b291a4cbab6b6"
+    },
+    {
+      "path": "shadow_exit_overlay/__main__.py",
+      "sha256": "4e3def318530d2696ca983d8f44539aa8760046deea14f836c54e97352e5c7e3"
+    },
+    {
+      "path": "shadow_exit_overlay/cli.py",
+      "sha256": "d1f3741610b1d649fbfc3a2c8f2dca82afc4fa4d43f1e78f98aba15fa4099f83"
+    },
+    {
+      "path": "shadow_exit_overlay/config.py",
+      "sha256": "6c19460f795ea4b66c4e2379dd2647dfbadd050de9008260a447ef5a93b37177"
+    },
+    {
+      "path": "shadow_exit_overlay/config_v1.json",
+      "sha256": "4e99fb39a4008445ba0fa728b6dd7eb964416d5b462e0efb6659587657773796"
+    },
+    {
+      "path": "shadow_exit_overlay/metrics.py",
+      "sha256": "3dac7318e735846f5baa859c55a8512befd895695f30c28d3becc93f5b5126cc"
+    },
+    {
+      "path": "shadow_exit_overlay/overlay.py",
+      "sha256": "148f7f0bf97024d86cbbf69ce99c4f3458f25eae42d5ac20fcaa6b44efdbc968"
+    },
+    {
+      "path": "shadow_exit_overlay/pricing.py",
+      "sha256": "0ae5c401aa56917a357a058b5b8b787d5f201b7d9a64accf4165f65f26e43f4f"
+    },
+    {
+      "path": "shadow_exit_overlay/rules.py",
+      "sha256": "4cbfa236532599f0772bcef0a0b6a35db0ae422a3df951f0dd8fbc8cb5e5d8cd"
+    },
+    {
+      "path": "shadow_exit_overlay/schema.py",
+      "sha256": "207dbba838d13421efb551f034eb1772cc0c6c488a7dad5f412bf4bbc3cf5656"
+    },
+    {
+      "path": "shadow_exit_overlay/source_manifest.py",
+      "sha256": "b3d68543af631f7448ceb371650c6b400ff73cdb423e85758e70b2fc770abb03"
+    },
+    {
+      "path": "shadow_exit_overlay/使用说明.md",
+      "sha256": "ab420852ade677d4ece6e6ae2ff52c853e2425f01ee18016b18120231deef164"
+    },
+    {
+      "path": "tests/shadow_exit_overlay/builders.py",
+      "sha256": "915ac7c0a35bae5ece7b2c5a27bf6a9806fdcd6b1e080c8bb86d1bb4a763ec4b"
+    },
+    {
+      "path": "tests/shadow_exit_overlay/conftest.py",
+      "sha256": "171f754db47d7bca021fb33351e081c03a5bcc7751aca5415cf726c53b43c481"
+    },
+    {
+      "path": "tests/shadow_exit_overlay/test_shadow_exit_overlay.py",
+      "sha256": "efa040a1d1be95386e00ec95497666683f47e3f5877b93249d90fc1062babc1e"
+    }
+  ],
+  "forward_effective": false,
+  "git_commit": null,
+  "git_tree": null,
+  "parameters_changed_in_this_manifest": false,
+  "purpose": "逐文件 SHA-256。git commit、git tree、配置语义哈希、配置文件字节哈希、gzip 产物哈希是不同对象，不要求相等。",
+  "schema": "shadow_exit_overlay_source_manifest_v1"
+}

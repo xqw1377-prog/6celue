@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -608,6 +610,107 @@ def test_cli_is_idempotent_and_rejects_a_json_array(tmp_path):
     array.write_text("[]", encoding="utf-8")
     assert main(["run", "--events", str(array), "--out", str(tmp_path / "bad")]) == 2
     assert main(["hash"]) == 0
+
+
+def _rule_hit(first_low: float, rolling_low: float, decision_close: float):
+    events = [unit_bar(i, 100) for i in range(16)]
+    for i in range(16, 19):
+        events.append(bar(i, 100, 100.5, first_low, 100))
+    for i in range(19, 22):
+        events.append(bar(i, 100, 100.5, rolling_low, 100))
+    events.append(bar(22, 100, 100.2, min(decision_close, rolling_low) - 0.2, decision_close))
+    parsed = []
+    for raw in events:
+        ev, err = parse_event(raw)
+        assert err is None and ev is not None
+        parsed.append(ev)
+    return evaluate_rules(
+        side="LONG",
+        entry_price=100,
+        entry_ts=close_ts(15),
+        bars=parsed,
+        decision=parsed[-1],
+        config=load_config(),
+        duration_ok=True,
+        gap_blocked=False,
+    )
+
+
+def test_r_rev_is_the_rolling_three_bars_before_the_decision():
+    # 头 3 根的 low 是 97，收盘 97.2 破不了它们；紧邻决策根的 3 根 low 是 99.5，破得了。
+    rolling = _rule_hit(first_low=97, rolling_low=99.5, decision_close=97.2)
+    assert rolling.rules == ["R_REV"]
+    assert rolling.evidence["structure_break"] is True
+    # 头 3 根 low 是 99.5，若锁的是入场后固定前 3 根，这里会破；紧邻的 3 根 low 是 90，收盘 95 破不了。
+    fixed_would_fire = _rule_hit(first_low=99.5, rolling_low=90, decision_close=95)
+    assert fixed_would_fire.fired is False
+
+
+def test_documented_cli_entries_do_not_exit_zero_without_work(tmp_path):
+    env = dict(**{k: v for k, v in __import__("os").environ.items()})
+    env["PYTHONPATH"] = str(ROOT)
+    for module in ("shadow_exit_overlay", "shadow_exit_overlay.cli"):
+        bare = subprocess.run(
+            [sys.executable, "-m", module],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert bare.returncode != 0, module
+        assert bare.stdout.strip() or bare.stderr.strip()
+        hashed = subprocess.run(
+            [sys.executable, "-m", module, "hash"],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert hashed.returncode == 0, hashed.stderr
+        body = json.loads(hashed.stdout)
+        assert body["config_hash"] == load_config().config_hash
+        assert body["forward_effective"] is False
+        assert body["collection_started_at"] is None
+        assert hashed.stdout.strip() != ""
+
+    events = tmp_path / "events.jsonl"
+    events.write_text("", encoding="utf-8")
+    out = tmp_path / "cli-out"
+    run = subprocess.run(
+        [sys.executable, "-m", "shadow_exit_overlay.cli", "run", "--events", str(events), "--out", str(out)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert run.returncode == 0, run.stderr
+    summary = json.loads((out / "daily_summary.json").read_text(encoding="utf-8"))
+    assert summary["validated_edge_claim"] is None
+    assert summary["forward_effective"] is False
+    assert summary["collection_started_at"] is None
+    assert (out / "position_ledger.jsonl").exists()
+
+
+def test_source_manifest_lists_file_bytes_without_equating_other_hashes():
+    from shadow_exit_overlay.source_manifest import MANIFEST_PATH, build_manifest
+
+    committed = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    fresh = build_manifest()
+    assert committed["files"] == fresh["files"]
+    assert committed["config_semantic_hash"] == "aa746639a01bc331d17b3880285725a54144d09183dd8c28b2bc0bfe3e4cc5b5"
+    assert committed["config_semantic_hash"] == fresh["config_semantic_hash"]
+    assert committed["config_file_sha256"] == fresh["config_file_sha256"]
+    assert committed["config_semantic_hash"] != committed["config_file_sha256"]
+    assert committed["git_commit"] is None
+    assert committed["git_tree"] is None
+    assert committed["archive_sha256"] is None
+    assert committed["collection_started_at"] is None
+    assert committed["forward_effective"] is False
+    paths = [row["path"] for row in committed["files"]]
+    assert "shadow_exit_overlay/config_v1.json" in paths
+    assert "shadow_exit_overlay/SOURCE_MANIFEST.json" not in paths
+    assert "shadow_exit_overlay/rules.py" in paths
+    assert len(paths) == len(set(paths))
 
 
 def test_empty_input_does_not_invent_a_result():
