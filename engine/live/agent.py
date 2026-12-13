@@ -2063,6 +2063,12 @@ class V5TradingAgent:
             except Exception as _e:
                 EXCEPTION_LOG.record("main.adopt_orphan_risk_distance", _e)
 
+            try:
+                from engine.live.hold_trail_skip import isolate_lifecycle
+
+                isolate_lifecycle(self.trader, reason="adopt")
+            except Exception:
+                pass
             self.trader._position = OpenPosition(
                 side=side,
                 entry_bar=int(getattr(self.trader, "_bar_idx", 0) or 0),
@@ -8575,6 +8581,13 @@ class V5TradingAgent:
                         str(self.symbol or "").replace("USDT", ""),
                         reason=f"close_order_failed:{close_error}"[:200],
                     )
+                    from engine.live.hold_trail_skip import note_hold_trail_void
+
+                    note_hold_trail_void(
+                        self.trader,
+                        lifecycle_id=str(getattr(self, "_last_open_client_order_id", "") or ""),
+                        exit_reason=f"close_order_failed:{close_error}"[:200],
+                    )
                 except Exception as _e:
                     EXCEPTION_LOG.record("handle_close.void_exit", _e)
                 try:
@@ -8645,10 +8658,30 @@ class V5TradingAgent:
                     EXCEPTION_LOG.record("handle_close.evict_cache", _e)
                 try:
                     from engine.exit_audit import exit_auditor
+                    try:
+                        from engine.live.hold_trail_skip import note_hold_trail_fill
+
+                        note_hold_trail_fill(
+                            self.trader,
+                            lifecycle_id=str(getattr(self, "_last_open_client_order_id", "") or ""),
+                            exit_reason="exchange_fill",
+                        )
+                    except Exception:
+                        pass
                     confirmed = exit_auditor.confirm_exit(
                         str(self.symbol or "").replace("USDT", ""),
                         exit_price=float(getattr(result, "avg_price", 0.0) or 0.0) or None,
                     )
+                    try:
+                        from engine.live.hold_trail_skip import note_hold_trail_verified
+
+                        note_hold_trail_verified(
+                            self.trader,
+                            lifecycle_id=str(getattr(self, "_last_open_client_order_id", "") or ""),
+                            exit_reason="verified",
+                        )
+                    except Exception:
+                        pass
                     if confirmed is not None:
                         from engine.learning_loop import learning_loop as _ll
                         import math as _math
@@ -8877,6 +8910,16 @@ class V5TradingAgent:
                     str(self.symbol or "").replace("USDT", ""),
                     reason=f"close_exception:{e}"[:200],
                 )
+                try:
+                    from engine.live.hold_trail_skip import note_hold_trail_void
+
+                    note_hold_trail_void(
+                        self.trader,
+                        lifecycle_id=str(getattr(self, "_last_open_client_order_id", "") or ""),
+                        exit_reason=f"close_exception:{e}"[:200],
+                    )
+                except Exception:
+                    pass
             except Exception as _e:
                 EXCEPTION_LOG.record("handle_close.void_exit_on_exception", _e)
 

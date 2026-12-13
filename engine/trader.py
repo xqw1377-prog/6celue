@@ -469,6 +469,8 @@ class V4LiveTrader:
         self._pending_entry_mode: str = "MR_EDGE"
         self._pending_entry_source: str = ""
         self._pending_impulse_switch_side: str = ""
+        self._pending_sizing_source: str = ""
+        self._pending_rs_fill: bool = False
         self._signal_entry_mode: str = "MR_EDGE"
         self._pending_created_at: float = 0.0
         self._pending_required_confirm_bars: int = 0
@@ -1100,6 +1102,8 @@ class V4LiveTrader:
             self._pending_entry_mode = "MR_EDGE"
             self._pending_entry_source = ""
             self._pending_impulse_switch_side = ""
+        self._pending_sizing_source = ""
+        self._pending_rs_fill = False
 
     def _make_pending_signal_id(self, side: Side) -> str:
         ts_ms = 0
@@ -1181,7 +1185,7 @@ class V4LiveTrader:
             cur
             and cur == sid
             and int(getattr(self, "_pending_signal_bar", -1)) >= 0
-            and st in {"CREATED", "WAITING", "CONFIRMED"}
+            and st in {"CREATED", "WAITING", "SUSPENDED", "CONFIRMED"}
         ):
             return
         self._pending_signal_bar = int(self._bar_idx)
@@ -1195,6 +1199,8 @@ class V4LiveTrader:
         ).upper().strip()
         self._pending_entry_source = source
         self._pending_impulse_switch_side = switch_side
+        self._pending_sizing_source = ""
+        self._pending_rs_fill = False
         self._pending_created_at = time.time()
         try:
             self._pending_required_confirm_bars = int(self._execution_confirm_bars())
@@ -1274,6 +1280,8 @@ class V4LiveTrader:
         self._pending_impulse_switch_side = str(
             getattr(other, "_pending_impulse_switch_side", "") or ""
         )
+        self._pending_sizing_source = str(getattr(other, "_pending_sizing_source", "") or "")
+        self._pending_rs_fill = bool(getattr(other, "_pending_rs_fill", False))
         try:
             self._pending_created_at = float(getattr(other, "_pending_created_at", 0.0) or 0.0)
         except (TypeError, ValueError):
@@ -2799,9 +2807,14 @@ class V4LiveTrader:
                 verified=not live_unverified,
             )
             try:
-                from engine.live.hold_trail_skip import note_hold_trail_exit
+                from engine.live.hold_trail_skip import lifecycle_id_of, note_hold_trail_exit
 
-                note_hold_trail_exit(self, exit_reason=er, pnl_r=float(pnl_r))
+                note_hold_trail_exit(
+                    self,
+                    exit_reason=er,
+                    pnl_r=float(pnl_r),
+                    lifecycle_id=lifecycle_id_of(pos),
+                )
             except Exception:
                 pass
             if not live_unverified:
@@ -2940,6 +2953,15 @@ class V4LiveTrader:
             return
         pos.position_qty = float(quantity or 0.0)
         pos.confirmed = True
+        coid = str(getattr(self, "_pending_client_order_id", "") or "").strip()
+        if coid:
+            try:
+                from engine.live.hold_trail_skip import rebind_lifecycle
+
+                rebind_lifecycle(self, pos, coid)
+            except Exception:
+                if not str(getattr(pos, "position_lifecycle_id", "") or "").strip():
+                    pos.position_lifecycle_id = coid
         if entry_time and entry_time > 0:
             pos.entry_time = float(entry_time)
         try:
@@ -3276,6 +3298,7 @@ class V4LiveTrader:
                     self,
                     reason="mark_dynamic_trail",
                     mark_price=float(mark_price or 0.0),
+                    now=float(now_ts) if now_ts else None,
                 )
             except Exception:
                 pass
@@ -3833,12 +3856,28 @@ class V4LiveTrader:
             self._clear_pending()
         pos = self._position
         if pos is not None and (not bool(getattr(pos, "confirmed", False))):
+            try:
+                from engine.live.hold_trail_skip import isolate_lifecycle, lifecycle_id_of
+
+                isolate_lifecycle(self, reason="abort_unconfirmed", lifecycle_id=lifecycle_id_of(pos))
+            except Exception:
+                pass
             self._position = None
             # Do not bump _last_exit_bar / flatten cooldown — open never filled.
 
     def force_flatten(self) -> None:
         """强制平仓"""
         if self._position is not None:
+            try:
+                from engine.live.hold_trail_skip import isolate_lifecycle, lifecycle_id_of
+
+                isolate_lifecycle(
+                    self,
+                    reason="force_clear",
+                    lifecycle_id=lifecycle_id_of(self._position),
+                )
+            except Exception:
+                pass
             try:
                 from engine.hermes_stoploss_audit import clear_stoploss_latch
 

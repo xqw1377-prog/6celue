@@ -135,16 +135,58 @@ def test_aligned_hold_skip_records_stop_and_joins_the_exit(monkeypatch, tmp_path
     assert t._position.stop_loss == 99.0
     from engine.live.hold_trail_skip import note_hold_trail_exit
 
-    note_hold_trail_exit(t, exit_reason="CLOSE_STOP", pnl_r=-0.2)
+    life = t._position.position_lifecycle_id
+    note_hold_trail_exit(t, exit_reason="CLOSE_STOP", pnl_r=-0.2, lifecycle_id=life)
     lines = (tmp_path / "aligned_hold_trail_skip.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(lines) == 2
     skip = json.loads(lines[0])
     done = json.loads(lines[1])
     assert skip["kind"] == "skip" and skip["reason"] == "mark_dynamic_trail"
+    assert skip["position_lifecycle_id"] == life
     assert skip["best_r"] == pytest.approx(1.2)
-    assert skip["stop"] == pytest.approx(99.0)
+    assert skip["local_stop"] == pytest.approx(99.0)
     assert skip["mark_r"] == pytest.approx(1.2)
-    assert done["kind"] == "exit" and done["exit_reason"] == "CLOSE_STOP"
+    assert skip["guard_program_version"]
+    assert skip["guard_decision_version"] != skip["guard_program_version"]
+    assert done["kind"] == "exit_intent" and done["position_lifecycle_id"] == life
+    assert done["verified"] is False
+
+    short = OpenPosition(
+        side=Side.SHORT,
+        entry_bar=20,
+        entry_price=100.0,
+        entry_price_raw=100.0,
+        stop_loss=101.0,
+        risk_distance=1.0,
+        confirmed=True,
+    )
+    short.position_lifecycle_id = "life-short"
+    t._position = short
+    note_hold_trail_exit(t, exit_reason="CLOSE_STOP", pnl_r=0.1, lifecycle_id="life-short")
+    again = (tmp_path / "aligned_hold_trail_skip.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(again) == 2
+    assert json.loads(again[1])["side"] == "LONG"
+
+
+def test_skip_throttle_uses_the_last_successful_write(monkeypatch, tmp_path):
+    monkeypatch.setattr("engine.trader.hold_with_trend", lambda side, lean="": True)
+    t = _trader()
+    t._state_dir = tmp_path
+    t._position = OpenPosition(
+        side=Side.LONG,
+        entry_bar=1,
+        entry_price=100.0,
+        entry_price_raw=100.0,
+        stop_loss=99.0,
+        risk_distance=1.0,
+        best_r=1.2,
+        confirmed=True,
+    )
+    t._position.position_lifecycle_id = "life-1"
+    for step in range(0, 91, 10):
+        t.maybe_dynamic_trail_by_mark(mark_price=101.2 + step * 0.0001, now_ts=1_000_000.0 + step)
+    lines = (tmp_path / "aligned_hold_trail_skip.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
 
 
 def test_trend_probe_does_not_mark_trail():
