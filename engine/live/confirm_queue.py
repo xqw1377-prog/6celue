@@ -39,6 +39,8 @@ EXTRA_FIELDS = (
     "entry_mode",
     "entry_source",
     "impulse_switch_side",
+    "sizing_source",
+    "rs_fill",
     "pending_ref_price",
     "pending_ref_atr",
     "zone_low",
@@ -445,7 +447,7 @@ def item_from_trader(trader: Any) -> dict[str, Any] | None:
     expires_at = float(getattr(trader, "_pending_expires_at", 0.0) or 0.0)
     if expires_at <= 0:
         expires_at = created_at + max(need, 1) * 180.0 + 8 * 180.0
-    return {
+    row = {
         "signal_id": sid,
         "symbol": symbol,
         "side": _pending_side_value(trader),
@@ -467,6 +469,12 @@ def item_from_trader(trader: Any) -> dict[str, Any] | None:
         "intent_id": str(getattr(trader, "_pending_intent_id", "") or ""),
         "client_order_id": str(getattr(trader, "_pending_client_order_id", "") or ""),
     }
+    sizing = str(getattr(trader, "_pending_sizing_source", "") or "")
+    if sizing:
+        row["sizing_source"] = sizing
+    if bool(getattr(trader, "_pending_rs_fill", False)):
+        row["rs_fill"] = True
+    return row
 
 
 def upsert_from_trader(trader: Any, state_dir: Path | str | None = None) -> None:
@@ -689,6 +697,8 @@ def restore_into_trader(
     trader._pending_entry_mode = str(picked.get("entry_mode") or "MR_EDGE")
     trader._pending_entry_source = str(picked.get("entry_source") or "")
     trader._pending_impulse_switch_side = str(picked.get("impulse_switch_side") or "")
+    trader._pending_sizing_source = str(picked.get("sizing_source") or "")
+    trader._pending_rs_fill = bool(picked.get("rs_fill"))
     trader._pending_required_confirm_bars = req
     trader._pending_expires_at = float(picked.get("expires_at") or 0.0)
     trader._pending_portfolio_snapshot_version = str(picked.get("portfolio_snapshot_version") or "")

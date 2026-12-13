@@ -110,6 +110,50 @@ def aligned_mr_size_mult() -> float:
     return min(1.0, max(0.12, v))
 
 
+def event_is_aligned_mr(evt: object) -> bool:
+    """True when the open source is aligned MR, even if entry_mode was relabeled."""
+    if isinstance(evt, dict):
+        marks = (
+            evt.get("entry_source"),
+            evt.get("sizing_source"),
+            evt.get("entry_mode"),
+        )
+    else:
+        marks = (
+            getattr(evt, "entry_source", ""),
+            getattr(evt, "sizing_source", ""),
+            getattr(evt, "entry_mode", ""),
+        )
+    return any(str(mark or "").upper().strip() == ALIGNED_MR_MODE for mark in marks)
+
+
+def apply_open_risk_once(base_risk_usd: float, evt: object) -> float:
+    """Discount the configured risk unit once. Do not pass an already reduced ratio."""
+    try:
+        base = float(base_risk_usd or 0.0)
+    except (TypeError, ValueError):
+        base = 0.0
+    if base <= 0:
+        return 0.0
+    return base * float(open_risk_multiplier(evt))
+
+
+def open_risk_multiplier(evt: object) -> float:
+    """Aligned and RS-fill discounts stack once. Ordinary MR stays at 1."""
+    mult = aligned_mr_size_mult() if event_is_aligned_mr(evt) else 1.0
+    if isinstance(evt, dict):
+        rs_fill = bool(evt.get("rs_fill"))
+    else:
+        rs_fill = bool(getattr(evt, "rs_fill", False))
+    if not rs_fill:
+        return mult
+    try:
+        fill_mult = float(env_float("V5_RS_FILL_RISK_MULT", 0.5))
+    except (TypeError, ValueError):
+        fill_mult = 0.5
+    return mult * min(1.0, max(0.0, fill_mult))
+
+
 def aligned_mr_want(snap: GuardSnapshot | None = None) -> str:
     if not aligned_mr_enabled():
         return ""

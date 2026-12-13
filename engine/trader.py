@@ -184,6 +184,7 @@ class TradeEvent:
     # Audit only. check_open still reads entry_mode.
     entry_source: str = ""
     impulse_switch_side: str = ""
+    rs_fill: bool = False
     target_notional_usd: float = 0.0
     target_quantity: float = 0.0
     target_leverage: int = 0
@@ -2039,12 +2040,9 @@ class V4LiveTrader:
             if aligned_mr
             else ("TREND_HANDOVER" if src == "TREND" else pending_mode)
         )
-        if aligned_mr:
-            try:
-                from engine.orthogonal.directional_guard import aligned_mr_size_mult
-                override_risk = float(override_risk) * float(aligned_mr_size_mult())
-            except Exception:
-                override_risk = float(override_risk) * 0.5
+        # The open discount is applied once at the final stop-risk cap.
+        # Halving position_risk_pct here was applied again after the capital
+        # layer rebuilt the ratio from quantity.
         self._position = OpenPosition(
             side=side,
             entry_bar=self._bar_idx,
@@ -2110,7 +2108,15 @@ class V4LiveTrader:
             entry_mode=entry_mode,
             entry_source=str(getattr(self, "_pending_entry_source", "") or ""),
             impulse_switch_side=str(getattr(self, "_pending_impulse_switch_side", "") or ""),
-            sizing_source="P0_ALIGNED_MR" if aligned_mr else ("TREND_HANDOVER" if src == "TREND" else ""),
+            sizing_source=(
+                "P0_ALIGNED_MR"
+                if aligned_mr
+                else (
+                    str(getattr(self, "_pending_sizing_source", "") or "")
+                    or ("TREND_HANDOVER" if src == "TREND" else "")
+                )
+            ),
+            rs_fill=bool(getattr(self, "_pending_rs_fill", False)),
         )
 
     # ─────────────────────────────────────────
@@ -2792,6 +2798,12 @@ class V4LiveTrader:
                 source=src,
                 verified=not live_unverified,
             )
+            try:
+                from engine.live.hold_trail_skip import note_hold_trail_exit
+
+                note_hold_trail_exit(self, exit_reason=er, pnl_r=float(pnl_r))
+            except Exception:
+                pass
             if not live_unverified:
                 learning_loop.on_trade_result(
                     coin=self.coin,
@@ -3199,6 +3211,12 @@ class V4LiveTrader:
             return False
         side_s = "LONG" if pos.side == Side.LONG else "SHORT"
         if hold_with_trend(side_s):
+            try:
+                from engine.live.hold_trail_skip import note_dynamic_trail_skip
+
+                note_dynamic_trail_skip(self, reason="kline_dynamic_trail")
+            except Exception:
+                pass
             return False
         if not self._maybe_tighten_stop(pos, new_tsl):
             return False
@@ -3251,6 +3269,16 @@ class V4LiveTrader:
             return []
         side_s = "LONG" if pos.side == Side.LONG else "SHORT"
         if hold_with_trend(side_s):
+            try:
+                from engine.live.hold_trail_skip import note_dynamic_trail_skip
+
+                note_dynamic_trail_skip(
+                    self,
+                    reason="mark_dynamic_trail",
+                    mark_price=float(mark_price or 0.0),
+                )
+            except Exception:
+                pass
             return []
         mp = float(mark_price or 0.0)
         ep = float(pos.entry_price or 0.0)

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+
+import pytest
+
 from engine.trader import Bar, EventType, OpenPosition, Side, TradeEvent, V4LiveTrader
 
 
@@ -72,6 +76,75 @@ def test_stage0_mark_trail_emits():
     evts = t.maybe_dynamic_trail_by_mark(mark_price=100.30, now_ts=1_000_000.0)
     assert evts and evts[0].event == EventType.TRAIL_UPDATE
     assert evts[0].new_trail_stop > (ep - sd)
+
+
+def test_cross_rung_first_print_protects_less_than_the_prior_rung():
+    """Larger first favorable print can lock a weaker stop. Step is unchanged.
+
+    Entry 100, 1R = 1, initial stop 99, step 0.2R, first rung 0.5R.
+    The principle that a larger favorable move must not weaken the floor
+    is recorded here and is not applied in this commit.
+    """
+    def _long(best: float):
+        t = _trader()
+        t._position = OpenPosition(
+            side=Side.LONG,
+            entry_bar=1,
+            entry_price=100.0,
+            entry_price_raw=100.0,
+            stop_loss=99.0,
+            risk_distance=1.0,
+            best_r=best,
+            confirmed=True,
+        )
+        t._last_mark_trail_ts = 0.0
+        return t
+
+    just_under = _long(0.49)
+    ev_under = just_under.maybe_dynamic_trail_by_mark(mark_price=100.49, now_ts=1_000_000.0)
+    assert ev_under and just_under._position.stop_loss == pytest.approx(100.29)
+
+    jumped = _long(0.50)
+    ev_jump = jumped.maybe_dynamic_trail_by_mark(mark_price=100.50, now_ts=1_000_000.0)
+    assert ev_jump and jumped._position.stop_loss == pytest.approx(100.0)
+    assert jumped._position.stop_loss < just_under._position.stop_loss
+
+    walked = _long(0.49)
+    walked.maybe_dynamic_trail_by_mark(mark_price=100.49, now_ts=1_000_000.0)
+    walked._last_mark_trail_ts = 0.0
+    walked.maybe_dynamic_trail_by_mark(mark_price=100.50, now_ts=1_000_060.0)
+    assert walked._position.stop_loss == pytest.approx(100.29)
+
+
+def test_aligned_hold_skip_records_stop_and_joins_the_exit(monkeypatch, tmp_path):
+    monkeypatch.setattr("engine.trader.hold_with_trend", lambda side, lean="": True)
+    t = _trader()
+    t._state_dir = tmp_path
+    t._position = OpenPosition(
+        side=Side.LONG,
+        entry_bar=1,
+        entry_price=100.0,
+        entry_price_raw=100.0,
+        stop_loss=99.0,
+        risk_distance=1.0,
+        best_r=1.2,
+        confirmed=True,
+    )
+    t._last_mark_trail_ts = 0.0
+    assert t.maybe_dynamic_trail_by_mark(mark_price=101.2, now_ts=1_000_000.0) == []
+    assert t._position.stop_loss == 99.0
+    from engine.live.hold_trail_skip import note_hold_trail_exit
+
+    note_hold_trail_exit(t, exit_reason="CLOSE_STOP", pnl_r=-0.2)
+    lines = (tmp_path / "aligned_hold_trail_skip.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    skip = json.loads(lines[0])
+    done = json.loads(lines[1])
+    assert skip["kind"] == "skip" and skip["reason"] == "mark_dynamic_trail"
+    assert skip["best_r"] == pytest.approx(1.2)
+    assert skip["stop"] == pytest.approx(99.0)
+    assert skip["mark_r"] == pytest.approx(1.2)
+    assert done["kind"] == "exit" and done["exit_reason"] == "CLOSE_STOP"
 
 
 def test_trend_probe_does_not_mark_trail():

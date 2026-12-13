@@ -128,7 +128,16 @@ async def _finalize(key: str, state_dir: Path) -> None:
     ranked_any = [
         candidate for candidate in ordered if candidate.priority[0] == 0
     ]
-    pool = ranked_in_slots or ranked_any
+    # A rank outside the first `slots` names is still ranked. Fill those
+    # before an unranked opt-in candidate takes the leftover slot.
+    seen = {candidate.symbol for candidate in ranked_in_slots}
+    pool = list(ranked_in_slots)
+    for candidate in ranked_any:
+        if candidate.symbol not in seen:
+            pool.append(candidate)
+            seen.add(candidate.symbol)
+    if not pool:
+        pool = list(ranked_any)
     chosen = {candidate.symbol for candidate in pool[:slots]}
     # Ranked candidates always win. Only callers that opt in (MR) may fill the
     # slots ranking left empty with direction-not-preferred candidates; RS rank

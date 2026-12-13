@@ -128,6 +128,12 @@ class V5TradingAgent:
         self.risk_usd = risk_usd
         self.state_writer = state_writer
         self.orphan_only = bool(orphan_only)
+        try:
+            state_dir = getattr(state_writer, "_dir", None)
+            if state_dir and not getattr(trader, "_state_dir", None):
+                trader._state_dir = state_dir
+        except Exception:
+            pass
         from engine.trend_continuation_engine import TrendContinuationEngine
         self._trend_cont = TrendContinuationEngine()
         self._trend_cont_search_shadow = TrendContinuationEngine()
@@ -5459,6 +5465,11 @@ class V5TradingAgent:
                     try:
                         from engine.trend.capital import TREND_STAGES
                         cur_mode = str(getattr(evt, "entry_mode", "") or "")
+                        if (
+                            cur_mode.upper() == "P0_ALIGNED_MR"
+                            and not str(getattr(evt, "entry_source", "") or "")
+                        ):
+                            evt.entry_source = "P0_ALIGNED_MR"
                         if cur_mode not in TREND_STAGES:
                             setattr(evt, "entry_mode", str(perm.entry_mode or ""))
                         risk = float(getattr(evt, "position_risk_pct", 0.0) or 0.0)
@@ -5568,11 +5579,9 @@ class V5TradingAgent:
                 lev_now = int(getattr(evt, "target_leverage", 0) or getattr(self, "leverage", 0) or 0)
             except (TypeError, ValueError):
                 lev_now = 0
-            risk_mult = 1.0
-            if str(getattr(evt, "entry_mode", "") or "").upper() == "P0_ALIGNED_MR":
-                from engine.orthogonal.directional_guard import aligned_mr_size_mult
+            from engine.orthogonal.directional_guard import open_risk_multiplier
 
-                risk_mult = float(aligned_mr_size_mult())
+            risk_mult = float(open_risk_multiplier(evt))
             new_stop_risk = planned_stop_risk_usd(
                 entry=float(getattr(evt, "entry_price", 0.0) or 0.0),
                 stop=float(getattr(evt, "stop_loss", 0.0) or 0.0),
@@ -5650,6 +5659,13 @@ class V5TradingAgent:
             )
             if ok_sel and str(why_sel).startswith("RS_SELECTION_FILL"):
                 setattr(evt, "rs_fill", True)
+                setattr(self.trader, "_pending_rs_fill", True)
+                try:
+                    from engine.live.confirm_queue import upsert_from_trader
+
+                    upsert_from_trader(self.trader)
+                except Exception as _e:
+                    EXCEPTION_LOG.record("pre_open.rs_fill_queue", _e)
                 self._logger.info("[%s] RS slot fill (reduced risk): %s", self.symbol, why_sel)
             if not ok_sel:
                 self._logger.info(
@@ -5771,12 +5787,12 @@ class V5TradingAgent:
                     clear_closing(victim)
 
             permit_same = MAX_SAME_DIR
-            if str(getattr(evt, "entry_mode", "") or "").upper() == "P0_ALIGNED_MR":
-                try:
-                    from engine.orthogonal.directional_guard import aligned_mr_max
+            try:
+                from engine.orthogonal.directional_guard import aligned_mr_max, event_is_aligned_mr
+                if event_is_aligned_mr(evt):
                     permit_same = min(MAX_SAME_DIR, int(aligned_mr_max()))
-                except Exception:
-                    permit_same = min(MAX_SAME_DIR, 2)
+            except Exception:
+                permit_same = MAX_SAME_DIR
             ok, reason, total_now, same_now = await acquire_open_permit(
                 sw, symbol=symbol_upper, side=side_n, max_total=MAX_TOTAL, max_same=permit_same,
             )
@@ -6841,18 +6857,14 @@ class V5TradingAgent:
                         if src_size != "TREND":
                             from engine.live.mr_cluster import cap_notional_to_mr_risk
 
-                            risk_mult = 1.0
-                            if str(getattr(evt, "entry_mode", "") or "").upper() == "P0_ALIGNED_MR":
-                                from engine.orthogonal.directional_guard import aligned_mr_size_mult
-
-                                risk_mult = float(aligned_mr_size_mult())
+                            # Full unit here. The open-source discount is the final cap below.
                             uncapped_notional = float(capital_notional)
                             capital_notional = cap_notional_to_mr_risk(
                                 uncapped_notional,
                                 entry=float(entry_price),
                                 stop=float(getattr(evt, "stop_loss", 0.0) or stop_loss),
                                 wallet=float(wallet_total),
-                                risk_mult=risk_mult,
+                                risk_mult=1.0,
                                 leverage=int(self.leverage or 0),
                                 decision=opp_decision,
                             )
@@ -6862,7 +6874,7 @@ class V5TradingAgent:
                                     self.symbol,
                                     uncapped_notional,
                                     capital_notional,
-                                    risk_mult,
+                                    1.0,
                                 )
                         self._logger.info(
                             "[%s] CapitalLayer sizing: score=%.1f band=%s margin_pct=%.2f%% lev=%dx "
@@ -6920,21 +6932,15 @@ class V5TradingAgent:
         trend_class = is_trend_class(getattr(evt, "engine_source", ""), getattr(evt, "entry_mode", ""))
         if trend_class and trend_risk_pct() > 0:
             live_risk_pct = min(live_risk_pct, trend_risk_pct()) if live_risk_pct > 0 else trend_risk_pct()
-        risk_mult = 1.0
-        if str(getattr(evt, "entry_mode", "") or "").upper() == "P0_ALIGNED_MR":
-            try:
-                from engine.orthogonal.directional_guard import aligned_mr_size_mult
+        from engine.orthogonal.directional_guard import apply_open_risk_once
 
-                risk_mult = float(aligned_mr_size_mult())
-            except Exception:
-                risk_mult = 0.5
-        if bool(getattr(evt, "rs_fill", False)):
-            try:
-                fill_mult = float(os.environ.get("V5_RS_FILL_RISK_MULT", "0.5") or 0.5)
-            except (TypeError, ValueError):
-                fill_mult = 0.5
-            risk_mult *= min(1.0, max(0.0, fill_mult))
-        hard_stop_risk_cap = max(0.0, wallet_risk_base * live_risk_pct * risk_mult)
+        configured_pct = float(live_position_risk_pct(0.0))
+        if trend_class and trend_risk_pct() > 0:
+            trend_pct = float(trend_risk_pct())
+            configured_pct = min(configured_pct, trend_pct) if configured_pct > 0 else trend_pct
+        if configured_pct <= 0:
+            configured_pct = float(live_risk_pct)
+        hard_stop_risk_cap = apply_open_risk_once(wallet_risk_base * configured_pct, evt)
         if hard_stop_risk_cap <= 0:
             self._logger.error("[%s] stop-risk cap unavailable; refusing open", self.symbol)
             self._record_open_signal(evt, "rejected", "StopRiskCapUnavailable")

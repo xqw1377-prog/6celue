@@ -289,12 +289,14 @@ class OrderWorker:
                         lev = int(getattr(agent, "leverage", 0) or 0)
                     except (TypeError, ValueError):
                         lev = 0
-                risk_mult = 1.0
-                entry_mode = str(it.entry_mode or snap.get("entry_mode") or "").upper()
-                if entry_mode == "P0_ALIGNED_MR":
-                    from engine.orthogonal.directional_guard import aligned_mr_size_mult
+                from engine.orthogonal.directional_guard import open_risk_multiplier
 
-                    risk_mult = float(aligned_mr_size_mult())
+                risk_mult = float(open_risk_multiplier({
+                    "entry_mode": it.entry_mode or snap.get("entry_mode"),
+                    "entry_source": snap.get("entry_source"),
+                    "sizing_source": snap.get("sizing_source"),
+                    "rs_fill": snap.get("rs_fill"),
+                }))
                 new_stop_risk = planned_stop_risk_usd(
                     entry=entry,
                     stop=stop,

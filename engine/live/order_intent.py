@@ -664,9 +664,18 @@ def snapshot_trade_event(evt: Any, *, evt_side: str = "") -> dict[str, Any]:
             "target_notional_usd": float(getattr(evt, "target_notional_usd", 0.0) or 0.0),
             "target_quantity": float(getattr(evt, "target_quantity", 0.0) or 0.0),
             "sizing_source": str(getattr(evt, "sizing_source", "") or ""),
+            "entry_source": str(getattr(evt, "entry_source", "") or ""),
+            "impulse_switch_side": str(getattr(evt, "impulse_switch_side", "") or ""),
+            "rs_fill": bool(getattr(evt, "rs_fill", False)),
             "trend_event_id": str(getattr(evt, "trend_event_id", "") or ""),
             "decision_revision": str(getattr(evt, "decision_revision", "") or ""),
         }
+    if not d.get("entry_source"):
+        d["entry_source"] = str(getattr(evt, "entry_source", "") or "")
+    if not d.get("impulse_switch_side"):
+        d["impulse_switch_side"] = str(getattr(evt, "impulse_switch_side", "") or "")
+    if not d.get("rs_fill"):
+        d["rs_fill"] = bool(getattr(evt, "rs_fill", False))
     try:
         qty = float(d.get("quantity") or getattr(evt, "quantity", 0.0) or getattr(evt, "position_qty", 0.0) or 0.0)
     except (TypeError, ValueError):
@@ -731,4 +740,7 @@ def reconstruct_trade_event(snapshot: dict[str, Any] | None) -> Any:
         sizing_source=str(snap.get("sizing_source") or ""),
         trend_event_id=str(snap.get("trend_event_id") or ""),
         decision_revision=str(snap.get("decision_revision") or ""),
+        entry_source=str(snap.get("entry_source") or ""),
+        impulse_switch_side=str(snap.get("impulse_switch_side") or ""),
+        rs_fill=bool(snap.get("rs_fill")),
     )

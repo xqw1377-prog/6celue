@@ -236,6 +236,47 @@ async def test_ranked_candidate_keeps_priority_over_fill(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_lower_rank_keeps_the_slot_ahead_of_a_fill(tmp_path):
+    now_ms = int(time.time() * 1000)
+    frame = {
+        "minute_ms": (now_ms // 60_000 - 1) * 60_000,
+        "rows": [
+            {
+                "symbol": "WLDUSDT",
+                "quality": {"status": "OK"},
+                "selection": {"long_priority_rank": 1},
+            },
+            {
+                "symbol": "ENAUSDT",
+                "quality": {"status": "OK"},
+                "selection": {"long_priority_rank": 3},
+            },
+            {
+                "symbol": "NEARUSDT",
+                "quality": {"status": "OK"},
+                "selection": {"long_priority_rank": None},
+            },
+        ],
+    }
+    (tmp_path / "relative_btc_matrix_1m_latest.json").write_text(
+        json.dumps(frame), encoding="utf-8",
+    )
+    wld, ena, near = await asyncio.gather(
+        open_selection.choose_open_candidate(
+            state_dir=tmp_path, symbol="WLDUSDT", side="LONG", bar_ts_ms=908, slots=2, allow_fill=True,
+        ),
+        open_selection.choose_open_candidate(
+            state_dir=tmp_path, symbol="ENAUSDT", side="LONG", bar_ts_ms=908, slots=2, allow_fill=True,
+        ),
+        open_selection.choose_open_candidate(
+            state_dir=tmp_path, symbol="NEARUSDT", side="LONG", bar_ts_ms=908, slots=2, allow_fill=True,
+        ),
+    )
+    assert wld[0] is True and ena[0] is True
+    assert near[0] is False and "DEFER" in near[1]
+
+
+@pytest.mark.asyncio
 async def test_fill_needs_free_slot_after_ranked(tmp_path):
     _write_frame(tmp_path)
     near, wld = await asyncio.gather(
