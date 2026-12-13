@@ -69,11 +69,13 @@ def _rows(tmp_path):
 def _arm_audit(tmp_path):
     exit_auditor._pending.clear()
     exit_auditor.records.clear()
+    exit_auditor._booked_qty = {}
+    exit_auditor._lifecycle_realized = {}
     exit_auditor._log_path_live = tmp_path / "exit_audit_live.jsonl"
     exit_auditor._log_path_replay = tmp_path / "exit_audit_replay.jsonl"
 
 
-def _close_agent(tmp_path, trader, sent: ExitSend, evt: TradeEvent | None = None):
+def _close_agent(tmp_path, trader, sent: ExitSend, evt: TradeEvent | None = None, learn_calls: list | None = None):
     class Client:
         async def get_position(self, symbol):
             return {"symbol": symbol, "positionAmt": 0}
@@ -98,7 +100,12 @@ def _close_agent(tmp_path, trader, sent: ExitSend, evt: TradeEvent | None = None
     import engine.learning_loop as learning
 
     previous = learning.learning_loop.on_trade_result
-    learning.learning_loop.on_trade_result = lambda *a, **k: None
+
+    def _learn(*_a, **k):
+        if learn_calls is not None:
+            learn_calls.append(k)
+
+    learning.learning_loop.on_trade_result = _learn
     if evt is None:
         evt = TradeEvent(
             event=EventType.CLOSE_STOP,
@@ -112,6 +119,7 @@ def _close_agent(tmp_path, trader, sent: ExitSend, evt: TradeEvent | None = None
             risk_distance=1.0,
             pnl_r=-0.2,
         )
+        setattr(evt, "audit_exit_request_id", "ex-default")
     try:
         asyncio.run(agent._handle_close(evt))
     finally:
@@ -409,6 +417,7 @@ def test_old_lifecycle_fill_does_not_verify_the_new_one():
     exit_auditor.record_exit(
         "ETH", "LONG", pnl_r=-0.2, exit_reason="CLOSE_STOP", source="live", verified=False,
         position_lifecycle_id="life-old", exit_request_id="C-old", entry_price=100.0, risk_distance=1.0,
+        position_qty=1.0,
     )
     exit_auditor.record_exit(
         "ETH", "SHORT", pnl_r=0.1, exit_reason="CLOSE_STOP", source="live", verified=False,
@@ -439,7 +448,8 @@ def test_estimated_loss_and_profitable_fill_stay_separate(tmp_path):
     _long(trader, tmp_path, qty=1.0)
     exit_auditor.record_exit(
         "ETH", "LONG", pnl_r=-0.2, exit_reason="CLOSE_STOP", source="live", verified=False,
-        position_lifecycle_id="life-long", entry_price=100.0, risk_distance=1.0,
+        position_lifecycle_id="life-long", exit_request_id="ex-default", entry_price=100.0,
+        risk_distance=1.0, position_qty=1.0,
     )
     _close_agent(tmp_path, trader, _receipt("FILLED", coid="C-win", qty=1.0, avg=101.0))
     verified = [row for row in _rows(tmp_path) if row["kind"] == "verified"]
@@ -539,7 +549,7 @@ def test_real_trader_close_keeps_position_facts_after_the_position_is_cleared(tm
     assert evt is not None
     assert float(evt.position_qty) == pytest.approx(1.0)
     assert evt.position_lifecycle_id == "life-long"
-    parked = exit_auditor.pending_for_lifecycle("life-long")
+    parked = exit_auditor._pending.get(f"life-long|{evt.audit_exit_request_id}")
     assert parked is not None
     assert parked.entry_price == pytest.approx(100.0)
     assert parked.risk_distance == pytest.approx(1.0)
@@ -588,7 +598,8 @@ def test_voiding_an_old_exit_request_leaves_the_new_one(tmp_path):
     )
     exit_auditor.record_exit(
         "ETH", "SHORT", pnl_r=-0.1, exit_reason="CLOSE_STOP", source="live", verified=False,
-        position_lifecycle_id="life-next", entry_price=90.0, risk_distance=1.0, position_qty=2.0,
+        position_lifecycle_id="life-next", exit_request_id="C-next", entry_price=90.0,
+        risk_distance=1.0, position_qty=2.0,
     )
     voided = exit_auditor.void_exit(
         "ETH",
@@ -601,6 +612,195 @@ def test_voiding_an_old_exit_request_leaves_the_new_one(tmp_path):
     assert "life-long|C-old" not in exit_auditor._pending
     assert "life-long|C-new" in exit_auditor._pending
     assert exit_auditor._pending["life-long|C-new"].strategy_estimated_r == pytest.approx(0.4)
-    assert "life:life-next" in exit_auditor._pending
+    assert "life-next|C-next" in exit_auditor._pending
     exit_auditor.void_exit("ETH", reason="no-request", position_lifecycle_id="life-long")
     assert "life-long|C-new" in exit_auditor._pending
+
+
+def _event(reason: EventType, request_id: str, *, life: str, qty: float, close: float, pnl: float) -> TradeEvent:
+    evt = TradeEvent(
+        event=reason,
+        coin="ETH",
+        timestamp="t",
+        bar_index=2,
+        side=Side.LONG,
+        entry_price=100.0,
+        close_price=close,
+        stop_loss=99.0,
+        risk_distance=1.0,
+        pnl_r=pnl,
+    )
+    setattr(evt, "audit_exit_request_id", request_id)
+    setattr(evt, "position_lifecycle_id", life)
+    setattr(evt, "position_qty", qty)
+    return evt
+
+
+def test_remaining_twenty_percent_profit_is_not_a_full_position(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    trader.audit_source = "live"
+    trader._state_dir = tmp_path
+    trader._position = OpenPosition(
+        side=Side.LONG, entry_bar=1, entry_price=100.0, entry_price_raw=100.0,
+        stop_loss=99.0, risk_distance=1.0, best_r=1.0, position_qty=0.2, confirmed=True,
+    )
+    trader._position.position_lifecycle_id = "life-long"
+    trader._position.remaining_ratio = 0.2
+    note_dynamic_trail_skip(trader, reason="mark_dynamic_trail", mark_price=101.0, now=1_000_000.0)
+    evt = trader._close_event(
+        Bar(timestamp="t", open=100.0, high=101.0, low=99.0, close=101.0, volume=1.0),
+        EventType.CLOSE_STOP, 101.0, 1.0, 4,
+    )
+    assert evt.pnl_r == pytest.approx(0.2)
+    learned: list = []
+    _close_agent(tmp_path, trader, _receipt("FILLED", coid="C-rem", qty=0.2, avg=101.0), evt, learned)
+    rec = exit_auditor.records[-1]
+    assert rec.price_move_r == pytest.approx(1.0)
+    assert rec.realized_r == pytest.approx(0.2)
+    assert rec.lifecycle_realized_r == pytest.approx(0.2)
+    assert rec.net_r is None
+    assert rec.strategy_estimated_r == pytest.approx(0.2)
+    assert learned[-1]["pnl_r"] == pytest.approx(0.2)
+
+
+def test_remaining_twenty_percent_loss_stays_a_fifth(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    trader.audit_source = "live"
+    trader._state_dir = tmp_path
+    trader._position = OpenPosition(
+        side=Side.LONG, entry_bar=1, entry_price=100.0, entry_price_raw=100.0,
+        stop_loss=99.0, risk_distance=1.0, position_qty=0.2, confirmed=True,
+    )
+    trader._position.position_lifecycle_id = "life-long"
+    trader._position.remaining_ratio = 0.2
+    note_dynamic_trail_skip(trader, reason="mark_dynamic_trail", mark_price=99.0, now=1_000_000.0)
+    evt = trader._close_event(
+        Bar(timestamp="t", open=100.0, high=101.0, low=99.0, close=99.0, volume=1.0),
+        EventType.CLOSE_STOP, 99.0, -1.0, 4,
+    )
+    learned: list = []
+    _close_agent(tmp_path, trader, _receipt("FILLED", coid="C-loss", qty=0.2, avg=99.0), evt, learned)
+    rec = exit_auditor.records[-1]
+    assert rec.price_move_r == pytest.approx(-1.0)
+    assert rec.realized_r == pytest.approx(-0.2)
+    assert rec.net_r is None
+    assert learned[-1]["pnl_r"] == pytest.approx(-0.2)
+
+
+def test_split_fills_do_not_book_the_remainder_twice(tmp_path):
+    _arm_audit(tmp_path)
+    for req, qty in (("slice-a", 0.1), ("slice-b", 0.1)):
+        exit_auditor.record_exit(
+            "ETH", "LONG", pnl_r=0.1, exit_reason="CLOSE_STOP", source="live", verified=False,
+            position_lifecycle_id="life-long", exit_request_id=req, entry_price=100.0,
+            risk_distance=1.0, position_qty=qty, initial_qty=1.0,
+        )
+        exit_auditor.attach_exchange_order("life-long", req, f"C-{req}")
+    first = exit_auditor.confirm_exit(
+        "ETH", exit_price=101.0, position_lifecycle_id="life-long", exit_request_id="slice-a",
+        fill_qty=0.1, client_order_id="C-slice-a", side="LONG",
+    )
+    second = exit_auditor.confirm_exit(
+        "ETH", exit_price=101.0, position_lifecycle_id="life-long", exit_request_id="slice-b",
+        fill_qty=0.1, client_order_id="C-slice-b", side="LONG",
+    )
+    assert first.realized_r == pytest.approx(0.1)
+    assert first.lifecycle_realized_r == pytest.approx(0.1)
+    assert second.realized_r == pytest.approx(0.1)
+    assert second.lifecycle_realized_r == pytest.approx(0.2)
+    assert second.price_move_r == pytest.approx(1.0)
+
+
+def test_old_exit_request_returning_first_does_not_verify_the_newer_one(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    _long(trader, tmp_path, qty=1.0)
+    exit_auditor.record_exit(
+        "ETH", "LONG", pnl_r=-0.2, exit_reason="CLOSE_STOP", source="live", verified=False,
+        position_lifecycle_id="life-long", exit_request_id="ex-stop", entry_price=100.0,
+        risk_distance=1.0, position_qty=1.0,
+    )
+    exit_auditor.record_exit(
+        "ETH", "LONG", pnl_r=0.4, exit_reason="CLOSE_TRAIL", source="live", verified=False,
+        position_lifecycle_id="life-long", exit_request_id="ex-trail", entry_price=100.0,
+        risk_distance=1.0, position_qty=1.0,
+    )
+    evt = _event(EventType.CLOSE_STOP, "ex-stop", life="life-long", qty=1.0, close=101.0, pnl=-0.2)
+    _close_agent(tmp_path, trader, _receipt("FILLED", coid="C-old", qty=1.0, avg=101.0), evt)
+    assert exit_auditor.records[-1].exit_reason == "CLOSE_STOP"
+    assert exit_auditor.records[-1].realized_r == pytest.approx(1.0)
+    assert "life-long|ex-trail" in exit_auditor._pending
+    assert exit_auditor._pending["life-long|ex-trail"].exit_reason == "CLOSE_TRAIL"
+
+
+def test_new_exit_request_returning_first_leaves_the_old_one(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    _long(trader, tmp_path, qty=1.0)
+    exit_auditor.record_exit(
+        "ETH", "LONG", pnl_r=-0.2, exit_reason="CLOSE_STOP", source="live", verified=False,
+        position_lifecycle_id="life-long", exit_request_id="ex-stop", entry_price=100.0,
+        risk_distance=1.0, position_qty=1.0,
+    )
+    exit_auditor.record_exit(
+        "ETH", "LONG", pnl_r=0.4, exit_reason="CLOSE_TRAIL", source="live", verified=False,
+        position_lifecycle_id="life-long", exit_request_id="ex-trail", entry_price=100.0,
+        risk_distance=1.0, position_qty=1.0,
+    )
+    evt = _event(EventType.CLOSE_TRAIL, "ex-trail", life="life-long", qty=1.0, close=101.0, pnl=0.4)
+    _close_agent(tmp_path, trader, _receipt("FILLED", coid="C-new", qty=1.0, avg=101.0), evt)
+    assert exit_auditor.records[-1].exit_reason == "CLOSE_TRAIL"
+    assert "life-long|ex-stop" in exit_auditor._pending
+
+
+def test_old_lifecycle_receipt_ignores_the_position_now_in_memory(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    trader._state_dir = tmp_path
+    trader._position = OpenPosition(
+        side=Side.LONG, entry_bar=9, entry_price=50.0, entry_price_raw=50.0,
+        stop_loss=49.0, risk_distance=1.0, position_qty=1.0, confirmed=True,
+    )
+    trader._position.position_lifecycle_id = "life-new"
+    note_dynamic_trail_skip(trader, reason="mark_dynamic_trail", mark_price=100.4, now=1_000_000.0)
+    trader._position.position_lifecycle_id = "life-old"
+    note_dynamic_trail_skip(trader, reason="mark_dynamic_trail", mark_price=100.4, now=1_000_010.0)
+    trader._position.position_lifecycle_id = "life-new"
+    exit_auditor.record_exit(
+        "ETH", "LONG", pnl_r=0.2, exit_reason="CLOSE_STOP", source="live", verified=False,
+        position_lifecycle_id="life-old", exit_request_id="ex-old", entry_price=100.0,
+        risk_distance=1.0, position_qty=0.2, initial_qty=1.0, remaining_ratio=0.2,
+    )
+    exit_auditor.record_exit(
+        "ETH", "LONG", pnl_r=0.1, exit_reason="NEW_EXIT", source="live", verified=False,
+        position_lifecycle_id="life-new", exit_request_id="ex-new", entry_price=50.0,
+        risk_distance=1.0, position_qty=1.0,
+    )
+    evt = _event(EventType.CLOSE_STOP, "ex-old", life="life-old", qty=0.2, close=101.0, pnl=0.2)
+    _close_agent(tmp_path, trader, _receipt("FILLED", coid="C-old-life", qty=0.2, avg=101.0), evt)
+    assert exit_auditor.records[-1].position_lifecycle_id == "life-old"
+    assert exit_auditor.records[-1].exit_reason == "CLOSE_STOP"
+    assert exit_auditor.records[-1].realized_r == pytest.approx(0.2)
+    assert "life-new|ex-new" in exit_auditor._pending
+    assert exit_auditor._pending["life-new|ex-new"].exit_reason == "NEW_EXIT"
+
+
+def test_unknown_quantity_is_not_recorded_as_a_partial_fill(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    _long(trader, tmp_path, qty=0.0)
+    trader._position.position_qty = 0.0
+    exit_auditor.record_exit(
+        "ETH", "LONG", pnl_r=-0.2, exit_reason="CLOSE_STOP", source="live", verified=False,
+        position_lifecycle_id="life-long", exit_request_id="ex-default", entry_price=100.0,
+        risk_distance=1.0, position_qty=0.0,
+    )
+    _close_agent(tmp_path, trader, _receipt("FILLED", coid="C-unknown", qty=1.0, avg=101.0))
+    kinds = [row["kind"] for row in _rows(tmp_path)]
+    assert "QUANTITY_UNKNOWN" in kinds
+    assert "verified" not in kinds
+    assert "fill" not in kinds
+    assert "REMAINDER_UNKNOWN" not in kinds
+    assert exit_auditor.records == []

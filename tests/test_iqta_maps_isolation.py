@@ -43,12 +43,15 @@ from strategy_research.iqta_maps.isolation_audit import (
 # cc5f658 follow-up: the close event keeps entry, risk, and quantity after the
 # trader clears the position. An overfill is not a verified close, and voiding
 # one exit request leaves the other requests on that lifecycle.
+# 275fba2 follow-up: a reduced position's contribution is price movement times
+# the filled fraction of the initial quantity. Each exit intent has its own
+# request id, and a later position cannot replace that id.
 FROZEN_PROTECTED = {
-    "engine/live/agent.py": "ea033324c326fe9c5c993020f846331bb76e228eb36300f2d9dbeaf14b5bdc31",
+    "engine/live/agent.py": "4d8709b148ed7dd40f459b60631dd7c929a844ca31d15f984c30828d36bf71dd",
     "engine/live/orchestrator.py": "1b05ecaeb5a51469e4deb2d3e2ee97d0cebca7793e6119e4bc5d47065e525b88",
     "engine/live/order_worker.py": "cda699f67a99d1a6f68ea88042a1009c193dbb5895c1e795040f3cac4bad550c",
     "engine/live/exec_submit.py": "f838cad25c9ae4843fbf13ac93bdcf806b89799a097bec97328fe29fe79fe3d5",
-    "engine/trader.py": "1d90f086bc687379a2f368d0d8291b4f0db4e82817bae10eaf5fa51ccff63390",
+    "engine/trader.py": "623bacdb12bfffe5c60897bb1262191c60279ff2d34042e25a5c2f4d45594af1",
     "engine/capital_opportunity.py": "debf23bdb9ad1a4ab9d164f236162f564522c55f17a175627667fb01feec8f81",
     "scripts/start_live14.ps1": "1417bd2fa9adf80892f2da238048fffd08d0c4b31bf9b5d5cb07fe15e6dfaea0",
     "dashboard/app.py": "bcff3fdd59a3f2c39a8a1840af0394ec9aa5a9b28da7bff2c9fdfa357f3494e5",

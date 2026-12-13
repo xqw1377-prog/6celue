@@ -8585,52 +8585,45 @@ class V5TradingAgent:
                     return 0.0
                 return number
 
-            _close_life = str(getattr(evt, "position_lifecycle_id", "") or "").strip()
+            _event_life = str(getattr(evt, "position_lifecycle_id", "") or "").strip()
+            _close_life = _event_life
             _close_qty = _positive(getattr(evt, "position_qty", None))
             _close_entry = _positive(getattr(evt, "entry_price", None))
             _close_risk = _positive(getattr(evt, "risk_distance", None))
             _side_obj = getattr(evt, "side", "")
             _close_side = str(getattr(_side_obj, "value", _side_obj) or close_side or "")
+            _audit_req = str(getattr(evt, "audit_exit_request_id", "") or "").strip()
             try:
                 _pos_life = getattr(self.trader, "_position", None)
                 if _pos_life is not None:
                     _pos_id = lifecycle_id_of(_pos_life)
-                    if _pos_id:
+                    if not _event_life:
                         _close_life = _pos_id
-                    if _positive(getattr(_pos_life, "position_qty", None)):
-                        _close_qty = _positive(getattr(_pos_life, "position_qty", None))
-                    if _positive(getattr(_pos_life, "entry_price", None)):
-                        _close_entry = _positive(getattr(_pos_life, "entry_price", None))
-                    if _positive(getattr(_pos_life, "risk_distance", None)):
-                        _close_risk = _positive(getattr(_pos_life, "risk_distance", None))
-                    _side_obj = getattr(_pos_life, "side", "")
-                    _close_side = str(getattr(_side_obj, "value", _side_obj) or _close_side or "")
+                    if _pos_id and _pos_id == _close_life:
+                        if _close_qty <= 0 and _positive(getattr(_pos_life, "position_qty", None)):
+                            _close_qty = _positive(getattr(_pos_life, "position_qty", None))
+                        if _close_entry <= 0 and _positive(getattr(_pos_life, "entry_price", None)):
+                            _close_entry = _positive(getattr(_pos_life, "entry_price", None))
+                        if _close_risk <= 0 and _positive(getattr(_pos_life, "risk_distance", None)):
+                            _close_risk = _positive(getattr(_pos_life, "risk_distance", None))
+                        if not _close_side:
+                            _side_obj = getattr(_pos_life, "side", "")
+                            _close_side = str(getattr(_side_obj, "value", _side_obj) or "")
             except Exception:
                 pass
-            if _close_life and (_close_qty <= 0 or _close_entry <= 0 or _close_risk <= 0):
-                try:
-                    from engine.exit_audit import exit_auditor
-
-                    _parked = exit_auditor.pending_for_lifecycle(_close_life)
-                    if _parked is not None:
-                        if _close_qty <= 0:
-                            _close_qty = _positive(getattr(_parked, "position_qty", None))
-                        if _close_entry <= 0:
-                            _close_entry = _positive(getattr(_parked, "entry_price", None))
-                        if _close_risk <= 0:
-                            _close_risk = _positive(getattr(_parked, "risk_distance", None))
-                        if not _close_side:
-                            _close_side = str(getattr(_parked, "side", "") or "")
-                except Exception:
-                    pass
-            if not _close_life:
+            if not _close_life and not _event_life:
                 _close_life = str(getattr(self, "_last_open_client_order_id", "") or "")
+            _attached = None
             try:
                 from engine.exit_audit import exit_auditor
 
-                exit_auditor.bind_exit_request(_close_life, str(close_coid or ""))
+                _attached = exit_auditor.attach_exchange_order(
+                    _close_life,
+                    _audit_req,
+                    str(close_coid or ""),
+                )
             except Exception:
-                pass
+                _attached = None
 
             flat, flat_why = await flatten_if_exchange_flat(self.client, self, self.symbol)
             if not flat:
@@ -8650,7 +8643,7 @@ class V5TradingAgent:
                         str(self.symbol or "").replace("USDT", ""),
                         reason=f"close_order_failed:{close_error}"[:200],
                         position_lifecycle_id=_close_life,
-                        exit_request_id=str(close_coid or ""),
+                        exit_request_id=_audit_req,
                     )
                     from engine.live.hold_trail_skip import note_hold_trail_void
 
@@ -8747,6 +8740,8 @@ class V5TradingAgent:
                     held = float(_close_qty or 0.0)
                     filled_qty = float(_close_facts.get("fill_qty") or 0.0)
                     covers = bool(_close_facts.get("covers_position"))
+                    if verdict == "attributed" and covers and _attached is None:
+                        verdict = "identity_unknown"
                     if verdict == "attributed" and covers:
                         avg = _close_facts.get("avg_price")
                         note_hold_trail_fill(
@@ -8765,10 +8760,12 @@ class V5TradingAgent:
                             str(self.symbol or "").replace("USDT", ""),
                             exit_price=float(avg),
                             position_lifecycle_id=_close_life,
-                            exit_request_id=str(close_coid or ""),
+                            exit_request_id=_audit_req,
                             entry_price=_close_entry,
                             risk_distance=_close_risk,
                             side=_close_side,
+                            fill_qty=filled_qty,
+                            client_order_id=str(close_coid or ""),
                         )
                         if confirmed is not None and getattr(confirmed, "realized_r", None) is not None:
                             note_hold_trail_verified(
@@ -8782,6 +8779,8 @@ class V5TradingAgent:
                                 avg_price=float(avg),
                                 attribution_source="strategy_exit",
                                 strategy_estimated_r=getattr(confirmed, "strategy_estimated_r", None),
+                                price_move_r=getattr(confirmed, "price_move_r", None),
+                                lifecycle_realized_r=getattr(confirmed, "lifecycle_realized_r", None),
                             )
                         else:
                             confirmed = None
@@ -8811,10 +8810,34 @@ class V5TradingAgent:
                             str(self.symbol or "").replace("USDT", ""),
                             reason="OVERFILL",
                             position_lifecycle_id=_close_life,
-                            exit_request_id=str(close_coid or ""),
+                            exit_request_id=_audit_req,
                         )
                         confirmed = None
-                    elif verdict == "attributed":
+                    elif verdict == "quantity_unknown":
+                        note_hold_trail_unattributed(
+                            self.trader,
+                            lifecycle_id=_close_life,
+                            exit_reason="QUANTITY_UNKNOWN",
+                            attribution_source="unknown",
+                            stage="QUANTITY_UNKNOWN",
+                        )
+                        exit_auditor.void_exit(
+                            str(self.symbol or "").replace("USDT", ""),
+                            reason="QUANTITY_UNKNOWN",
+                            position_lifecycle_id=_close_life,
+                            exit_request_id=_audit_req,
+                        )
+                        confirmed = None
+                    elif verdict == "identity_unknown":
+                        note_hold_trail_unattributed(
+                            self.trader,
+                            lifecycle_id=_close_life,
+                            exit_reason="IDENTITY_UNKNOWN",
+                            attribution_source="unknown",
+                            stage="IDENTITY_UNKNOWN",
+                        )
+                        confirmed = None
+                    elif verdict == "partial":
                         avg = _close_facts.get("avg_price")
                         note_hold_trail_fill(
                             self.trader,
@@ -8840,7 +8863,7 @@ class V5TradingAgent:
                             str(self.symbol or "").replace("USDT", ""),
                             reason="PARTIAL_REMAINDER_UNKNOWN",
                             position_lifecycle_id=_close_life,
-                            exit_request_id=str(close_coid or ""),
+                            exit_request_id=_audit_req,
                         )
                         confirmed = None
                     else:
@@ -8859,7 +8882,7 @@ class V5TradingAgent:
                             str(self.symbol or "").replace("USDT", ""),
                             reason=stage,
                             position_lifecycle_id=_close_life,
-                            exit_request_id=str(close_coid or ""),
+                            exit_request_id=_audit_req,
                         )
                         confirmed = None
                     if confirmed is not None:
@@ -8870,7 +8893,7 @@ class V5TradingAgent:
                             _omega = 0.0
                         _ll.on_trade_result(
                             coin=str(confirmed.coin),
-                            pnl_r=float(confirmed.pnl_r),
+                            pnl_r=float(confirmed.realized_r),
                             exit_reason=str(confirmed.exit_reason),
                             omega=_omega,
                             omega_low=float(getattr(self.trader, "omega_low", 0.0) or 0.0),
@@ -9095,7 +9118,7 @@ class V5TradingAgent:
                     str(self.symbol or "").replace("USDT", ""),
                     reason=f"close_exception:{e}"[:200],
                     position_lifecycle_id=_close_life,
-                    exit_request_id=str(locals().get("close_coid", "") or ""),
+                    exit_request_id=str(getattr(evt, "audit_exit_request_id", "") or ""),
                 )
                 try:
                     from engine.live.hold_trail_skip import note_hold_trail_void

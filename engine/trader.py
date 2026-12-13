@@ -38,6 +38,7 @@ import math
 import logging
 import os
 import time
+import uuid
 from collections import deque
 from dataclasses import dataclass, field, asdict
 from enum import Enum
@@ -2798,6 +2799,8 @@ class V4LiveTrader:
             live_unverified = src == "live"
             life_id = ""
             held_qty = float(getattr(pos, "position_qty", 0.0) or 0.0) if pos is not None else 0.0
+            initial_qty = (held_qty / rem) if rem > 0 and held_qty > 0 else held_qty
+            audit_req = "ex-" + uuid.uuid4().hex
             try:
                 from engine.live.hold_trail_skip import lifecycle_id_of
 
@@ -2816,8 +2819,11 @@ class V4LiveTrader:
                 source=src,
                 verified=not live_unverified,
                 position_lifecycle_id=life_id,
+                exit_request_id=audit_req,
                 risk_distance=float(getattr(pos, "risk_distance", 0.0) or 0.0) if pos is not None else 0.0,
                 position_qty=held_qty,
+                initial_qty=initial_qty,
+                remaining_ratio=rem,
             )
             try:
                 from engine.live.hold_trail_skip import lifecycle_id_of, note_hold_trail_exit
@@ -2844,6 +2850,9 @@ class V4LiveTrader:
             pass
         setattr(evt, "position_qty", float(getattr(pos, "position_qty", 0.0) or 0.0) if pos is not None else 0.0)
         setattr(evt, "position_lifecycle_id", str(locals().get("life_id", "") or ""))
+        setattr(evt, "audit_exit_request_id", str(locals().get("audit_req", "") or ""))
+        setattr(evt, "remaining_ratio", float(locals().get("rem", 1.0) or 0.0))
+        setattr(evt, "initial_qty", float(locals().get("initial_qty", 0.0) or 0.0))
         self._position = None
         return evt
 

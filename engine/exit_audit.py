@@ -78,6 +78,11 @@ class ExitRecord:
     net_r: float | None = None
     risk_distance: float = 0.0
     position_qty: float = 0.0
+    initial_qty: float = 0.0
+    remaining_ratio: float = 1.0
+    client_order_id: str = ""
+    price_move_r: float | None = None
+    lifecycle_realized_r: float | None = None
     
     def __post_init__(self):
         if not self.record_id:
@@ -128,6 +133,11 @@ class ExitRecord:
             "entry_price": self.entry_price,
             "risk_distance": self.risk_distance,
             "position_qty": self.position_qty,
+            "initial_qty": self.initial_qty,
+            "remaining_ratio": self.remaining_ratio,
+            "client_order_id": self.client_order_id,
+            "price_move_r": self.price_move_r,
+            "lifecycle_realized_r": self.lifecycle_realized_r,
         }
 
 
@@ -189,6 +199,8 @@ class ExitAuditor:
         self._log_path_replay: Optional[Path] = None
         # live 平仓在交易所确认前的暂存（防止失败平仓/幽灵仓位污染统计）
         self._pending: dict[str, ExitRecord] = {}
+        self._booked_qty: dict[str, float] = {}
+        self._lifecycle_realized: dict[str, float] = {}
         
         # 初始化日志路径（live / replay 分文件，避免回测污染实盘审计）
         try:
@@ -231,6 +243,8 @@ class ExitAuditor:
         exit_request_id: str = "",
         risk_distance: float = 0.0,
         position_qty: float = 0.0,
+        initial_qty: float = 0.0,
+        remaining_ratio: float = 1.0,
     ) -> ExitRecord:
         """记录一笔退出。source=live 才写入实盘审计流。
 
@@ -262,42 +276,53 @@ class ExitAuditor:
             net_r=None,
             risk_distance=float(risk_distance or 0.0),
             position_qty=float(position_qty or 0.0),
+            remaining_ratio=max(0.0, min(1.0, float(remaining_ratio if remaining_ratio is not None else 1.0))),
+            initial_qty=float(initial_qty or 0.0),
         )
+        if r.initial_qty <= 0 and r.remaining_ratio > 0 and r.position_qty > 0:
+            r.initial_qty = r.position_qty / r.remaining_ratio
         if (not r.verified) and src == "live":
             life = r.position_lifecycle_id
             req = r.exit_request_id
             if life and req:
                 self._pending[f"{life}|{req}"] = r
-            elif life:
-                self._pending[f"life:{life}"] = r
             else:
                 self._pending[f"unbound:{r.record_id}"] = r
             return r
         self._commit(r)
         return r
 
+    def attach_exchange_order(
+        self,
+        position_lifecycle_id: str,
+        exit_request_id: str,
+        client_order_id: str,
+    ) -> Optional[ExitRecord]:
+        """Map one existing exit request to its exchange client order id.
+
+        A lifecycle does not identify which pending request this order belongs to.
+        """
+        life = str(position_lifecycle_id or "").strip()
+        req = str(exit_request_id or "").strip()
+        coid = str(client_order_id or "").strip()
+        if not life or not req or not coid:
+            return None
+        current = self._pending.get(f"{life}|{req}")
+        if current is None:
+            return None
+        mapped = str(current.client_order_id or "")
+        if mapped and mapped != coid:
+            return None
+        current.client_order_id = coid
+        return current
+
     def bind_exit_request(self, position_lifecycle_id: str, exit_request_id: str) -> Optional[ExitRecord]:
-        """Attach this close request to the lifecycle. A coin name is not a key."""
+        """Exact request only. An unbound lifecycle slot is not a request."""
         life = str(position_lifecycle_id or "").strip()
         req = str(exit_request_id or "").strip()
         if not life or not req:
             return None
-        current = self._pending.get(f"{life}|{req}")
-        if current is not None:
-            return current
-        parked = self._pending.pop(f"life:{life}", None)
-        if parked is None:
-            return None
-        parked.exit_request_id = req
-        self._pending[f"{life}|{req}"] = parked
-        return parked
-
-    def pending_for_lifecycle(self, position_lifecycle_id: str) -> Optional[ExitRecord]:
-        """The unbound exit for this lifecycle. A bound request is a different key."""
-        life = str(position_lifecycle_id or "").strip()
-        if not life:
-            return None
-        return self._pending.get(f"life:{life}")
+        return self._pending.get(f"{life}|{req}")
 
     def confirm_exit(
         self,
@@ -310,8 +335,10 @@ class ExitAuditor:
         entry_price: float | None = None,
         risk_distance: float | None = None,
         side: str = "",
+        fill_qty: float | None = None,
+        client_order_id: str = "",
     ) -> Optional[ExitRecord]:
-        """Commit one lifecycle's exit request. Coin-only lookup does not match."""
+        """Commit one exit request. Price movement and position contribution stay separate."""
         del coin, pnl_r
         life = str(position_lifecycle_id or "").strip()
         req = str(exit_request_id or "").strip()
@@ -321,20 +348,47 @@ class ExitAuditor:
         r = self._pending.get(key)
         if r is None:
             return None
+        mapped = str(r.client_order_id or "")
+        receipt = str(client_order_id or "").strip()
+        if mapped or receipt:
+            if not mapped or not receipt or mapped != receipt:
+                return None
         entry = _finite_positive(entry_price)
         if entry is None:
             entry = _finite_positive(r.entry_price)
         risk = _finite_positive(risk_distance)
         if risk is None:
             risk = _finite_positive(r.risk_distance)
-        realized = _realized_r(side or r.side, entry, exit_price, risk)
-        if realized is None:
+        price_move = _realized_r(side or r.side, entry, exit_price, risk)
+        fill = _finite_positive(fill_qty)
+        if fill is None:
+            fill = _finite_positive(r.position_qty)
+        initial = _finite_positive(r.initial_qty)
+        if price_move is None or fill is None or initial is None:
             return None
+        booked = getattr(self, "_booked_qty", None)
+        if booked is None:
+            booked = {}
+            self._booked_qty = booked
+        already = float(booked.get(life, 0.0) or 0.0)
+        take = min(fill, max(0.0, initial - already))
+        if take <= 1e-12:
+            return None
+        realized = price_move * (take / initial)
+        totals = getattr(self, "_lifecycle_realized", None)
+        if totals is None:
+            totals = {}
+            self._lifecycle_realized = totals
+        cumulative = float(totals.get(life, 0.0) or 0.0) + realized
         r = self._pending.pop(key)
+        booked[life] = already + take
+        totals[life] = cumulative
         r.entry_price = float(entry)
         r.risk_distance = float(risk)
         r.exit_price = float(exit_price or 0.0)
+        r.price_move_r = price_move
         r.realized_r = realized
+        r.lifecycle_realized_r = cumulative
         r.net_r = None
         r.pnl_r = realized
         r.verified = True
@@ -349,14 +403,13 @@ class ExitAuditor:
         position_lifecycle_id: str = "",
         exit_request_id: str = "",
     ) -> Optional[ExitRecord]:
-        """作废这一条退出请求。不碰同一生命周期上的其他请求。"""
+        """作废这一条退出请求。没有请求号时不按生命周期猜测。"""
         del coin
         life = str(position_lifecycle_id or "").strip()
         req = str(exit_request_id or "").strip()
-        if not life:
+        if not life or not req:
             return None
-        key = f"{life}|{req}" if req else f"life:{life}"
-        r = self._pending.pop(key, None)
+        r = self._pending.pop(f"{life}|{req}", None)
         if r is None:
             return None
         try:

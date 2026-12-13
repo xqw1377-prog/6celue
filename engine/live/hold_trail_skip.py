@@ -313,9 +313,20 @@ def close_fill_attribution(
         blank["order_status"] = order_status
         return blank
     relation = _qty_relation(qty, _finite_positive(held_qty))
-    covers = relation == "match" and order_status == "FILLED"
+    if relation == "unknown":
+        verdict = "quantity_unknown"
+        covers = False
+    elif relation == "overfill":
+        verdict = "overfill"
+        covers = False
+    elif relation == "match" and order_status == "FILLED":
+        verdict = "attributed"
+        covers = True
+    else:
+        verdict = "partial"
+        covers = False
     return {
-        "verdict": "overfill" if relation == "overfill" else "attributed",
+        "verdict": verdict,
         "covers_position": covers,
         "qty_relation": relation,
         "order_id": order_id,
@@ -424,6 +435,8 @@ def note_hold_trail_verified(
     avg_price: float | None = None,
     attribution_source: str = "",
     strategy_estimated_r: float | None = None,
+    price_move_r: float | None = None,
+    lifecycle_realized_r: float | None = None,
 ) -> None:
     """Only after the exit auditor accepted this lifecycle's realized fill."""
     if _finite_positive(avg_price) is None or pnl_r is None or not math.isfinite(float(pnl_r)):
@@ -432,6 +445,8 @@ def note_hold_trail_verified(
         "attribution_source": str(attribution_source or ""),
         "strategy_estimated_r": strategy_estimated_r,
         "realized_r": float(pnl_r),
+        "price_move_r": price_move_r,
+        "lifecycle_realized_r": lifecycle_realized_r,
         "net_r": None,
     }
     if int(order_id or 0) > 0:
