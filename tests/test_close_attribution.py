@@ -913,10 +913,6 @@ def test_harvest_reduce_and_the_remainder_make_one_complete_lifecycle(tmp_path):
         execute=False,
     )
 
-    async def _reduce(order, **_k):
-        return order
-
-    agent._reconcile_reduce_order_result = _reduce
     agent._protective_snapshot_or_none = lambda *_a, **_k: _done(None)
     agent._cleanup_residual_protective_orders = lambda *_a, **_k: _done(None)
     agent.client.get_position = lambda *_a, **_k: _done({"positionAmt": 0})
@@ -1109,3 +1105,132 @@ def test_ledger_write_failure_does_not_publish_a_verified_return(tmp_path, monke
     assert agent.state.position_open is False
     assert "life-long|ex-a" in exit_auditor._pending
     assert exit_auditor._orders == {}
+
+
+def test_partial_fill_keeps_the_remainder_and_the_request(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    _long(trader, tmp_path, qty=1.0)
+    _open_request("ex-part", 1.0)
+    evt = _event(EventType.CLOSE_STOP, "ex-part", life="life-long", qty=1.0, close=101.0, pnl=0.1)
+    agent = _close_agent(
+        tmp_path, trader,
+        _receipt("PARTIALLY_FILLED", coid="C-part", qty=0.1, avg=101.0, order_id=41),
+        evt,
+        execute=False,
+    )
+    cancelled = []
+
+    async def _cancel(*_a, **_k):
+        cancelled.append("cancel")
+
+    async def _still_open(symbol):
+        return {"symbol": symbol, "positionAmt": 0.9}
+
+    agent._cancel_orders = _cancel
+    agent.client.get_position = _still_open
+    asyncio.run(agent._handle_close(evt))
+    assert len(exit_auditor.records) == 1
+    assert exit_auditor.records[-1].realized_r == pytest.approx(0.1)
+    assert exit_auditor.records[-1].verified is True
+    assert "life-long|ex-part" in exit_auditor._pending
+    assert trader._position is not None
+    assert trader._position.position_qty == pytest.approx(0.9)
+    assert agent.state.position_open is True
+    assert cancelled == []
+    asyncio.run(agent._handle_close(evt))
+    assert len(exit_auditor.records) == 1
+    assert exit_auditor._lifecycle_realized["life-long"] == pytest.approx(0.1)
+
+
+def test_harvest_does_not_verify_a_different_client_order(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    trader.audit_source = "live"
+    trader._state_dir = tmp_path
+    exit_auditor.record_exit(
+        "ETH", "LONG", pnl_r=0.8, exit_reason="CLOSE_MAX_RR", source="live", verified=False,
+        position_lifecycle_id="life-long", exit_request_id="ex-harvest", entry_price=100.0,
+        risk_distance=1.0, position_qty=0.8, initial_qty=1.0,
+    )
+    evt = TradeEvent(
+        event=EventType.CLOSE_MAX_RR, coin="ETH", timestamp="t", bar_index=3,
+        side=Side.LONG, entry_price=100.0, close_price=101.0, stop_loss=100.0,
+        risk_distance=1.0, pnl_r=0.8, close_ratio=0.8,
+    )
+    setattr(evt, "audit_exit_request_id", "ex-harvest")
+    setattr(evt, "position_lifecycle_id", "life-long")
+    sent = _receipt("FILLED", coid="C-harvest", qty=0.8, avg=101.0, order_id=80)
+    sent.result.client_order_id = "WRONG"
+    learned: list = []
+    agent = _close_agent(tmp_path, trader, sent, evt, learned, execute=False)
+    agent._protective_snapshot_or_none = lambda *_a, **_k: _done(None)
+    agent._cleanup_residual_protective_orders = lambda *_a, **_k: _done(None)
+    agent.client.get_position = lambda *_a, **_k: _done({"positionAmt": 0})
+    import engine.learning_loop as learning
+    previous = learning.learning_loop.on_trade_result
+
+    def _learn(*_a, **k):
+        learned.append(k)
+
+    learning.learning_loop.on_trade_result = _learn
+    try:
+        asyncio.run(agent._handle_harvest_reduce(evt))
+    finally:
+        learning.learning_loop.on_trade_result = previous
+    assert exit_auditor.records == []
+    assert learned == []
+    assert "life-long|ex-harvest" in exit_auditor._pending
+    assert exit_auditor._pending["life-long|ex-harvest"].client_order_id != "WRONG"
+
+
+def test_out_of_order_cumulative_and_fill_reports_keep_four_tenths(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    _long(trader, tmp_path, qty=1.0)
+    _open_request("ex-part", 1.0)
+    evt = _event(EventType.CLOSE_STOP, "ex-part", life="life-long", qty=1.0, close=101.0, pnl=0.1)
+    first = _receipt("PARTIALLY_FILLED", coid="C-part", qty=0.1, avg=101.0, order_id=41)
+    agent = _close_agent(tmp_path, trader, first, evt)
+    second = _receipt("PARTIALLY_FILLED", coid="C-part", qty=0.1, avg=103.0, order_id=41)
+    setattr(second.result, "fill_id", "t-new")
+    _run_again(agent, second, evt)
+    third = _receipt("PARTIALLY_FILLED", coid="C-part", qty=0.1, avg=101.0, order_id=41)
+    setattr(third.result, "fill_id", "t-old")
+    _run_again(agent, third, evt)
+    assert exit_auditor._lifecycle_realized["life-long"] == pytest.approx(0.4)
+    assert [row.realized_r for row in exit_auditor.records] == pytest.approx([0.1, 0.3])
+    booked = len(exit_auditor.records)
+    _run_again(agent, first, evt)
+    _run_again(agent, second, evt)
+    _run_again(agent, third, evt)
+    assert len(exit_auditor.records) == booked
+    assert exit_auditor._lifecycle_realized["life-long"] == pytest.approx(0.4)
+    exit_auditor.reset_runtime_ledger()
+    _run_again(agent, first, evt)
+    _run_again(agent, second, evt)
+    _run_again(agent, third, evt)
+    assert len(exit_auditor.records) == booked
+    assert exit_auditor._lifecycle_realized["life-long"] == pytest.approx(0.4)
+
+
+def test_fills_before_the_cumulative_report_also_total_four_tenths(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    _long(trader, tmp_path, qty=1.0)
+    _open_request("ex-part", 1.0)
+    evt = _event(EventType.CLOSE_STOP, "ex-part", life="life-long", qty=1.0, close=101.0, pnl=0.1)
+    older = _receipt("PARTIALLY_FILLED", coid="C-part", qty=0.1, avg=101.0, order_id=55)
+    setattr(older.result, "fill_id", "t-old")
+    agent = _close_agent(tmp_path, trader, older, evt)
+    newer = _receipt("PARTIALLY_FILLED", coid="C-part", qty=0.1, avg=103.0, order_id=55)
+    setattr(newer.result, "fill_id", "t-new")
+    _run_again(agent, newer, evt)
+    cumulative = _receipt("PARTIALLY_FILLED", coid="C-part", qty=0.2, avg=102.0, order_id=55)
+    _run_again(agent, cumulative, evt)
+    assert exit_auditor._lifecycle_realized["life-long"] == pytest.approx(0.4)
+    exit_auditor.reset_runtime_ledger()
+    _run_again(agent, older, evt)
+    _run_again(agent, newer, evt)
+    _run_again(agent, cumulative, evt)
+    assert exit_auditor._lifecycle_realized["life-long"] == pytest.approx(0.4)

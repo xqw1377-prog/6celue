@@ -421,7 +421,11 @@ class ExitAuditor:
                     notional = float(fill.get("notional"))
                     if not math.isfinite(qty) or not math.isfinite(notional):
                         raise ValueError("ledger fill number")
-                    fills[str(fid)] = {"qty": qty, "notional": notional}
+                    fills[str(fid)] = {
+                        "qty": qty,
+                        "notional": notional,
+                        "matched": bool(fill.get("matched", False)),
+                    }
                 booked_qty = float(item.get("booked_qty") or 0.0)
                 notional_raw = item.get("booked_notional")
                 booked_notional = None if notional_raw is None else float(notional_raw)
@@ -429,11 +433,22 @@ class ExitAuditor:
                     booked_notional is not None and not math.isfinite(booked_notional)
                 ):
                     raise ValueError("ledger order number")
+                cum_raw = item.get("cum_qty")
+                cum_qty = booked_qty if cum_raw is None else float(cum_raw)
+                cum_notional_raw = item.get("cum_notional")
+                if cum_notional_raw is None:
+                    cum_notional = booked_notional
+                else:
+                    cum_notional = float(cum_notional_raw)
                 orders[str(key)] = {
                     "booked_qty": booked_qty,
                     "booked_notional": booked_notional,
                     "fill_qty": float(item.get("fill_qty") or 0.0),
                     "fill_notional": float(item.get("fill_notional") or 0.0),
+                    "cum_qty": cum_qty,
+                    "cum_notional": cum_notional,
+                    "matched_qty": float(item.get("matched_qty") or 0.0),
+                    "matched_notional": float(item.get("matched_notional") or 0.0),
                     "fills": fills,
                 }
             return orders
@@ -444,6 +459,10 @@ class ExitAuditor:
                 "booked_notional": None,
                 "fill_qty": 0.0,
                 "fill_notional": 0.0,
+                "cum_qty": qty,
+                "cum_notional": None,
+                "matched_qty": 0.0,
+                "matched_notional": 0.0,
                 "fills": {},
             }
         return orders
@@ -502,8 +521,16 @@ class ExitAuditor:
             "booked_notional": 0.0,
             "fill_qty": 0.0,
             "fill_notional": 0.0,
+            "cum_qty": 0.0,
+            "cum_notional": 0.0,
+            "matched_qty": 0.0,
+            "matched_notional": 0.0,
             "fills": {},
         }
+
+    @staticmethod
+    def _same_notional(left: float, right: float) -> bool:
+        return abs(float(left) - float(right)) <= max(1e-6, abs(float(right)) * 1e-4)
 
     @staticmethod
     def _qty_covered(left: float, right: float) -> bool:
@@ -527,6 +554,10 @@ class ExitAuditor:
             "booked_notional": order.get("booked_notional"),
             "fill_qty": float(order.get("fill_qty") or 0.0),
             "fill_notional": float(order.get("fill_notional") or 0.0),
+            "cum_qty": float(order.get("cum_qty") or 0.0),
+            "cum_notional": order.get("cum_notional"),
+            "matched_qty": float(order.get("matched_qty") or 0.0),
+            "matched_notional": float(order.get("matched_notional") or 0.0),
             "fills": {str(k): dict(v) for k, v in dict(order.get("fills") or {}).items()},
         }
         notional_known = current["booked_notional"] is not None
@@ -535,34 +566,50 @@ class ExitAuditor:
         if fid:
             if fid in current["fills"]:
                 return "duplicate", 0.0, 0.0, current
-            unexplained = current["booked_qty"] - current["fill_qty"]
             fill_notional = float(reported_qty) * float(reported_price)
-            if unexplained > 1e-12 and self._qty_covered(reported_qty, unexplained):
-                current["fills"][fid] = {"qty": float(reported_qty), "notional": fill_notional}
-                current["fill_qty"] += float(reported_qty)
-                current["fill_notional"] += fill_notional
-                return "identify", 0.0, 0.0, current
-            if self._qty_covered(current["booked_qty"], current["fill_qty"]):
-                current["fills"][fid] = {"qty": float(reported_qty), "notional": fill_notional}
-                current["fill_qty"] += float(reported_qty)
-                current["fill_notional"] += fill_notional
-                current["booked_qty"] += float(reported_qty)
-                current["booked_notional"] = booked_notional + fill_notional
-                return "book", float(reported_qty), float(reported_price), current
-            return "unknown", 0.0, 0.0, current
+            unexplained = current["cum_qty"] - current["matched_qty"]
+            unexplained_notional = current.get("cum_notional")
+            if unexplained > 1e-12:
+                if unexplained_notional is None:
+                    return "unknown", 0.0, 0.0, current
+                same_qty = self._qty_covered(reported_qty, unexplained) and self._qty_covered(
+                    unexplained, reported_qty,
+                )
+                if not same_qty:
+                    return "unknown", 0.0, 0.0, current
+                if self._same_notional(fill_notional, float(unexplained_notional) - current["matched_notional"]):
+                    current["fills"][fid] = {
+                        "qty": float(reported_qty), "notional": fill_notional, "matched": True,
+                    }
+                    current["fill_qty"] += float(reported_qty)
+                    current["fill_notional"] += fill_notional
+                    current["matched_qty"] += float(reported_qty)
+                    current["matched_notional"] += fill_notional
+                    return "identify", 0.0, 0.0, current
+            current["fills"][fid] = {
+                "qty": float(reported_qty), "notional": fill_notional, "matched": False,
+            }
+            current["fill_qty"] += float(reported_qty)
+            current["fill_notional"] += fill_notional
+            current["booked_qty"] += float(reported_qty)
+            current["booked_notional"] = booked_notional + fill_notional
+            return "book", float(reported_qty), float(reported_price), current
+        report_notional = float(reported_qty) * float(reported_price)
         if self._qty_covered(reported_qty, current["booked_qty"]):
             return "duplicate", 0.0, 0.0, current
         if not notional_known:
             return "unknown", 0.0, 0.0, current
         delta_qty = float(reported_qty) - current["booked_qty"]
-        delta_notional = float(reported_qty) * float(reported_price) - booked_notional
+        delta_notional = report_notional - booked_notional
         if delta_qty <= 1e-12:
             return "duplicate", 0.0, 0.0, current
         price = delta_notional / delta_qty
         if not math.isfinite(price) or price <= 0:
             return "unknown", 0.0, 0.0, current
         current["booked_qty"] = float(reported_qty)
-        current["booked_notional"] = float(reported_qty) * float(reported_price)
+        current["booked_notional"] = report_notional
+        current["cum_qty"] = float(reported_qty)
+        current["cum_notional"] = report_notional
         return "book", delta_qty, price, current
 
     def confirm_exit(

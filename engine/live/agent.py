@@ -8627,6 +8627,45 @@ class V5TradingAgent:
 
             flat, flat_why = await flatten_if_exchange_flat(self.client, self, self.symbol)
             if not flat:
+                _kept_partial = False
+                try:
+                    from engine.exit_audit import exit_auditor
+                    from engine.live.hold_trail_skip import close_fill_attribution
+
+                    _open_facts = close_fill_attribution(
+                        str(getattr(sent, "status", "") or ""),
+                        result,
+                        request_client_order_id=str(close_coid or ""),
+                        held_qty=_close_qty,
+                    )
+                    _open_verdict = str(_open_facts.get("verdict") or "")
+                    _open_qty = float(_open_facts.get("fill_qty") or 0.0)
+                    _open_avg = _open_facts.get("avg_price")
+                    if _open_verdict in {"partial", "attributed"} and _open_qty > 0 and _open_avg:
+                        exit_auditor.confirm_exit(
+                            str(self.symbol or "").replace("USDT", ""),
+                            exit_price=float(_open_avg),
+                            position_lifecycle_id=_close_life,
+                            exit_request_id=_audit_req,
+                            entry_price=_close_entry,
+                            risk_distance=_close_risk,
+                            side=_close_side,
+                            fill_qty=_open_qty,
+                            client_order_id=str(_open_facts.get("client_order_id") or ""),
+                            order_id=int(_open_facts.get("order_id") or 0),
+                            fill_id=str(getattr(result, "fill_id", "") or ""),
+                            symbol=str(self.symbol or ""),
+                        )
+                        _kept_partial = True
+                except Exception as _e:
+                    EXCEPTION_LOG.record("handle_close.partial_while_open", _e)
+                if _kept_partial:
+                    self._logger.info(
+                        "[%s] Partial fill booked; remainder stays open (%s)",
+                        self.symbol,
+                        flat_why,
+                    )
+                    return
                 close_error = close_error or str(flat_why or "CLOSE_NOT_FLAT")
                 if str(flat_why or "") == "CLOSE_POS_UNKNOWN":
                     self._close_pos_unknown = True
@@ -9206,8 +9245,13 @@ class V5TradingAgent:
                 _reduce_req = str(getattr(evt, "audit_exit_request_id", "") or "").strip()
                 _reduce_qty = float(getattr(order, "executed_qty", 0.0) or 0.0)
                 _reduce_px = float(getattr(order, "avg_price", 0.0) or 0.0)
-                if _reduce_life and _reduce_req and _reduce_qty > 0 and _reduce_px > 0:
-                    exit_auditor.attach_exchange_order(_reduce_life, _reduce_req, str(rid or ""))
+                _request_coid = str(rid or "").strip()
+                _receipt_coid = str(getattr(order, "client_order_id", "") or "").strip()
+                if (
+                    _reduce_life and _reduce_req and _reduce_qty > 0 and _reduce_px > 0
+                    and _request_coid and _receipt_coid == _request_coid
+                ):
+                    exit_auditor.attach_exchange_order(_reduce_life, _reduce_req, _request_coid)
                     exit_auditor.confirm_exit(
                         str(self.symbol or "").replace("USDT", ""),
                         exit_price=_reduce_px,
@@ -9217,7 +9261,7 @@ class V5TradingAgent:
                         risk_distance=float(getattr(evt, "risk_distance", 0.0) or 0.0),
                         side=_evt_side_value(evt),
                         fill_qty=_reduce_qty,
-                        client_order_id=str(rid or ""),
+                        client_order_id=_receipt_coid,
                         order_id=int(getattr(order, "order_id", 0) or 0),
                         fill_id=str(getattr(order, "fill_id", "") or ""),
                         symbol=str(self.symbol or ""),

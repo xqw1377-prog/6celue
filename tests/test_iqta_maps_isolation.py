@@ -51,8 +51,10 @@ from strategy_research.iqta_maps.isolation_audit import (
 # 24770bf follow-up: a regular close reports the exchange order into that ledger.
 # A cumulative average prices only the new quantity, and a damaged ledger
 # does not publish a verified return.
+# 1dfb0ac follow-up: a partial fill is booked while the remainder stays open.
+# A reduce receipt must carry the exchange client order id.
 FROZEN_PROTECTED = {
-    "engine/live/agent.py": "96d4aacc79700a94d8e5a0ff6ad040803d2f34614925265c1ef3080fde00f390",
+    "engine/live/agent.py": "dda0ce8a5ee3b011103c6bb8e654a59df074d3ea6d10f8b358157c882ed62dfe",
     "engine/live/orchestrator.py": "1b05ecaeb5a51469e4deb2d3e2ee97d0cebca7793e6119e4bc5d47065e525b88",
     "engine/live/order_worker.py": "cda699f67a99d1a6f68ea88042a1009c193dbb5895c1e795040f3cac4bad550c",
     "engine/live/exec_submit.py": "f838cad25c9ae4843fbf13ac93bdcf806b89799a097bec97328fe29fe79fe3d5",
