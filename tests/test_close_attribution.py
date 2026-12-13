@@ -69,13 +69,20 @@ def _rows(tmp_path):
 def _arm_audit(tmp_path):
     exit_auditor._pending.clear()
     exit_auditor.records.clear()
-    exit_auditor._booked_qty = {}
-    exit_auditor._lifecycle_realized = {}
     exit_auditor._log_path_live = tmp_path / "exit_audit_live.jsonl"
     exit_auditor._log_path_replay = tmp_path / "exit_audit_replay.jsonl"
+    exit_auditor.reset_runtime_ledger()
 
 
-def _close_agent(tmp_path, trader, sent: ExitSend, evt: TradeEvent | None = None, learn_calls: list | None = None):
+def _close_agent(
+    tmp_path,
+    trader,
+    sent: ExitSend,
+    evt: TradeEvent | None = None,
+    learn_calls: list | None = None,
+    *,
+    execute: bool = True,
+):
     class Client:
         async def get_position(self, symbol):
             return {"symbol": symbol, "positionAmt": 0}
@@ -121,7 +128,8 @@ def _close_agent(tmp_path, trader, sent: ExitSend, evt: TradeEvent | None = None
         )
         setattr(evt, "audit_exit_request_id", "ex-default")
     try:
-        asyncio.run(agent._handle_close(evt))
+        if execute:
+            asyncio.run(agent._handle_close(evt))
     finally:
         learning.learning_loop.on_trade_result = previous
     return agent
@@ -804,3 +812,142 @@ def test_unknown_quantity_is_not_recorded_as_a_partial_fill(tmp_path):
     assert "fill" not in kinds
     assert "REMAINDER_UNKNOWN" not in kinds
     assert exit_auditor.records == []
+
+
+def _slice(req: str, qty: float):
+    exit_auditor.record_exit(
+        "ETH", "LONG", pnl_r=qty, exit_reason="CLOSE_STOP", source="live", verified=False,
+        position_lifecycle_id="life-long", exit_request_id=req, entry_price=100.0,
+        risk_distance=1.0, position_qty=qty, initial_qty=1.0,
+    )
+    exit_auditor.attach_exchange_order("life-long", req, f"C-{req}")
+
+
+def _confirm_slice(req: str, qty: float, *, order_id: int, fill_id: str = ""):
+    return exit_auditor.confirm_exit(
+        "ETH", exit_price=101.0, position_lifecycle_id="life-long", exit_request_id=req,
+        fill_qty=qty, client_order_id=f"C-{req}", side="LONG",
+        order_id=order_id, fill_id=fill_id, account="acct", symbol="ETHUSDT",
+    )
+
+
+def test_the_same_exchange_fill_cannot_be_claimed_by_two_requests(tmp_path):
+    _arm_audit(tmp_path)
+    _slice("req-a", 0.1)
+    _slice("req-b", 0.1)
+    first = _confirm_slice("req-a", 0.1, order_id=41)
+    again = _confirm_slice("req-a", 0.1, order_id=41)
+    second = _confirm_slice("req-b", 0.1, order_id=41)
+    assert first.realized_r == pytest.approx(0.1)
+    assert first.lifecycle_realized_r == pytest.approx(0.1)
+    assert again is None
+    assert second is None
+    assert exit_auditor._lifecycle_realized["life-long"] == pytest.approx(0.1)
+
+
+def test_two_fill_ids_on_one_order_both_count(tmp_path):
+    _arm_audit(tmp_path)
+    _slice("req-a", 0.1)
+    _slice("req-b", 0.1)
+    first = _confirm_slice("req-a", 0.1, order_id=41, fill_id="t1")
+    second = _confirm_slice("req-b", 0.1, order_id=41, fill_id="t2")
+    assert first.realized_r == pytest.approx(0.1)
+    assert second.realized_r == pytest.approx(0.1)
+    assert second.lifecycle_realized_r == pytest.approx(0.2)
+
+
+def test_cumulative_fill_report_books_only_the_new_quantity(tmp_path):
+    _arm_audit(tmp_path)
+    _slice("req-a", 0.1)
+    _slice("req-b", 0.2)
+    first = _confirm_slice("req-a", 0.1, order_id=41)
+    second = _confirm_slice("req-b", 0.2, order_id=41)
+    assert first.realized_r == pytest.approx(0.1)
+    assert second.realized_r == pytest.approx(0.1)
+    assert second.lifecycle_realized_r == pytest.approx(0.2)
+    assert exit_auditor._order_cum["acct|ETHUSDT|41"] == pytest.approx(0.2)
+
+
+def test_restart_rejects_a_fill_that_was_already_booked(tmp_path):
+    _arm_audit(tmp_path)
+    _slice("req-a", 0.1)
+    _slice("req-b", 0.1)
+    assert _confirm_slice("req-a", 0.1, order_id=77).realized_r == pytest.approx(0.1)
+    exit_auditor._booked_qty = {}
+    exit_auditor._lifecycle_realized = {}
+    exit_auditor._fills = {}
+    exit_auditor._order_cum = {}
+    exit_auditor._ledger_path_loaded = ""
+    assert _confirm_slice("req-b", 0.1, order_id=77) is None
+    assert exit_auditor._lifecycle_realized["life-long"] == pytest.approx(0.1)
+
+
+def test_harvest_reduce_and_the_remainder_make_one_complete_lifecycle(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    trader.audit_source = "live"
+    trader._state_dir = tmp_path
+    exit_auditor.record_exit(
+        "ETH", "LONG", pnl_r=0.8, exit_reason="CLOSE_MAX_RR", source="live", verified=False,
+        position_lifecycle_id="life-long", exit_request_id="ex-harvest", entry_price=100.0,
+        risk_distance=1.0, position_qty=0.8, initial_qty=1.0,
+    )
+    evt = TradeEvent(
+        event=EventType.CLOSE_MAX_RR, coin="ETH", timestamp="t", bar_index=3,
+        side=Side.LONG, entry_price=100.0, close_price=101.0, stop_loss=100.0,
+        risk_distance=1.0, pnl_r=0.8, close_ratio=0.8,
+    )
+    setattr(evt, "audit_exit_request_id", "ex-harvest")
+    setattr(evt, "position_lifecycle_id", "life-long")
+    agent = _close_agent(
+        tmp_path, trader,
+        _receipt("FILLED", coid="C-harvest", qty=0.8, avg=101.0, order_id=80),
+        evt,
+        execute=False,
+    )
+
+    async def _reduce(order, **_k):
+        return order
+
+    agent._reconcile_reduce_order_result = _reduce
+    agent._protective_snapshot_or_none = lambda *_a, **_k: _done(None)
+    agent._cleanup_residual_protective_orders = lambda *_a, **_k: _done(None)
+    agent.client.get_position = lambda *_a, **_k: _done({"positionAmt": 0})
+    asyncio.run(agent._handle_harvest_reduce(evt))
+    harvested = exit_auditor.records[-1]
+    assert harvested.exit_reason == "CLOSE_MAX_RR"
+    assert harvested.realized_r == pytest.approx(0.8)
+    assert harvested.lifecycle_cumulative_complete is False
+    _slice("ex-rest", 0.2)
+    rest = _confirm_slice("ex-rest", 0.2, order_id=81, fill_id="rest")
+    assert rest.realized_r == pytest.approx(0.2)
+    assert rest.lifecycle_realized_r == pytest.approx(1.0)
+    assert rest.lifecycle_cumulative_complete is True
+
+
+def _done(value):
+    async def _inner(*_a, **_k):
+        return value
+    return _inner()
+
+
+def test_identity_unknown_is_not_an_active_strategy_exit(tmp_path, monkeypatch):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    _long(trader, tmp_path, qty=1.0)
+    captured = []
+
+    def _capture(**kwargs):
+        captured.append(kwargs)
+        return {}
+
+    monkeypatch.setattr("engine.position_continuity.shadow.record_exit_execution", _capture)
+    evt = _event(EventType.CLOSE_STOP, "ex-missing", life="life-long", qty=1.0, close=101.0, pnl=-0.2)
+    _close_agent(tmp_path, trader, _receipt("FILLED", coid="C-stray", qty=1.0, avg=101.0), evt)
+    kinds = [row["kind"] for row in _rows(tmp_path)]
+    assert "IDENTITY_UNKNOWN" in kinds
+    assert "verified" not in kinds
+    assert exit_auditor.records == []
+    assert captured
+    assert captured[-1]["status"] == "EXCHANGE_FILL_UNATTRIBUTED"
+    assert captured[-1]["execution_source"] == "UNKNOWN"

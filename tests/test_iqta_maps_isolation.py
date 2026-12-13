@@ -46,12 +46,14 @@ from strategy_research.iqta_maps.isolation_audit import (
 # 275fba2 follow-up: a reduced position's contribution is price movement times
 # the filled fraction of the initial quantity. Each exit intent has its own
 # request id, and a later position cannot replace that id.
+# 935883f follow-up: one exchange fill is booked once across exit requests.
+# The same attribution is what continuity and learning read.
 FROZEN_PROTECTED = {
-    "engine/live/agent.py": "4d8709b148ed7dd40f459b60631dd7c929a844ca31d15f984c30828d36bf71dd",
+    "engine/live/agent.py": "f3a70aaed7ad1b7b437c99d9d3833eb2073d83e359345d37786b2e85c7864754",
     "engine/live/orchestrator.py": "1b05ecaeb5a51469e4deb2d3e2ee97d0cebca7793e6119e4bc5d47065e525b88",
     "engine/live/order_worker.py": "cda699f67a99d1a6f68ea88042a1009c193dbb5895c1e795040f3cac4bad550c",
     "engine/live/exec_submit.py": "f838cad25c9ae4843fbf13ac93bdcf806b89799a097bec97328fe29fe79fe3d5",
-    "engine/trader.py": "623bacdb12bfffe5c60897bb1262191c60279ff2d34042e25a5c2f4d45594af1",
+    "engine/trader.py": "3d93f641f4c513a52e960472405202e4a9877f67292fd72e89598d1bf3c4e998",
     "engine/capital_opportunity.py": "debf23bdb9ad1a4ab9d164f236162f564522c55f17a175627667fb01feec8f81",
     "scripts/start_live14.ps1": "1417bd2fa9adf80892f2da238048fffd08d0c4b31bf9b5d5cb07fe15e6dfaea0",
     "dashboard/app.py": "bcff3fdd59a3f2c39a8a1840af0394ec9aa5a9b28da7bff2c9fdfa357f3494e5",

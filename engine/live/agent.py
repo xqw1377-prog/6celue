@@ -8885,6 +8885,11 @@ class V5TradingAgent:
                             exit_request_id=_audit_req,
                         )
                         confirmed = None
+                    _close_facts["verdict"] = verdict
+                    _close_facts["strategy_attributed"] = confirmed is not None
+                    _close_facts["exchange_filled"] = str(_close_facts.get("qty_relation") or "") in {
+                        "match", "partial", "overfill",
+                    }
                     if confirmed is not None:
                         from engine.learning_loop import learning_loop as _ll
                         import math as _math
@@ -8912,23 +8917,27 @@ class V5TradingAgent:
                 try:
                     from engine.position_continuity.shadow import record_exit_execution
 
-                    _attributed = (
-                        isinstance(_close_facts, dict)
-                        and str(_close_facts.get("verdict") or "") == "attributed"
-                        and bool(_close_facts.get("covers_position"))
-                    )
+                    _facts = _close_facts if isinstance(_close_facts, dict) else {}
+                    _strategy_owned = bool(_facts.get("strategy_attributed"))
+                    _exchange_filled = bool(_facts.get("exchange_filled"))
+                    if _strategy_owned:
+                        _cont_status, _cont_source = "FILLED", "ACTIVE_EXIT_ORDER"
+                    elif _exchange_filled:
+                        _cont_status, _cont_source = "EXCHANGE_FILL_UNATTRIBUTED", "UNKNOWN"
+                    else:
+                        _cont_status, _cont_source = "FLAT_UNATTRIBUTED", "UNKNOWN"
                     record_exit_execution(
                         symbol=self.symbol,
                         side=close_side,
-                        status="FILLED" if _attributed else "FLAT_UNATTRIBUTED",
-                        execution_source="ACTIVE_EXIT_ORDER" if _attributed else "UNKNOWN",
+                        status=_cont_status,
+                        execution_source=_cont_source,
                         exit_request_id=str(
                             getattr(evt, "continuity_exit_request_id", "") or ""
                         ),
-                        order_id=self._last_close_order_id if _attributed else 0,
-                        client_order_id=self._last_close_client_order_id if _attributed else "",
-                        fill_price=float(_close_facts.get("avg_price") or 0.0) if _attributed else 0.0,
-                        fill_qty=float(_close_facts.get("fill_qty") or 0.0) if _attributed else 0.0,
+                        order_id=self._last_close_order_id if _exchange_filled else 0,
+                        client_order_id=self._last_close_client_order_id if _exchange_filled else "",
+                        fill_price=float(_facts.get("avg_price") or 0.0) if _exchange_filled else 0.0,
+                        fill_qty=float(_facts.get("fill_qty") or 0.0) if _exchange_filled else 0.0,
                         original_exit_reason=str(
                             getattr(evt.event, "value", evt.event) or ""
                         ),
@@ -9179,6 +9188,31 @@ class V5TradingAgent:
             if order and order.error:
                 self._logger.error("[%s] Harvest reduce failed: %s", self.symbol, order.error)
                 return
+            try:
+                from engine.exit_audit import exit_auditor
+
+                _reduce_life = str(getattr(evt, "position_lifecycle_id", "") or "").strip()
+                _reduce_req = str(getattr(evt, "audit_exit_request_id", "") or "").strip()
+                _reduce_qty = float(getattr(order, "executed_qty", 0.0) or 0.0)
+                _reduce_px = float(getattr(order, "avg_price", 0.0) or 0.0)
+                if _reduce_life and _reduce_req and _reduce_qty > 0 and _reduce_px > 0:
+                    exit_auditor.attach_exchange_order(_reduce_life, _reduce_req, str(rid or ""))
+                    exit_auditor.confirm_exit(
+                        str(self.symbol or "").replace("USDT", ""),
+                        exit_price=_reduce_px,
+                        position_lifecycle_id=_reduce_life,
+                        exit_request_id=_reduce_req,
+                        entry_price=float(getattr(evt, "entry_price", 0.0) or 0.0),
+                        risk_distance=float(getattr(evt, "risk_distance", 0.0) or 0.0),
+                        side=_evt_side_value(evt),
+                        fill_qty=_reduce_qty,
+                        client_order_id=str(rid or ""),
+                        order_id=int(getattr(order, "order_id", 0) or 0),
+                        fill_id=str(getattr(order, "fill_id", "") or ""),
+                        symbol=str(self.symbol or ""),
+                    )
+            except Exception as _e:
+                EXCEPTION_LOG.record("handle_harvest.confirm_exit", _e)
 
             # Record trade via exchange backfill
             if self.state_writer:

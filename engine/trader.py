@@ -2677,8 +2677,10 @@ class V4LiveTrader:
             exit_cost_r = ep * pos.cost_per_side / sd
             pr -= exit_cost_r
             harvest_ratio = 0.80
+            pre_qty = float(getattr(pos, "position_qty", 0.0) or 0.0)
+            pre_rem = float(getattr(pos, "remaining_ratio", 1.0) or 1.0)
             slice_r, rem = apply_remaining_close(
-                getattr(pos, "remaining_ratio", 1.0), pr, harvest_ratio,
+                pre_rem, pr, harvest_ratio,
             )
             pos.remaining_ratio = rem
             if float(getattr(pos, "position_qty", 0.0) or 0.0) > 0:
@@ -2690,7 +2692,7 @@ class V4LiveTrader:
             else:
                 locked_stop_price = ep - locked_stop_r * sd
             self._maybe_tighten_stop(pos, locked_stop_price)
-            events.append(TradeEvent(
+            harvest_evt = TradeEvent(
                 event=EventType.CLOSE_MAX_RR,
                 coin=self.coin,
                 timestamp=bar.timestamp,
@@ -2704,7 +2706,42 @@ class V4LiveTrader:
                 stop_loss=round(pos.stop_loss, 8),
                 risk_distance=round(pos.risk_distance, 8),
                 close_ratio=float(harvest_ratio),
-            ))
+            )
+            closed_qty = pre_qty * harvest_ratio if pre_qty > 0 else 0.0
+            initial_qty = (pre_qty / pre_rem) if pre_rem > 0 and pre_qty > 0 else pre_qty
+            life_id = ""
+            try:
+                from engine.live.hold_trail_skip import lifecycle_id_of
+
+                life_id = lifecycle_id_of(pos)
+            except Exception:
+                life_id = ""
+            reduce_req = "ex-" + uuid.uuid4().hex
+            setattr(harvest_evt, "audit_exit_request_id", reduce_req)
+            setattr(harvest_evt, "position_lifecycle_id", life_id)
+            setattr(harvest_evt, "position_qty", closed_qty)
+            setattr(harvest_evt, "initial_qty", initial_qty)
+            if str(getattr(self, "audit_source", "replay") or "").strip().lower() == "live" and life_id:
+                try:
+                    exit_auditor.record_exit(
+                        coin=self.coin,
+                        side=str(pos.side.value) if hasattr(pos.side, "value") else "",
+                        pnl_r=float(slice_r),
+                        exit_reason="CLOSE_MAX_RR",
+                        entry_price=float(pos.entry_price),
+                        stop_loss=float(pos.stop_loss),
+                        source="live",
+                        verified=False,
+                        position_lifecycle_id=life_id,
+                        exit_request_id=reduce_req,
+                        risk_distance=float(pos.risk_distance),
+                        position_qty=closed_qty,
+                        initial_qty=initial_qty,
+                        remaining_ratio=pre_rem,
+                    )
+                except Exception:
+                    pass
+            events.append(harvest_evt)
             logger.warning("[Harvest_V2] %s ROI=%.2f >= %.1f, harvested 80%% at %.4f, R=%.4f" % (self.coin, pos.best_r, self.max_rr, close_price, slice_r))
             logger.warning("[Harvest_V2] %s 20%% position locked at %.4f (target max_rr - 1.0R = %.1fR)" % (self.coin, pos.stop_loss, locked_stop_r))
 

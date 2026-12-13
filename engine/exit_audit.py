@@ -83,6 +83,7 @@ class ExitRecord:
     client_order_id: str = ""
     price_move_r: float | None = None
     lifecycle_realized_r: float | None = None
+    lifecycle_cumulative_complete: bool = False
     
     def __post_init__(self):
         if not self.record_id:
@@ -138,6 +139,7 @@ class ExitRecord:
             "client_order_id": self.client_order_id,
             "price_move_r": self.price_move_r,
             "lifecycle_realized_r": self.lifecycle_realized_r,
+            "lifecycle_cumulative_complete": self.lifecycle_cumulative_complete,
         }
 
 
@@ -201,6 +203,9 @@ class ExitAuditor:
         self._pending: dict[str, ExitRecord] = {}
         self._booked_qty: dict[str, float] = {}
         self._lifecycle_realized: dict[str, float] = {}
+        self._fills: dict[str, float] = {}
+        self._order_cum: dict[str, float] = {}
+        self._ledger_path_loaded: str = ""
         
         # 初始化日志路径（live / replay 分文件，避免回测污染实盘审计）
         try:
@@ -324,6 +329,120 @@ class ExitAuditor:
             return None
         return self._pending.get(f"{life}|{req}")
 
+    def _ledger_file(self) -> Optional[Path]:
+        path = self._log_path_live
+        if path is None:
+            return None
+        return Path(path).parent / "exit_fill_ledger.json"
+
+    def reset_runtime_ledger(self) -> None:
+        """Drop in-memory totals. The next claim reloads the ledger file."""
+        self._booked_qty = {}
+        self._lifecycle_realized = {}
+        self._fills = {}
+        self._order_cum = {}
+        self._ledger_path_loaded = str(self._ledger_file() or "")
+
+    def _ensure_ledger(self) -> None:
+        for name in ("_booked_qty", "_lifecycle_realized", "_fills", "_order_cum"):
+            if getattr(self, name, None) is None:
+                setattr(self, name, {})
+        path = self._ledger_file()
+        key = str(path or "")
+        if getattr(self, "_ledger_path_loaded", None) == key:
+            return
+        self._booked_qty = {}
+        self._lifecycle_realized = {}
+        self._fills = {}
+        self._order_cum = {}
+        self._ledger_path_loaded = key
+        if path is None or not path.exists():
+            return
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return
+        if not isinstance(data, dict):
+            return
+        self._booked_qty = {str(k): float(v) for k, v in dict(data.get("booked_qty") or {}).items()}
+        self._lifecycle_realized = {
+            str(k): float(v) for k, v in dict(data.get("lifecycle_realized") or {}).items()
+        }
+        self._fills = {str(k): float(v) for k, v in dict(data.get("fills") or {}).items()}
+        self._order_cum = {str(k): float(v) for k, v in dict(data.get("order_cum") or {}).items()}
+
+    def _save_ledger(self) -> None:
+        path = self._ledger_file()
+        if path is None:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "booked_qty": self._booked_qty,
+                "lifecycle_realized": self._lifecycle_realized,
+                "fills": self._fills,
+                "order_cum": self._order_cum,
+            }
+            path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _new_fill_qty(
+        self,
+        *,
+        account: str,
+        symbol: str,
+        order_id: int,
+        fill_id: str,
+        reported_qty: float,
+    ) -> float | None:
+        """Quantity not already booked for this exchange fill.
+
+        A missing order id means this caller is not an exchange receipt.
+        A missing fill id means ``reported_qty`` is the order's cumulative fill.
+        """
+        if int(order_id or 0) <= 0:
+            return None
+        self._ensure_ledger()
+        order_key = "|".join((
+            str(account or "default").strip() or "default",
+            str(symbol or "").upper(),
+            str(int(order_id)),
+        ))
+        fid = str(fill_id or "").strip()
+        if fid:
+            fill_key = order_key + "|" + fid
+            if fill_key in self._fills:
+                return 0.0
+            return float(reported_qty)
+        seen = float(self._order_cum.get(order_key, 0.0) or 0.0)
+        delta = float(reported_qty) - seen
+        if delta <= 1e-12:
+            return 0.0
+        return delta
+
+    def _remember_fill(
+        self,
+        *,
+        account: str,
+        symbol: str,
+        order_id: int,
+        fill_id: str,
+        reported_qty: float,
+        new_qty: float,
+    ) -> None:
+        order_key = "|".join((
+            str(account or "default").strip() or "default",
+            str(symbol or "").upper(),
+            str(int(order_id)),
+        ))
+        fid = str(fill_id or "").strip()
+        if fid:
+            self._fills[order_key + "|" + fid] = float(reported_qty)
+            self._order_cum[order_key] = float(self._order_cum.get(order_key, 0.0) or 0.0) + float(new_qty)
+            return
+        self._order_cum[order_key] = float(reported_qty)
+
     def confirm_exit(
         self,
         coin: str,
@@ -337,6 +456,10 @@ class ExitAuditor:
         side: str = "",
         fill_qty: float | None = None,
         client_order_id: str = "",
+        order_id: int = 0,
+        fill_id: str = "",
+        account: str = "",
+        symbol: str = "",
     ) -> Optional[ExitRecord]:
         """Commit one exit request. Price movement and position contribution stay separate."""
         del coin, pnl_r
@@ -360,35 +483,48 @@ class ExitAuditor:
         if risk is None:
             risk = _finite_positive(r.risk_distance)
         price_move = _realized_r(side or r.side, entry, exit_price, risk)
-        fill = _finite_positive(fill_qty)
-        if fill is None:
-            fill = _finite_positive(r.position_qty)
+        reported = _finite_positive(fill_qty)
+        if reported is None:
+            reported = _finite_positive(r.position_qty)
         initial = _finite_positive(r.initial_qty)
-        if price_move is None or fill is None or initial is None:
+        if price_move is None or reported is None or initial is None:
             return None
-        booked = getattr(self, "_booked_qty", None)
-        if booked is None:
-            booked = {}
-            self._booked_qty = booked
-        already = float(booked.get(life, 0.0) or 0.0)
+        self._ensure_ledger()
+        fresh = self._new_fill_qty(
+            account=account,
+            symbol=symbol or r.coin,
+            order_id=int(order_id or 0),
+            fill_id=fill_id,
+            reported_qty=float(reported),
+        )
+        fill = float(reported) if fresh is None else float(fresh)
+        already = float(self._booked_qty.get(life, 0.0) or 0.0)
         take = min(fill, max(0.0, initial - already))
         if take <= 1e-12:
             return None
         realized = price_move * (take / initial)
-        totals = getattr(self, "_lifecycle_realized", None)
-        if totals is None:
-            totals = {}
-            self._lifecycle_realized = totals
-        cumulative = float(totals.get(life, 0.0) or 0.0) + realized
+        cumulative = float(self._lifecycle_realized.get(life, 0.0) or 0.0) + realized
+        if fresh is not None:
+            self._remember_fill(
+                account=account,
+                symbol=symbol or r.coin,
+                order_id=int(order_id or 0),
+                fill_id=fill_id,
+                reported_qty=float(reported),
+                new_qty=float(reported),
+            )
         r = self._pending.pop(key)
-        booked[life] = already + take
-        totals[life] = cumulative
+        self._booked_qty[life] = already + take
+        self._lifecycle_realized[life] = cumulative
+        complete = (already + take) + 1e-8 >= initial
+        self._save_ledger()
         r.entry_price = float(entry)
         r.risk_distance = float(risk)
         r.exit_price = float(exit_price or 0.0)
         r.price_move_r = price_move
         r.realized_r = realized
         r.lifecycle_realized_r = cumulative
+        r.lifecycle_cumulative_complete = complete
         r.net_r = None
         r.pnl_r = realized
         r.verified = True
