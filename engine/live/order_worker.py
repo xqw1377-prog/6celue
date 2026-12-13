@@ -536,6 +536,11 @@ class OrderWorker:
         if agent is None:
             logger.warning("[OrderWorker] no agent for %s — defer", intent.symbol)
             return intent
+        latest = self.store.get(intent.intent_id) or intent
+        if latest.submit_attempted():
+            if str(latest.order_state or "").upper() == "ACK" or str(latest.status or "").upper() == "ACK":
+                return latest
+            return await self.reconcile(latest, agent)
         evt = reconstruct_trade_event(intent.evt_snapshot)
         evt_side = str(intent.side or "").upper()
         try:

@@ -648,6 +648,9 @@ class DirectionalGuardManager:
         self._rev_grade = "NONE"
         self._strong_side = ""
         self._last = _empty_stale("UNTICKED")
+        self._decision_seq = 0
+        self._decision_produced_at = 0.0
+        self._decision_data_ts_ms = 0
 
     @classmethod
     def get(cls) -> DirectionalGuardManager:
@@ -665,8 +668,25 @@ class DirectionalGuardManager:
         with self._mu:
             return self._last
 
+    def decision_identity(self) -> dict[str, object]:
+        """One published snapshot. The same field values at a later time get a new id."""
+        with self._mu:
+            seq = int(getattr(self, "_decision_seq", 0) or 0)
+            return {
+                "guard_snapshot_id": f"dg-{seq}" if seq > 0 else "unknown",
+                "decision_produced_at": float(getattr(self, "_decision_produced_at", 0.0) or 0.0),
+                "decision_data_ts_ms": int(getattr(self, "_decision_data_ts_ms", 0) or 0),
+            }
+
+    def _publish_decision(self, *, data_ts_ms: int = 0) -> None:
+        self._decision_seq = int(getattr(self, "_decision_seq", 0) or 0) + 1
+        self._decision_produced_at = time.time()
+        if int(data_ts_ms or 0) > 0:
+            self._decision_data_ts_ms = int(data_ts_ms)
+
     def replace_snapshot(self, snap: GuardSnapshot) -> None:
         with self._mu:
+            self._publish_decision(data_ts_ms=int(getattr(self, "_last_bar_ts", 0) or 0))
             self._last = snap
             self._state = str(snap.guard_state or GUARD_STALE)
             self._extreme_px = float(getattr(snap, "btc_extreme", 0.0) or 0.0)
@@ -1146,6 +1166,7 @@ class DirectionalGuardManager:
             except Exception:
                 pass
             self._last = snap
+            self._publish_decision(data_ts_ms=ts)
             if prev != self._state or prev_prem != str(prem.status):
                 logger.info(
                     "P0Guard market_direction=%s valid_count=%s direction_ratio=%.3f "

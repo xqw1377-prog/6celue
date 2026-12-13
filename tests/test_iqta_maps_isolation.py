@@ -35,10 +35,12 @@ from strategy_research.iqta_maps.isolation_audit import (
 # 3ffe3c2 passes the open discount through the worker snapshot.
 # agent.py and trader.py: one discount at the final cap, then candidate-field
 # isolation and lifecycle-bound hold-trail notes.
+# 91414c0 follow-up: agent.py no longer treats a flat book as this close's fill;
+# order_worker.py does not send an intent that was already submitted.
 FROZEN_PROTECTED = {
-    "engine/live/agent.py": "7fd1ebfaab5f479d2d9cb195430165950e1cdc8ef16ed38489651bcb1305320b",
+    "engine/live/agent.py": "a944b26b81adc0e613414adbe1d9260c5f4c749b94e755e1da1d4ecff9f27fc4",
     "engine/live/orchestrator.py": "1b05ecaeb5a51469e4deb2d3e2ee97d0cebca7793e6119e4bc5d47065e525b88",
-    "engine/live/order_worker.py": "19e6c2ca5ade752be6b4f7b6d3b7641750434dafc612ac75396c7576bc8fe252",
+    "engine/live/order_worker.py": "cda699f67a99d1a6f68ea88042a1009c193dbb5895c1e795040f3cac4bad550c",
     "engine/live/exec_submit.py": "f838cad25c9ae4843fbf13ac93bdcf806b89799a097bec97328fe29fe79fe3d5",
     "engine/trader.py": "9e26e974990bdaae73f135a7d62f8ac44d31db8c2f3610c6a47611e03224bdc7",
     "engine/capital_opportunity.py": "debf23bdb9ad1a4ab9d164f236162f564522c55f17a175627667fb01feec8f81",

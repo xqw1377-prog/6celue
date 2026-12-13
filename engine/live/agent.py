@@ -2085,6 +2085,16 @@ class V5TradingAgent:
             )
             setattr(self.trader._position, "_hermes_tp_adopt_block", True)
             try:
+                from engine.live.hold_trail_skip import bind_adopted_lifecycle
+
+                bind_adopted_lifecycle(
+                    self.trader,
+                    self,
+                    side=str(getattr(side, "value", side) or ""),
+                )
+            except Exception:
+                pass
+            try:
                 persisted_best = 0.0
                 st = getattr(self.state_writer, "_state", None) if self.state_writer else None
                 snap = (getattr(st, "agents", None) or {}).get(str(self.symbol or "")) if st is not None else None
@@ -8508,6 +8518,8 @@ class V5TradingAgent:
             )
             return
 
+        _close_life = ""
+        _close_facts = None
         try:
             self._logger.info(
                 "[%s] LIVE: Closing position (reason=%s entry=%.8f close=%.8f stop=%.8f best_r=%.4f risk=%.8f hold_bars=%s)",
@@ -8562,6 +8574,17 @@ class V5TradingAgent:
                     else "NO_EXCHANGE_POSITION_OR_ACK"
                 )
             from engine.live.exec_safety import flatten_if_exchange_flat
+            from engine.live.hold_trail_skip import lifecycle_id_of
+
+            _close_life = ""
+            try:
+                _pos_life = getattr(self.trader, "_position", None)
+                if _pos_life is not None:
+                    _close_life = lifecycle_id_of(_pos_life)
+            except Exception:
+                _close_life = ""
+            if not _close_life:
+                _close_life = str(getattr(self, "_last_open_client_order_id", "") or "")
 
             flat, flat_why = await flatten_if_exchange_flat(self.client, self, self.symbol)
             if not flat:
@@ -8585,7 +8608,7 @@ class V5TradingAgent:
 
                     note_hold_trail_void(
                         self.trader,
-                        lifecycle_id=str(getattr(self, "_last_open_client_order_id", "") or ""),
+                        lifecycle_id=_close_life,
                         exit_reason=f"close_order_failed:{close_error}"[:200],
                     )
                 except Exception as _e:
@@ -8656,32 +8679,62 @@ class V5TradingAgent:
                         getattr(self.state_writer._state, "exchange_positions", {}).pop(self.symbol, None)
                 except Exception as _e:
                     EXCEPTION_LOG.record("handle_close.evict_cache", _e)
+                _close_facts = None
                 try:
                     from engine.exit_audit import exit_auditor
-                    try:
-                        from engine.live.hold_trail_skip import note_hold_trail_fill
+                    from engine.live.hold_trail_skip import (
+                        close_fill_attribution,
+                        note_hold_trail_fill,
+                        note_hold_trail_unattributed,
+                        note_hold_trail_verified,
+                    )
 
+                    _close_facts = close_fill_attribution(
+                        str(getattr(sent, "status", "") or ""),
+                        result,
+                    )
+                    if _close_facts is None:
+                        note_hold_trail_unattributed(
+                            self.trader,
+                            lifecycle_id=_close_life,
+                            exit_reason=f"FLAT_UNATTRIBUTED:{close_error}"[:200],
+                            attribution_source="unknown",
+                        )
+                        exit_auditor.void_exit(
+                            str(self.symbol or "").replace("USDT", ""),
+                            reason="FLAT_UNATTRIBUTED",
+                        )
+                        confirmed = None
+                    else:
+                        avg = _close_facts.get("avg_price")
                         note_hold_trail_fill(
                             self.trader,
-                            lifecycle_id=str(getattr(self, "_last_open_client_order_id", "") or ""),
-                            exit_reason="exchange_fill",
+                            lifecycle_id=_close_life,
+                            exit_reason="strategy_exit",
+                            pnl_r=None,
+                            order_id=int(_close_facts.get("order_id") or 0),
+                            client_order_id=str(_close_facts.get("client_order_id") or ""),
+                            fill_qty=float(_close_facts.get("fill_qty") or 0.0),
+                            avg_price=float(avg) if avg else None,
+                            attribution_source=str(_close_facts.get("attribution_source") or ""),
                         )
-                    except Exception:
-                        pass
-                    confirmed = exit_auditor.confirm_exit(
-                        str(self.symbol or "").replace("USDT", ""),
-                        exit_price=float(getattr(result, "avg_price", 0.0) or 0.0) or None,
-                    )
-                    try:
-                        from engine.live.hold_trail_skip import note_hold_trail_verified
-
-                        note_hold_trail_verified(
-                            self.trader,
-                            lifecycle_id=str(getattr(self, "_last_open_client_order_id", "") or ""),
-                            exit_reason="verified",
+                        confirmed = exit_auditor.confirm_exit(
+                            str(self.symbol or "").replace("USDT", ""),
+                            exit_price=float(avg) if avg else None,
                         )
-                    except Exception:
-                        pass
+                        if confirmed is not None:
+                            pnl_known = getattr(confirmed, "pnl_r", None)
+                            note_hold_trail_verified(
+                                self.trader,
+                                lifecycle_id=_close_life,
+                                exit_reason=str(getattr(confirmed, "exit_reason", "") or "verified"),
+                                pnl_r=float(pnl_known) if pnl_known is not None else None,
+                                order_id=int(_close_facts.get("order_id") or 0),
+                                client_order_id=str(_close_facts.get("client_order_id") or ""),
+                                fill_qty=float(_close_facts.get("fill_qty") or 0.0),
+                                avg_price=float(avg) if avg else None,
+                                attribution_source="strategy_exit",
+                            )
                     if confirmed is not None:
                         from engine.learning_loop import learning_loop as _ll
                         import math as _math
@@ -8709,18 +8762,19 @@ class V5TradingAgent:
                 try:
                     from engine.position_continuity.shadow import record_exit_execution
 
+                    _attributed = isinstance(_close_facts, dict)
                     record_exit_execution(
                         symbol=self.symbol,
                         side=close_side,
-                        status="FILLED",
-                        execution_source="ACTIVE_EXIT_ORDER",
+                        status="FILLED" if _attributed else "FLAT_UNATTRIBUTED",
+                        execution_source="ACTIVE_EXIT_ORDER" if _attributed else "UNKNOWN",
                         exit_request_id=str(
                             getattr(evt, "continuity_exit_request_id", "") or ""
                         ),
-                        order_id=self._last_close_order_id,
-                        client_order_id=self._last_close_client_order_id,
-                        fill_price=float(getattr(result, "avg_price", 0.0) or 0.0),
-                        fill_qty=float(getattr(result, "executed_qty", 0.0) or 0.0),
+                        order_id=self._last_close_order_id if _attributed else 0,
+                        client_order_id=self._last_close_client_order_id if _attributed else "",
+                        fill_price=float(_close_facts.get("avg_price") or 0.0) if _attributed else 0.0,
+                        fill_qty=float(_close_facts.get("fill_qty") or 0.0) if _attributed else 0.0,
                         original_exit_reason=str(
                             getattr(evt.event, "value", evt.event) or ""
                         ),
@@ -8915,7 +8969,7 @@ class V5TradingAgent:
 
                     note_hold_trail_void(
                         self.trader,
-                        lifecycle_id=str(getattr(self, "_last_open_client_order_id", "") or ""),
+                        lifecycle_id=_close_life or str(getattr(self, "_last_open_client_order_id", "") or ""),
                         exit_reason=f"close_exception:{e}"[:200],
                     )
                 except Exception:

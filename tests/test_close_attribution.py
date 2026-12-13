@@ -1,0 +1,242 @@
+"""A refused close that finds a flat book is not a strategy fill."""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from engine.exit_audit import exit_auditor
+from engine.live.agent import V5TradingAgent
+from engine.live.hold_trail_skip import (
+    bind_adopted_lifecycle,
+    note_dynamic_trail_skip,
+    note_hold_trail_exit,
+    note_hold_trail_fill,
+)
+from engine.live.protection_sm import ExitSend
+from engine.orthogonal.directional_guard import DirectionalGuardManager, GuardSnapshot
+from engine.trader import EventType, OpenPosition, Side, TradeEvent, V4LiveTrader
+
+
+def _writer(tmp_path):
+    now = time.time()
+    st = SimpleNamespace(
+        positions_book_status="AUTHORITATIVE",
+        positions_book_ts=now,
+        balance=SimpleNamespace(total_balance=200.0, available_balance=200.0, unrealized_pnl=0.0, sync_ok=True, timestamp=now),
+        exchange_positions={},
+        trades=[],
+        agents={},
+        execution_events=[],
+    )
+    return SimpleNamespace(_state=st, _dir=str(tmp_path), record_trade=lambda t: None, flush=lambda: None)
+
+
+def _trader():
+    t = V4LiveTrader(
+        coin="ETH",
+        omega_low=0.0,
+        omega_high=9999.0,
+        edge_thr=0.0,
+        use_kappa_filter=False,
+        vol_max=9999.0,
+        atr_sl=2.0,
+        atr_period=14,
+        trail_step=0.2,
+        max_rr=3.0,
+        cooldown=1,
+        confirm_bars=1,
+        max_hold_bars=100,
+        risk_pct=0.02,
+        cost_per_side=0.0006,
+    )
+    t._bar_idx = 4
+    t._cur_ts_ms = 1_700_000_000_000
+    return t
+
+
+def _rows(tmp_path):
+    path = tmp_path / "aligned_hold_trail_skip.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def test_refused_close_on_a_flat_book_is_not_a_fill(tmp_path, monkeypatch):
+    exit_auditor._pending.clear()
+    exit_auditor.records.clear()
+    exit_auditor._log_path_live = tmp_path / "exit_audit_live.jsonl"
+    exit_auditor._log_path_replay = tmp_path / "exit_audit_replay.jsonl"
+    exit_auditor.record_exit(
+        "ETH",
+        "LONG",
+        pnl_r=-0.2,
+        exit_reason="CLOSE_STOP",
+        source="live",
+        verified=False,
+    )
+    trader = _trader()
+    trader._state_dir = tmp_path
+    trader._position = OpenPosition(
+        side=Side.LONG,
+        entry_bar=1,
+        entry_price=100.0,
+        entry_price_raw=100.0,
+        stop_loss=99.0,
+        risk_distance=1.0,
+        best_r=0.4,
+        confirmed=True,
+    )
+    trader._position.position_lifecycle_id = "life-long"
+    note_dynamic_trail_skip(trader, reason="mark_dynamic_trail", mark_price=100.4, now=1_000_000.0)
+    note_hold_trail_exit(trader, exit_reason="CLOSE_STOP", pnl_r=-0.2, lifecycle_id="life-long", now=1_000_010.0)
+
+    class Client:
+        async def get_position(self, symbol):
+            return {"symbol": symbol, "positionAmt": 0}
+
+        async def get_open_orders(self, symbol):
+            return []
+
+        async def get_open_algo_orders(self, symbol):
+            return []
+
+    agent = V5TradingAgent("ETHUSDT", trader, Client(), dry_run=False, leverage=20, state_writer=_writer(tmp_path))
+    agent._last_open_client_order_id = "some-other-order"
+
+    async def refused(*_a, **_k):
+        return ExitSend("REFUSED", why="not_sent", side="LONG", coid="C-refused")
+
+    async def noop(*_a, **_k):
+        return None
+
+    agent._guarded_close = refused
+    agent._cleanup_residual_protective_orders = noop
+    agent._sync_dashboard_state_after_trade = noop
+    evt = TradeEvent(
+        event=EventType.CLOSE_STOP,
+        coin="ETH",
+        timestamp="t",
+        bar_index=2,
+        side=Side.LONG,
+        entry_price=100.0,
+        close_price=99.0,
+        stop_loss=99.0,
+        risk_distance=1.0,
+        pnl_r=-0.2,
+    )
+    asyncio.run(agent._handle_close(evt))
+    kinds = [row["kind"] for row in _rows(tmp_path)]
+    assert "fill" not in kinds
+    assert "verified" not in kinds
+    assert "FLAT_UNATTRIBUTED" in kinds
+    assert exit_auditor._pending.get("ETH") is None
+    assert all(not r.verified or r.exit_reason != "CLOSE_STOP" for r in exit_auditor.records)
+
+
+def test_partial_protection_is_not_a_full_stop(tmp_path, monkeypatch):
+    def partial(_symbol, _side, now=None):
+        return {"status": "PARTIAL", "trigger": 98.0, "covered": 0.4, "ts": 50.0}
+
+    monkeypatch.setattr("engine.live.portfolio_risk_budget.confirmed_stop", partial)
+    trader = _trader()
+    trader._state_dir = tmp_path
+    trader._position = OpenPosition(
+        side=Side.LONG,
+        entry_bar=1,
+        entry_price=100.0,
+        entry_price_raw=100.0,
+        stop_loss=99.0,
+        risk_distance=1.0,
+        position_qty=1.0,
+        confirmed=True,
+    )
+    trader._position.position_lifecycle_id = "life-long"
+    note_dynamic_trail_skip(trader, reason="mark_dynamic_trail", mark_price=100.2, now=1_000_000.0)
+    row = _rows(tmp_path)[0]
+    assert row["protection_status"] == "PARTIAL"
+    assert row["protection_full"] is False
+    assert row["exchange_stop"] is None
+    assert row["protection_price"] == pytest.approx(98.0)
+    assert row["protection_covered_qty"] == pytest.approx(0.4)
+    assert row["protection_position_qty"] == pytest.approx(1.0)
+
+
+def test_same_fields_at_another_time_get_another_snapshot_id():
+    DirectionalGuardManager.reset()
+    mgr = DirectionalGuardManager.get()
+    snap = GuardSnapshot(guard_state="OFF", blocked_side="", block_reason="", mr_lean="NONE")
+    mgr.replace_snapshot(snap)
+    first = mgr.decision_identity()
+    mgr.replace_snapshot(snap)
+    second = mgr.decision_identity()
+    assert first["guard_snapshot_id"] != second["guard_snapshot_id"]
+    assert first["guard_snapshot_id"] != "unknown"
+    assert second["decision_produced_at"] >= first["decision_produced_at"]
+
+
+def test_adopt_without_an_open_order_stays_unknown_and_does_not_join_another_fill(tmp_path):
+    trader = _trader()
+    trader._state_dir = tmp_path
+    trader._position = OpenPosition(
+        side=Side.SHORT,
+        entry_bar=8,
+        entry_price=100.0,
+        entry_price_raw=100.0,
+        stop_loss=101.0,
+        risk_distance=1.0,
+        confirmed=True,
+    )
+    agent = type("A", (), {"symbol": "ETHUSDT", "state_writer": None})()
+    life = bind_adopted_lifecycle(trader, agent, side="SHORT")
+    assert trader._position.lifecycle_link == "unknown"
+    assert life.startswith("unknown:")
+    note_dynamic_trail_skip(trader, reason="mark_dynamic_trail", mark_price=99.5, now=2_000_000.0)
+    note_hold_trail_fill(
+        trader,
+        lifecycle_id="previous-long-order",
+        order_id=9,
+        client_order_id="previous-long-order",
+        fill_qty=1.0,
+        avg_price=101.0,
+        attribution_source="strategy_exit",
+    )
+    rows = _rows(tmp_path)
+    assert [row["kind"] for row in rows] == ["skip"]
+    assert rows[0]["lifecycle_link"] == "unknown"
+    assert rows[0]["side"] == "SHORT"
+
+
+def test_long_then_short_exits_stay_on_their_own_lifecycles(tmp_path):
+    trader = _trader()
+    trader._state_dir = tmp_path
+    trader._position = OpenPosition(
+        side=Side.LONG,
+        entry_bar=1,
+        entry_price=100.0,
+        entry_price_raw=100.0,
+        stop_loss=99.0,
+        risk_distance=1.0,
+        confirmed=True,
+    )
+    trader._position.position_lifecycle_id = "life-long"
+    note_dynamic_trail_skip(trader, reason="mark_dynamic_trail", mark_price=101.0, now=1_000_000.0)
+    note_hold_trail_exit(trader, exit_reason="CLOSE_STOP", pnl_r=-0.1, lifecycle_id="life-long")
+    short = OpenPosition(
+        side=Side.SHORT,
+        entry_bar=20,
+        entry_price=100.0,
+        entry_price_raw=100.0,
+        stop_loss=101.0,
+        risk_distance=1.0,
+        confirmed=True,
+    )
+    short.position_lifecycle_id = "life-short"
+    trader._position = short
+    note_hold_trail_exit(trader, exit_reason="CLOSE_STOP", pnl_r=0.2, lifecycle_id="life-short")
+    rows = _rows(tmp_path)
+    assert [row["side"] for row in rows] == ["LONG", "LONG"]
+    assert all(row["position_lifecycle_id"] == "life-long" for row in rows)

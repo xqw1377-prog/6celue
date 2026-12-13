@@ -50,10 +50,22 @@ def _guard_view() -> dict[str, str]:
     direction = str(getattr(snap, "market_direction", "") or "") if snap is not None else ""
     blob = "|".join((state, reason, lean, blocked, direction))
     decision = hashlib.sha1(blob.encode("utf-8")).hexdigest()[:16] if blob.strip("|") else ""
+    ident = {"guard_snapshot_id": "unknown", "decision_produced_at": 0.0, "decision_data_ts_ms": 0}
+    try:
+        from engine.orthogonal.directional_guard import DirectionalGuardManager
+
+        raw = DirectionalGuardManager.get().decision_identity()
+        if isinstance(raw, dict):
+            ident = raw
+    except Exception:
+        pass
     return {
         "guard_state": state,
         "guard_program_version": program,
         "guard_decision_version": decision,
+        "guard_snapshot_id": str(ident.get("guard_snapshot_id") or "unknown"),
+        "decision_produced_at": float(ident.get("decision_produced_at") or 0.0),
+        "decision_data_ts_ms": int(ident.get("decision_data_ts_ms") or 0),
         "block_reason": reason,
         "mr_lean": lean,
     }
@@ -68,23 +80,47 @@ def _bias() -> str:
         return ""
 
 
-def _exchange_stop(trader: Any, side: str) -> float:
+def _protection_view(trader: Any, pos: Any, side: str) -> dict[str, Any]:
+    """Record coverage. A partial price is not an exchange stop for the whole position."""
     coin = str(getattr(trader, "coin", "") or "")
     symbol = coin if coin.endswith("USDT") else (f"{coin}USDT" if coin else "")
-    if not symbol or not side:
-        return 0.0
-    try:
-        from engine.live.portfolio_risk_budget import confirmed_stop
+    note: dict[str, Any] = {}
+    if symbol and side:
+        try:
+            from engine.live.portfolio_risk_budget import confirmed_stop
 
-        note = confirmed_stop(symbol, side)
-    except Exception:
-        note = None
-    if not isinstance(note, dict):
-        return 0.0
+            raw = confirmed_stop(symbol, side)
+            if isinstance(raw, dict):
+                note = raw
+        except Exception:
+            note = {}
+    status = str(note.get("status") or "UNKNOWN").upper()
+    if bool(note.get("stale")):
+        status = "STALE"
+    if status not in {"CONFIRMED", "PARTIAL", "UNKNOWN", "STALE", "NONE"}:
+        status = "UNKNOWN"
     try:
-        return float(note.get("trigger") or note.get("stop") or note.get("stop_price") or 0.0)
+        price = float(note.get("trigger") or 0.0)
     except (TypeError, ValueError):
-        return 0.0
+        price = 0.0
+    try:
+        covered = float(note.get("covered") or 0.0)
+    except (TypeError, ValueError):
+        covered = 0.0
+    try:
+        held = float(getattr(pos, "position_qty", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        held = 0.0
+    full = status == "CONFIRMED" and price > 0
+    return {
+        "protection_status": status,
+        "protection_covered_qty": covered if covered > 0 else None,
+        "protection_position_qty": held if held > 0 else None,
+        "protection_price": price if price > 0 else None,
+        "protection_confirmed_at": note.get("ts"),
+        "protection_full": full,
+        "exchange_stop": price if full else None,
+    }
 
 
 def _book(trader: Any) -> dict[str, dict[str, Any]]:
@@ -143,7 +179,9 @@ def note_dynamic_trail_skip(
         "reason": str(reason or ""),
         "entry": entry,
         "local_stop": local_stop,
-        "exchange_stop": _exchange_stop(trader, side_s),
+        "lifecycle_link": str(getattr(pos, "lifecycle_link", "") or ""),
+        "decision_read_at": ts,
+        **_protection_view(trader, pos, side_s),
         "best_r": best_r,
         "mark": mark,
         "mark_r": mark_r,
@@ -182,8 +220,9 @@ def _emit_stage(
     lifecycle_id: str,
     stage: str,
     exit_reason: str = "",
-    pnl_r: float = 0.0,
+    pnl_r: float | None = 0.0,
     now: float | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> None:
     life = str(lifecycle_id or "").strip()
     if not life:
@@ -199,9 +238,48 @@ def _emit_stage(
     row["kind"] = str(stage or "")
     row["stage_ts"] = ts
     row["exit_reason"] = str(exit_reason or "")
-    row["pnl_r"] = float(pnl_r or 0.0)
+    row["pnl_r"] = None if pnl_r is None else float(pnl_r)
     row["verified"] = stage == "verified"
+    if extra:
+        row.update(extra)
     _append(getattr(trader, "_state_dir", None), row)
+
+
+def close_fill_attribution(sent_status: str, result: Any) -> dict[str, Any] | None:
+    """Facts of this close request's own fill. A flat book is not a fill."""
+    status = str(sent_status or "").upper()
+    if status in {"REFUSED", "DEDUPED"} or result is None:
+        return None
+    if str(getattr(result, "error", "") or "").strip():
+        return None
+    order_status = str(getattr(result, "status", "") or "").upper()
+    if order_status not in {"FILLED", "PARTIALLY_FILLED"}:
+        return None
+    try:
+        qty = float(getattr(result, "executed_qty", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        qty = 0.0
+    if qty <= 1e-12:
+        return None
+    try:
+        order_id = int(getattr(result, "order_id", 0) or 0)
+    except (TypeError, ValueError):
+        order_id = 0
+    coid = str(getattr(result, "client_order_id", "") or "").strip()
+    if order_id <= 0 and not coid:
+        return None
+    try:
+        avg = float(getattr(result, "avg_price", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        avg = 0.0
+    return {
+        "order_id": order_id,
+        "client_order_id": coid,
+        "fill_qty": qty,
+        "avg_price": avg if avg > 0 else None,
+        "order_status": order_status,
+        "attribution_source": "strategy_exit",
+    }
 
 
 def note_hold_trail_exit(
@@ -231,10 +309,22 @@ def note_hold_trail_fill(
     *,
     lifecycle_id: str,
     exit_reason: str = "",
-    pnl_r: float = 0.0,
+    pnl_r: float | None = None,
     now: float | None = None,
+    order_id: int = 0,
+    client_order_id: str = "",
+    fill_qty: float = 0.0,
+    avg_price: float | None = None,
+    attribution_source: str = "",
 ) -> None:
-    """Exchange fill observed. Still separate from verification."""
+    """A fill receipt. Unknown pnl stays null and is not stored as zero."""
+    try:
+        qty = float(fill_qty or 0.0)
+    except (TypeError, ValueError):
+        qty = 0.0
+    coid = str(client_order_id or "").strip()
+    if qty <= 1e-12 or (int(order_id or 0) <= 0 and not coid):
+        return
     _emit_stage(
         trader,
         lifecycle_id=lifecycle_id,
@@ -242,6 +332,33 @@ def note_hold_trail_fill(
         exit_reason=exit_reason,
         pnl_r=pnl_r,
         now=now,
+        extra={
+            "order_id": int(order_id or 0),
+            "client_order_id": coid,
+            "fill_qty": qty,
+            "avg_price": avg_price if avg_price and float(avg_price) > 0 else None,
+            "attribution_source": str(attribution_source or ""),
+        },
+    )
+
+
+def note_hold_trail_unattributed(
+    trader: Any,
+    *,
+    lifecycle_id: str,
+    exit_reason: str = "",
+    now: float | None = None,
+    attribution_source: str = "unknown",
+) -> None:
+    """The book is flat and this request has no fill receipt."""
+    _emit_stage(
+        trader,
+        lifecycle_id=lifecycle_id,
+        stage="FLAT_UNATTRIBUTED",
+        exit_reason=exit_reason,
+        pnl_r=None,
+        now=now,
+        extra={"attribution_source": str(attribution_source or "unknown")},
     )
 
 
@@ -250,9 +367,24 @@ def note_hold_trail_verified(
     *,
     lifecycle_id: str,
     exit_reason: str = "",
-    pnl_r: float = 0.0,
+    pnl_r: float | None = None,
     now: float | None = None,
+    order_id: int = 0,
+    client_order_id: str = "",
+    fill_qty: float | None = None,
+    avg_price: float | None = None,
+    attribution_source: str = "",
 ) -> None:
+    """Only after the exit auditor accepted the pending strategy exit."""
+    extra: dict[str, Any] = {"attribution_source": str(attribution_source or "")}
+    if int(order_id or 0) > 0:
+        extra["order_id"] = int(order_id)
+    if str(client_order_id or "").strip():
+        extra["client_order_id"] = str(client_order_id).strip()
+    if fill_qty is not None:
+        extra["fill_qty"] = float(fill_qty)
+    if avg_price is not None and float(avg_price) > 0:
+        extra["avg_price"] = float(avg_price)
     _emit_stage(
         trader,
         lifecycle_id=lifecycle_id,
@@ -260,6 +392,7 @@ def note_hold_trail_verified(
         exit_reason=exit_reason,
         pnl_r=pnl_r,
         now=now,
+        extra=extra,
     )
 
 
@@ -286,6 +419,7 @@ def rebind_lifecycle(trader: Any, pos: Any, new_id: str) -> None:
         return
     old = str(getattr(pos, "position_lifecycle_id", "") or "").strip()
     pos.position_lifecycle_id = new
+    pos.lifecycle_link = "exchange_order"
     if not old or old == new:
         return
     book = _book(trader)
@@ -295,6 +429,54 @@ def rebind_lifecycle(trader: Any, pos: Any, new_id: str) -> None:
         book[new] = row
     if str(getattr(trader, "_hold_trail_active_id", "") or "") == old:
         trader._hold_trail_active_id = new
+
+
+def bind_adopted_lifecycle(trader: Any, agent: Any, *, side: str) -> str:
+    """Link an adopted position to its open order, or mark the link unknown."""
+    pos = getattr(trader, "_position", None)
+    if pos is None:
+        return ""
+    want = str(side or "").upper()
+    found = ""
+    try:
+        st = getattr(getattr(agent, "state_writer", None), "_state", None)
+        rows = list(getattr(st, "execution_events", []) or []) if st is not None else []
+    except Exception:
+        rows = []
+    closed: set[str] = set()
+    for e in rows:
+        if not isinstance(e, dict):
+            continue
+        if str(e.get("symbol") or "") != str(getattr(agent, "symbol", "") or ""):
+            continue
+        life = str(e.get("position_lifecycle_id") or e.get("client_order_id") or "").strip()
+        if str(e.get("event") or "") in {"POSITION_CLOSED", "CLOSE_ORDER_UNKNOWN"} and life:
+            closed.add(life)
+    for e in reversed(rows):
+        if not isinstance(e, dict):
+            continue
+        if str(e.get("symbol") or "") != str(getattr(agent, "symbol", "") or ""):
+            continue
+        if str(e.get("event") or "") != "ORDER_FILLED":
+            continue
+        if "market_open" not in str(e.get("reason") or ""):
+            continue
+        if want and str(e.get("side") or "").upper() not in {"", want}:
+            continue
+        life = str(e.get("position_lifecycle_id") or e.get("client_order_id") or "").strip()
+        if life and life not in closed:
+            found = life
+            break
+    if found:
+        pos.position_lifecycle_id = found
+        pos.lifecycle_link = "exchange_order"
+        return found
+    local = lifecycle_id_of(pos)
+    if not str(local).startswith("unknown:"):
+        local = "unknown:" + local
+    pos.position_lifecycle_id = local
+    pos.lifecycle_link = "unknown"
+    return local
 
 
 def isolate_lifecycle(trader: Any, *, reason: str, lifecycle_id: str = "") -> None:
