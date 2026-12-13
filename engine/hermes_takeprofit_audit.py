@@ -120,11 +120,40 @@ def _rule_score(snapshot: dict[str, Any]) -> tuple[float, str]:
     return score, "|".join(tags) if tags else "OK"
 
 
+def _min_bank_roi_pct() -> float:
+    """Do not flat a winner until locked margin-ROI covers one full stop.
+
+    October stops averaged about 1.0% of notional while takes averaged 0.4%.
+    Banking a 10–20% margin-ROI pullback is smaller than the 50% margin stop.
+    """
+    try:
+        raw = os.environ.get("V5_HERMES_TP_MIN_BANK_ROI_PCT", "")
+        if str(raw or "").strip():
+            v = float(raw)
+        else:
+            from engine.hermes_stoploss_audit import _absolute_exit_margin_loss_pct
+
+            v = float(_absolute_exit_margin_loss_pct())
+    except Exception:
+        v = 50.0
+    if v <= 0:
+        v = 50.0
+    return float(v)
+
+
 def _decision(score: float, *, dd: float, snapshot: dict[str, Any]) -> tuple[DecisionType, float, str]:
+    current = _safe_float(snapshot.get("current_roi_pct"), 0.0)
+    floor = _min_bank_roi_pct()
+
+    def _bank(decision: DecisionType, tighten: float, reason: str) -> tuple[DecisionType, float, str]:
+        if decision == "EXIT" and current + 1e-9 < floor:
+            return "TIGHTEN", 0.05, f"{reason}|PROFIT_BELOW_STOP_SIZE"
+        return decision, tighten, reason
+
     force_dd = _force_exit_dd_pct()
     audit_dd = _audit_dd_pct()
     if dd >= force_dd - 1e-9:
-        return "EXIT", 0.0, f"FORCE_EXIT_DD_{int(force_dd)}"
+        return _bank("EXIT", 0.0, f"FORCE_EXIT_DD_{int(force_dd)}")
 
     omega = _safe_float(snapshot.get("omega"), 0.0)
     side = str(snapshot.get("side") or "").upper()
@@ -136,16 +165,16 @@ def _decision(score: float, *, dd: float, snapshot: dict[str, Any]) -> tuple[Dec
     adverse_sym = (side == "LONG" and sym_bias in bearish) or (side == "SHORT" and sym_bias in bullish)
 
     if dd >= audit_dd - 1e-9 and adverse_btc and (omega > 0 and omega <= 1.4):
-        return "EXIT", 0.0, "DD10_BTC_ADVERSE_WEAK_OMEGA"
+        return _bank("EXIT", 0.0, "DD10_BTC_ADVERSE_WEAK_OMEGA")
     if dd >= audit_dd - 1e-9 and adverse_sym and (omega > 0 and omega <= 1.2):
-        return "EXIT", 0.0, "DD10_SYMBOL_ADVERSE_WEAK_OMEGA"
+        return _bank("EXIT", 0.0, "DD10_SYMBOL_ADVERSE_WEAK_OMEGA")
 
     s = float(score)
     if s >= 65.0:
         return "KEEP", 0.0, "SCORE_KEEP"
     if s >= 45.0:
         return "TIGHTEN", 0.05, "SCORE_TIGHTEN"
-    return "EXIT", 0.0, "SCORE_EXIT"
+    return _bank("EXIT", 0.0, "SCORE_EXIT")
 
 
 def maybe_takeprofit_audit(
@@ -278,6 +307,12 @@ def maybe_takeprofit_audit(
                     tighten_pct = float(tp2)
                 if r2:
                     reason = r2
+
+    if decision == "EXIT" and cur + 1e-9 < _min_bank_roi_pct():
+        decision = "TIGHTEN"
+        tighten_pct = max(float(tighten_pct or 0.0), 0.05)
+        if "PROFIT_BELOW_STOP_SIZE" not in reason:
+            reason = f"{reason}|PROFIT_BELOW_STOP_SIZE"
 
     out = TakeProfitAuditDecision(
         audit_id=audit_id,

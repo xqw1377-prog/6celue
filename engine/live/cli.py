@@ -127,49 +127,79 @@ async def _flatten_exchange_account(
         raise RuntimeError("Flatten requires BINANCE_API_KEY and BINANCE_API_SECRET.")
 
     async with BinanceClient(api_key=api_key, api_secret=api_secret, testnet=testnet, demo=demo) as client:
-        target_symbols = list(symbols)
-        if flatten_all:
-            all_positions = await client.get_positions()
-            target_symbols = sorted({
-                str(p.get("symbol", "") or "")
-                for p in all_positions
-                if abs(float(p.get("positionAmt", 0) or 0)) > 1e-12
-            })
+        await _flatten_with_claims(
+            client,
+            DASHBOARD_STATE_DIR,
+            symbols=None if flatten_all else list(symbols),
+        )
 
-        if not target_symbols:
-            logger.warning("[Flatten] No open positions detected; skipping.")
-            return
 
-        logger.warning("[Flatten] Cancelling orders for %d symbols...", len(target_symbols))
-        for sym in target_symbols:
-            try:
-                await client.cancel_all_orders(sym)
-            except Exception as e:
-                logger.warning("[Flatten] cancel_all_orders failed for %s: %s", sym, e)
+def _open_legs(positions: list[dict[str, Any]], scope: set[str] | None) -> list[tuple[str, str, float]]:
+    legs = []
+    for p in positions or []:
+        sym = str(p.get("symbol", "") or "").upper()
+        amt = float(p.get("positionAmt", 0) or 0)
+        if abs(amt) <= 1e-12 or (scope is not None and sym not in scope):
+            continue
+        ps = str(p.get("positionSide", "BOTH") or "BOTH").upper()
+        legs.append((sym, ps if ps in {"LONG", "SHORT"} else ("LONG" if amt > 0 else "SHORT"), abs(amt)))
+    return legs
 
-        logger.warning("[Flatten] Closing positions via reduce-only market orders...")
+
+async def _flatten_with_claims(
+    client: Any,
+    state_dir: Path | str,
+    *,
+    symbols: list[str] | None,
+    settle_polls: int = 10,
+    poll_s: float = 2.0,
+) -> dict[str, Any]:
+    """One claimed close per leg; protective orders stay until that symbol is seen flat.
+
+    A leg whose claim is held by an earlier exit is skipped, never sent twice.
+    """
+    from engine.live.protection_sm import guarded_close
+
+    scope = {str(s).upper() for s in symbols} if symbols else None
+    legs = _open_legs(await client.get_positions(), scope)
+    out: dict[str, Any] = {"sent": [], "skipped": [], "remaining": [], "cancelled": []}
+    if not legs:
+        logger.warning("[Flatten] No open positions detected; skipping.")
+        return out
+
+    for sym, sd, qty in legs:
+        res = await guarded_close(client, state_dir, sym, sd, reason="CLI_FLATTEN", coid="")
+        logger.warning("[Flatten] %s %s qty=%s -> %s %s", sym, sd, qty, res.status, res.why)
+        (out["sent"] if res.sent or res.status == "UNKNOWN" else out["skipped"]).append((sym, sd, res.status, res.why))
+
+    touched = sorted({sym for sym, _, _ in legs})
+    remaining: list[tuple[str, str, float]] = []
+    for i in range(max(1, settle_polls)):
         try:
-            await client.close_all_positions(symbols=None if flatten_all else target_symbols)
-        except Exception as e:
-            logger.error("[Flatten] close_all_positions failed: %s", e)
-
-        remaining = []
-        try:
-            after = await client.get_positions()
-            for p in after:
-                sym = str(p.get("symbol", "") or "")
-                if not flatten_all and sym not in set(target_symbols):
-                    continue
-                amt = float(p.get("positionAmt", 0) or 0)
-                if abs(amt) > 1e-12:
-                    remaining.append((sym, str(p.get("positionSide", "BOTH") or "BOTH"), amt))
+            remaining = _open_legs(await client.get_positions(), set(touched))
         except Exception as e:
             logger.warning("[Flatten] verification get_positions failed: %s", e)
+            remaining = [(s, "?", 0.0) for s in touched]
+        if not remaining:
+            break
+        if i + 1 < settle_polls:
+            await asyncio.sleep(poll_s)
 
-        if remaining:
-            logger.error("[Flatten] Remaining open positions detected: %s", remaining[:20])
-        else:
-            logger.warning("[Flatten] Account is flat for requested scope.")
+    still = {sym for sym, _, _ in remaining}
+    for sym in touched:
+        if sym in still:
+            continue
+        try:
+            await client.cancel_all_orders(sym)
+            out["cancelled"].append(sym)
+        except Exception as e:
+            logger.warning("[Flatten] cancel_all_orders failed for %s: %s", sym, e)
+    out["remaining"] = remaining
+    if remaining:
+        logger.error("[Flatten] Still open (protective orders kept): %s", remaining[:20])
+    else:
+        logger.warning("[Flatten] Account is flat for requested scope.")
+    return out
 
 
 def _mark_parity_window_state_file(reason: str, *, state_dir: Path | None = None) -> None:

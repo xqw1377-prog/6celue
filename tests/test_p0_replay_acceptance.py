@@ -74,15 +74,16 @@ def test_yesterday_grind_up_guard_before_harmful_short():
     m = score_replay(windows, signals)
     assert m.first_guard_on_ms == t0 + 360_000
     assert m.guard_before_harmful_entry_minutes == pytest.approx(3.0)
-    assert m.blocked_counter_mr_count == 0
+    assert m.blocked_counter_mr_count == 2
+    assert m.blocked_signal_counterfactual_pnl == pytest.approx(-52.0)
     DirectionalGuardManager.reset()
     mgr = DirectionalGuardManager.get()
     mgr.note_window(_up())
     mgr.note_window(_up())
     assert mgr.snapshot().guard_state == GUARD_UP
     ok_s, why_s = check_open(side="SHORT", engine_source="MR")
-    assert ok_s is True
-    assert "P0_COUNTER_TREND" in why_s
+    assert ok_s is False
+    assert "EXPLICIT_DIRECTIONAL_BAN" in why_s
     assert check_open(side="LONG", engine_source="MR")[0] is True
 
 
@@ -96,8 +97,8 @@ def test_today_grind_down_blocks_new_and_add_long():
     ]
     m = score_replay(windows, signals)
     assert m.extra["final"] == GUARD_DOWN
-    assert m.blocked_counter_mr_count == 0
-    assert m.blocked_signal_counterfactual_pnl == pytest.approx(0.0)
+    assert m.blocked_counter_mr_count == 2
+    assert m.blocked_signal_counterfactual_pnl == pytest.approx(-33.0)
     assert m.guard_before_harmful_entry_minutes == pytest.approx(3.0)
 
 
@@ -142,8 +143,8 @@ def test_incomplete_shock_does_not_lock_or_change_down():
     assert ok_t is False
     assert "TREND_PERMISSION_DENIED" in why_t
     ok_l, why_l = check_open(side="LONG", engine_source="MR")
-    assert ok_l is True
-    assert "P0_COUNTER_TREND" in why_l
+    assert ok_l is False
+    assert "EXPLICIT_DIRECTIONAL_BAN" in why_l
 
 
 def test_clear_3m_reverse_with_resonance_volume_unblocks_down():
@@ -210,7 +211,10 @@ def test_config_zeros_do_not_restore_defaults(monkeypatch):
 def test_bypass_surface_fast_reentry_add_setup():
     import inspect
     from engine.live.agent import V5TradingAgent
-    pre = inspect.getsource(V5TradingAgent._pre_open_checks)
+    pre = (
+        inspect.getsource(V5TradingAgent._pre_open_checks)
+        + inspect.getsource(V5TradingAgent._pre_open_checks_inner)
+    )
     handle = inspect.getsource(V5TradingAgent._handle_open)
     sizing = inspect.getsource(V5TradingAgent._phase_open_sizing_and_preflight)
     assert "check_open" in pre

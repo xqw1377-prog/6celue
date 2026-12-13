@@ -22,6 +22,7 @@ from engine.live.protection_truth import (
     snapshot_from_payloads,
 )
 from engine.orthogonal.directional_guard import (
+    GUARD_OFF,
     GUARD_UP,
     DirectionalGuardManager,
     GuardSnapshot,
@@ -330,15 +331,15 @@ def test_counter_trend_is_mr_only_not_fast_probe(monkeypatch):
     monkeypatch.setenv("V5_REGIME_ROUTER_TREND_OPENS", "1")
     mgr = DirectionalGuardManager.get()
     mgr._last = GuardSnapshot(
-        market_direction="UP",
-        guard_state=GUARD_UP,
-        blocked_side="BOTH",
+        market_direction="NONE",
+        guard_state=GUARD_OFF,
+        blocked_side="SHORT",
         mr_lean="UP",
         grants_trend_entry=False,
         trend_long_permission="DENY",
         trend_short_permission="DENY",
         mr_long_permission="ALLOW",
-        mr_short_permission="ALLOW",
+        mr_short_permission="DENY",
     )
     ok_mr, why_mr = check_open(side="SHORT", engine_source="MR")
     assert ok_mr is True

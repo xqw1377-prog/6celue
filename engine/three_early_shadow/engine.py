@@ -19,6 +19,7 @@ from engine.three_early_shadow.schema import (
     GATE_EARLY_REQUIRED_FOR_NORMAL,
     GATE_EXTENDED_REQUIRES_SCORE,
     GATE_PASS,
+    GATE_PROBE_NOT_ARM,
     GATE_STALE_NOT_ARMED,
     GATE_ZERO_NO_INTENT,
     PHASE_EXTENDED,

@@ -534,3 +534,79 @@ def test_risk_off_blocks_counter_long_allows_aligned_short(monkeypatch):
     )
     assert ok_q is False
     assert "RiskOffBlockCounter" in reason
+
+
+def test_reversal_side_keeps_the_normal_omega_floor(monkeypatch):
+    monkeypatch.setenv("V5_REGIME_FLAT_GATE_ENABLE", "1")
+    monkeypatch.setenv("V5_REQUIRE_BTC_TREND", "0")
+    monkeypatch.setenv("V5_REQUIRE_SYMBOL_ALIGN", "0")
+    monkeypatch.setenv("V5_BLOCK_COUNTER_TREND", "0")
+    monkeypatch.setenv("V5_OPEN_MIN_OMEGA_COUNTER_TREND", "3.0")
+    monkeypatch.setenv("V5_OPEN_MIN_OMEGA_FLAT", "2.5")
+    monkeypatch.setattr(oq, "reversal_open_side", lambda: "")
+    blocked, why = oq.check_regime_gate(
+        2.0, tier="A", side="LONG", btc_bias="SHORT", symbol_bias="LONG",
+        engine_source="MR",
+    )
+    assert blocked is False
+    assert "CounterTrendOmegaTooLow" in why
+    monkeypatch.setattr(oq, "reversal_open_side", lambda: "LONG")
+    ok, why_ok = oq.check_regime_gate(
+        2.0, tier="A", side="LONG", btc_bias="SHORT", symbol_bias="LONG",
+        engine_source="MR",
+    )
+    assert ok is True, why_ok
+    monkeypatch.setattr(oq, "reversal_open_side", lambda: "SHORT")
+    ok_s, why_s = oq.check_regime_gate(
+        2.0, tier="A", side="SHORT", btc_bias="LONG", symbol_bias="SHORT",
+        engine_source="MR",
+    )
+    assert ok_s is True, why_s
+    still, why_still = oq.check_regime_gate(
+        2.0, tier="A", side="LONG", btc_bias="SHORT", symbol_bias="LONG",
+        engine_source="MR",
+    )
+    assert still is False
+    assert "CounterTrendOmegaTooLow" in why_still
+
+
+def test_reversal_side_is_not_counted_as_counter(monkeypatch):
+    import engine.orthogonal.directional_guard as dg
+
+    monkeypatch.setattr(oq, "_live_directional_bias", lambda: "NONE")
+    monkeypatch.setattr(dg, "counter_to_lean_side", lambda snap=None: "LONG")
+    monkeypatch.setattr(oq, "reversal_open_side", lambda: "LONG")
+    assert oq.confirmed_counter_side() == ""
+    ok, why = oq.check_weak_bias_counter_cap("LONG", counter_open_n=3)
+    assert ok is True, why
+    monkeypatch.setattr(oq, "reversal_open_side", lambda: "")
+    monkeypatch.setenv("V5_WEAK_BIAS_COUNTER_MAX", "0")
+    monkeypatch.setenv("V5_OSCILLATING_TREND_BLOCK_COUNTER", "0")
+    assert oq.confirmed_counter_side() == "LONG"
+    blocked, why_b = oq.check_weak_bias_counter_cap("LONG", counter_open_n=0)
+    assert blocked is False
+    assert "CounterCap" in why_b
+
+
+def test_reversal_reason_names_the_normal_side():
+    from types import SimpleNamespace
+
+    import engine.orthogonal.directional_guard as dg
+
+    def snap(reason: str):
+        return SimpleNamespace(block_reason=reason)
+
+    cases = (
+        ("IMPULSE_4H_REVERSAL(stalled=DOWN,24h=-0.02,4h=0.001)", "LONG"),
+        ("ENGINE_4H_REVERSAL(no_bias,stalled=UP,24h=0.02)", "SHORT"),
+        ("MR_PREMISE_WEAK(PROPAGATION_24H_DOWN)", ""),
+        ("IMPULSE_NEW_TREND_UP(24h=-0.02,4h=0.01)", ""),
+    )
+    for reason, side in cases:
+        dg_snap = snap(reason)
+        orig = dg.last_directional_guard
+        dg.last_directional_guard = lambda s=dg_snap: s
+        try:
+            assert oq.reversal_open_side() == side
+        finally:
+            dg.last_directional_guard = orig

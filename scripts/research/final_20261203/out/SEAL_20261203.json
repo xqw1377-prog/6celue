@@ -1,0 +1,153 @@
+{
+  "sealed_at": "2026-12-03",
+  "case_closed": true,
+  "accepted_production_decisions": [
+    "stop_aligned_MR_position_threshold_tuning",
+    "do_not_ship_vol_throttle_gate",
+    "do_not_change_daily_loss_to_3pct_from_this_replay",
+    "do_not_enable_V5_BLOCK_COUNTER_TREND",
+    "do_not_ship_24h_counter_plus_high_vol_gate",
+    "do_not_ship_4h_pm2pct_open_gate",
+    "do_not_change_existing_exit_rules"
+  ],
+  "signable": [
+    "avoided_unproven_strategy_changes",
+    "B_172_24h_COUNTER_is_largest_net_loss_group",
+    "B_LONG_24h_COUNTER_worse_per_trade_than_LONG_WITH_usd_not_risk_normalized"
+  ],
+  "not_signable": [
+    "losses_solved_or_positive_expectation_restored",
+    "banning_counter_opens_improves_live_expectancy",
+    "60pct_of_gross_losses",
+    "short_side_mirrors_long_24h_effect",
+    "ship_any_counter_trend_gate_from_this_segment"
+  ],
+  "supersedes_zcode_section4": {
+    "withdraw": [
+      "主因坐实",
+      "占毛亏60%",
+      "立即上闸 / V5_BLOCK_COUNTER_TREND=1",
+      "B=179 and nets used for parameter choice"
+    ],
+    "replacement": "same_ledger_4h24h on sealed A=118 B=172",
+    "remaining_ledger_gap": "unverified; Zcode published no per-trade IDs; do not use for params"
+  },
+  "B_24h_summary": {
+    "long_counter": {
+      "n": 52,
+      "net_usd": -53.38,
+      "avg_usd": -1.03,
+      "windows": 11
+    },
+    "long_with": {
+      "n": 19,
+      "net_usd": -8.77,
+      "avg_usd": -0.46,
+      "windows": 6
+    },
+    "short_counter": {
+      "n": 35,
+      "net_usd": 5.98,
+      "avg_usd": 0.17
+    },
+    "short_with": {
+      "n": 52,
+      "net_usd": -5.2,
+      "avg_usd": -0.1
+    },
+    "counter_share_of_B_n": 0.506,
+    "counter_share_of_loss_usd": 0.513,
+    "counter_group_win_usd": 28.5
+  },
+  "label_corrections": {
+    "risk_R": {
+      "B_rebuildable": "166/172 (~96.5%)",
+      "minus_0_41R": "mean loss on rebuilt-intent-initial-stop denominator; NOT exchange-confirmed protective risk",
+      "withdraw": "use of -0.62R to tighten stops"
+    },
+    "daily_loss": {
+      "claim_3_to_10_around_1118": "rejected by archive (10% since 2026-10-02)"
+    },
+    "gross_loss_60pct": "rewritten to 50.6% of B trades and 51.3% of losing-trade USD on sealed ledger"
+  },
+  "next_natural_fills_only": [
+    "same_candidate_id",
+    "true_entry_source",
+    "final_permission",
+    "initial_risk",
+    "fill",
+    "full_exit_cost_incl_funding"
+  ],
+  "no_new_backtests_this_round": true,
+  "baseline_fingerprint": "scripts/research/final_20261203/out/baseline_fingerprint.json",
+  "same_ledger_4h24h": {
+    "file": "scripts/research/final_20261203/out/same_ledger_4h24h.json",
+    "docs": "docs/LOSS_ROOTCAUSE_20261203.md",
+    "docs_title": "11月18日后亏损分解与未决原因｜截至2026-12-03",
+    "monthly_audit_status": "docs/MONTHLY_TRADE_AUDIT_20261102.md is historical only; trail×2 stopped"
+  },
+  "first_natural_roundtrip_recon": {
+    "file": "scripts/research/final_20261203/out/first_roundtrip_recon_LINK_20261203.json",
+    "acceptance_pass": true,
+    "not_claimed": "strategy_edge_or_losses_solved"
+  },
+  "trail_x2_closeout_20261203": {
+    "no_strategy_rerun": true,
+    "signed": [
+      "290_sealed_ids_found_in_trades",
+      "version_A_reproduction_FAILED_as_trail_distance_baseline",
+      "trail_params_unchanged_do_not_restart_trail_x2"
+    ],
+    "not_signed": [
+      "sample_issues_all_closed",
+      "exit_gap_fully_attributed",
+      "old_A_gap_fully_explained_by_fees",
+      "book_pending_net_-2.92U_means_losses_not_there",
+      "系统平仓_equals_same_module"
+    ],
+    "matched58_reason": {
+      "actual_net_usd": 8.0,
+      "version_A_net_usd": -32.91,
+      "gap_usd": 40.91
+    },
+    "table1": "analysis/trail_replay_20261203/closeout_table1.json",
+    "table2_cross": "analysis/trail_replay_20261203/table2_repro_attr_crosstab.csv",
+    "table2_summary": "analysis/trail_replay_20261203/closeout_table2.json",
+    "natural_exit_chain": {
+      "file": "analysis/trail_replay_20261203/natural_exit_chain_V5Oc641cfd6e798e.json",
+      "life": "V5Oc641cfd6e798ebf704a514b2474e82b",
+      "acceptance": "record_chain_only",
+      "attribution_mode": "protect_or_trail_fill",
+      "module_language": "同类退出标签 CLOSE_TRAIL（机制未坐实）",
+      "gaps_left": [
+        "CLOSE_TRAIL_seen_but_trigger_module_not_proven_same"
+      ],
+      "sealed_ledger_touched": false,
+      "exit_trace_field_added": false
+    }
+  },
+  "natural_exit_verify_one": {
+    "file": "scripts/research/final_20261203/out/natural_exit_verify_RENDER_V5Oc641cfd6.json",
+    "life": "V5Oc641cfd6e798ebf704a514b2474e82b",
+    "candidate_id": "RENDERUSDT|MR|1796241600000|SHORT|mr-4h-edge-v5",
+    "pass": true,
+    "signed": "该笔退出可追溯、净额可复算",
+    "gaps": [
+      "no_close_ORDER_FILLED_event_with_avg_price",
+      "close_avg_price_from_trades_not_fill_event",
+      "trailing_step_not_in_intent_snapshot"
+    ],
+    "not_signed": [
+      "策略盈利能力已验收",
+      "为验收开单",
+      "恢复 trail×2 实验",
+      "改变生产闸门",
+      "恢复趋势新开",
+      "因本验证加资或重启",
+      "CLOSE_TRAIL 等于已证明同模块"
+    ],
+    "production_unchanged": true,
+    "trail_x2": "not_restarted",
+    "acceptance_ticket": "not_opened"
+  }
+}

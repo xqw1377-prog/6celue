@@ -90,18 +90,23 @@ $env:V5_SHADOW_DC_ENABLE = "0"
 # SPES v6 Adaptive Strategy Router
 $env:V5_REGIME_ROUTER_SHADOW = "1"
 $env:V5_REGIME_ROUTER_ENFORCE = "1"
-# 2026-09-21 P0-A: TREND/FAST_PROBE new opens are HOLD.
-# Search/shadow still compute. ENTRY_ENABLE=0 and TREND_OPENS=0 must block
-# worker/last-mile exchange opens. Do not invent TREND ALLOW.
+# 2026-09-30 operator cutover: TREND/FAST_PROBE may consume an existing,
+# independently-produced P0 directional permission. These flags do not grant
+# direction and do not bypass OpenPermission, sizing, stops, or execution gates.
 $env:V5_FAST_TREND_SEARCH_SHADOW = "1"
 $env:V5_FAST_TREND_ENTRY_ENABLE = "0"
-$env:V5_TREND_SHADOW = "0"
+$env:V5_TREND_SHADOW = "1"
 $env:V5_REGIME_ROUTER_TREND_OPENS = "0"
 # Orthogonal state P1/P2: shadow + live consume when ENFORCE=1.
 $env:V5_ORTHOGONAL_SHADOW = "1"
 $env:V5_ORTHOGONAL_ENFORCE = "1"
 $env:V5_ORTHOGONAL_P1 = "1"
 $env:V5_ORTHOGONAL_P2 = "1"
+# Research-only until 1m matrix selection is validated out of sample.
+$env:V5_RELATIVE_STRENGTH_OPEN_FILTER = "0"
+$env:V5_RS_MATRIX_1M_ENABLE = "1"
+$env:V5_RS_MATRIX_LIVE_SELECTION = "1"
+$env:V5_RS_SELECTION_BATCH_SEC = "6"
 $env:V5_PORTFOLIO_REGIME_SHADOW = "1"
 $env:V5_PORTFOLIO_REGIME_ENFORCE = "1"
 # Regime overlay: block new opens when short-window vol/omega dispersion spikes
@@ -109,10 +114,12 @@ $env:V5_REGIME_CONSERVATIVE_ENFORCE = "1"
 $env:V5_TREND_MIN_OMEGA = "1.5"
 $env:V5_MAX_ALGO_STOPS = "10"
 $env:V5_PROTECTION_DEADLINE_S = "20"
-$env:V5_MR_CLUSTER_STOP_UNITS = "10"
+$env:V5_MR_CLUSTER_STOP_UNITS = "3"
 $env:V5_MR_WINDOW_S = "720"
 $env:V5_MR_WINDOW_NEW_UNITS = "1"
 $env:V5_MR_ADD_BLOCK_UNITS = "1"
+$env:V5_CONFIRM_SIGNAL_MAX_AGE_S = "300"
+$env:V5_CONFIRM_RETRY_TTL_S = "900"
 $env:V5_MAJOR_TREND_ENABLE = "1"
 $env:V5_MAJOR_TREND_POLL_S = "15"
 $env:V5_MAJOR_TREND_IMPULSE = "0.02"
@@ -134,8 +141,8 @@ $env:V5_CAPITAL_SLOT_MARGIN_MAX = "0"
 $env:V5_CAPITAL_MAX_POSITIONS = "7"
 $env:V5_CAPITAL_LEV_DEFENSE = "12"
 $env:V5_CAPITAL_LEV_NORMAL = "18"
-$env:V5_CAPITAL_LEV_ATTACK = "28"
-$env:V5_CAPITAL_LEV_EXTREME = "30"
+$env:V5_CAPITAL_LEV_ATTACK = "18"
+$env:V5_CAPITAL_LEV_EXTREME = "18"
 $env:V5_DIAGNOSTICS_LOG_DISABLE = "1"
 $env:PYTHONDONTWRITEBYTECODE = "1"
 $env:PYTHONUNBUFFERED = "1"
@@ -186,6 +193,7 @@ if (Test-TruthEnv "RESTRICTED_BOOT") {
   $env:DISABLE_NEW_OPENS = "1"
   $env:V5_FAST_TREND_SEARCH_SHADOW = "1"
   $env:V5_FAST_TREND_ENTRY_ENABLE = "0"
+  $env:V5_REGIME_ROUTER_TREND_OPENS = "0"
   $env:V5_TREND_SHADOW = "1"
   Write-Output "[start_live14] RESTRICTED_BOOT=1 contract applied (DNO=1, SEARCH_SHADOW=1, ENTRY_ENABLE=0)"
 } elseif (Test-TruthEnv "V5_RESTRICTED_PATCH_LOAD") {
@@ -215,14 +223,14 @@ $env:V5_CAPITAL_SLOT_MARGIN_MAX = "0"
 $env:V5_CAPITAL_MAX_POSITIONS = "7"
 $env:V5_CAPITAL_LEV_DEFENSE = "12"
 $env:V5_CAPITAL_LEV_NORMAL = "18"
-$env:V5_CAPITAL_LEV_ATTACK = "28"
-$env:V5_CAPITAL_LEV_EXTREME = "30"
+$env:V5_CAPITAL_LEV_ATTACK = "18"
+$env:V5_CAPITAL_LEV_EXTREME = "18"
 $env:V5_CAPITAL_LEV_MAX = "30"
 
 # Parity + risk (pinned over .env via engine/live/runtime_pin.py)
 $env:OPEN_ALLOW_TIERS = "SAB"
 $env:V5_DAILY_LOSS_BREAKER_ENABLE = "1"
-$env:V5_DAILY_LOSS_LIMIT_PCT = "20.0"
+$env:V5_DAILY_LOSS_LIMIT_PCT = "10.0"
 $env:V5_KILL_SWITCH_ENABLE = "1"
 $env:V5_KILL_SWITCH_MAX_DRAWDOWN_PCT = "0.25"
 $env:V5_KILL_SWITCH_MAX_PARITY_GAP_PCT = "0.15"
@@ -234,6 +242,24 @@ $env:LOG_ROTATE_BACKUPS = "2"
 $env:V5_DISK_GC_ENABLE = "1"
 $env:V5_LIVE_CONFIRM_BARS_MAX = "8"
 $env:V5_RISK_FAIL_CLOSED = "1"
+$env:V5_LIVE_RISK_PCT = "0.02"
+# Planned-risk ceilings; the portfolio headroom to the kill line can only lower them.
+$env:V5_TREND_RISK_PCT = "0.01"
+$env:V5_RISK_TAKER_FEE = "0.0005"
+$env:V5_RISK_STOP_SLIPPAGE = "0.0005"
+$env:V5_RISK_ENTRY_SLIPPAGE = "0.0005"
+$env:V5_RISK_SETTLE_GRACE_S = "120"
+$env:V5_RISK_RECONCILE_MIN_AGE_S = "10"
+$env:V5_RISK_UNKNOWN_EVIDENCE_S = "900"
+$env:V5_RISK_EQUITY_SETTLE_S = "3"
+$env:V5_EXIT_INTENT_TTL_S = "90"
+$env:V5_RISK_HEADROOM_BUFFER_USD = "1.0"
+$env:V5_RISK_HEADROOM_BUFFER_PCT = "0.005"
+$env:V5_TREND_MAX_OPENS_PER_WINDOW = "1"
+$env:V5_TREND_OPEN_WINDOW_S = "1800"
+$env:V5_TREND_MAX_SAME_SIDE = "2"
+$env:V5_TREND_EPISODE_WINDOW_S = "14400"
+$env:V5_TREND_EPISODE_LOSS_PCT = "0.02"
 $env:V5_LIVE_CONFIG_PIN = "1"
 $env:V5_ENGINE_HANDOVER_ENABLE = "1"
 $env:V5_BTC_REVERSAL_ENABLE = "1"
@@ -313,8 +339,8 @@ $env:V5_P0_RETRACE_MIN = "0.01"
 $env:V5_P0_GRIND_SHARE = "0.35"
 $env:V5_COUNTER_CULL_ENABLE = "1"
 $env:V5_TREND_ATTACK_LEV_ENABLE = "0"
-# DORMANT / NON-AUTHORITATIVE while TREND=HOLD. 28 is not TEV approval.
-$env:V5_P0_TREND_LEV_CAP = "28"
+# Exchange leverage ceiling for TREND / FAST_PROBE. Leverage sets margin, not stop dollars.
+$env:V5_P0_TREND_LEV_CAP = "18"
 $env:V5_P0_TREND_REQUIRE_INVALIDATION = "1"
 # P0 DIRECTIONAL + RANGE: with-direction MR pullback, not TREND grant.
 $env:V5_P0_ALIGNED_MR = "1"
@@ -341,7 +367,11 @@ $env:EXCHANGE_BACKFILL_INTERVAL_S = "999999"
 
 $env:V5_POSITIONS_SYNC_MODE = "smart"
 $env:POSITIONS_TIMEOUT_S = "45"
-$env:V5_POSITIONS_BULK_REFRESH_SEC = "600"
+# Manual Binance positions are external risk, not a bypass of the system open
+# gates. Discover them promptly and adopt them for stop/exit custody.
+$env:V5_AUTO_ADOPT_EXCHANGE_POSITIONS = "1"
+$env:ORPHAN_AUTO_INCLUDE = "1"
+$env:V5_POSITIONS_BULK_REFRESH_SEC = "30"
 $env:V5_POSITIONS_PER_SYMBOL_MAX = "6"
 $env:V5_POSITIONS_SYNC_CONCURRENCY = "2"
 $env:BINANCE_POSITIONS_PER_SYMBOL_CONCURRENCY = "2"
@@ -508,13 +538,19 @@ if ($useDemo) {
 # Freeze router invariants so later dotenv override cannot drop them.
 $env:V5_REGIME_ROUTER_SHADOW = "1"
 $env:V5_REGIME_ROUTER_ENFORCE = "1"
-# 2026-09-21 P0-A: TREND/FAST_PROBE new opens are HOLD.
-# Search/shadow still compute. ENTRY_ENABLE=0 and TREND_OPENS=0 must block
-# worker/last-mile exchange opens. Do not invent TREND ALLOW.
 $env:V5_FAST_TREND_SEARCH_SHADOW = "1"
-$env:V5_FAST_TREND_ENTRY_ENABLE = "0"
-$env:V5_TREND_SHADOW = "0"
-$env:V5_REGIME_ROUTER_TREND_OPENS = "0"
+if (Test-TruthEnv "RESTRICTED_BOOT") {
+  $env:V5_FAST_TREND_ENTRY_ENABLE = "0"
+  $env:V5_TREND_SHADOW = "1"
+  $env:V5_REGIME_ROUTER_TREND_OPENS = "0"
+} else {
+  # 2026-10-20 operator pause: TREND/FAST_PROBE new opens HOLD (shadow only);
+  # live 08-25..10-20 FAST_PROBE 36 trades 22% win -109.9U, NORMAL_TREND 3 trades -27.9U.
+  # Re-enable only with out-of-sample evidence. Existing positions stay managed.
+  $env:V5_FAST_TREND_ENTRY_ENABLE = "0"
+  $env:V5_TREND_SHADOW = "1"
+  $env:V5_REGIME_ROUTER_TREND_OPENS = "0"
+}
 $env:V5_REGIME_CONSERVATIVE_ENFORCE = "1"
 $env:V5_TREND_MIN_OMEGA = "1.5"
 $env:V5_TREND_LATE_BARS = "0"
@@ -532,8 +568,8 @@ $env:V5_P0_BTC_ALIGN_UNIVERSE = "24"
 $env:V5_P0_RETRACE_MIN = "0.01"
 $env:V5_P0_GRIND_SHARE = "0.35"
 $env:V5_COUNTER_CULL_ENABLE = "1"
-# DORMANT / NON-AUTHORITATIVE while TREND=HOLD. 28 is not TEV approval.
-$env:V5_P0_TREND_LEV_CAP = "28"
+# Exchange leverage ceiling for TREND / FAST_PROBE. Leverage sets margin, not stop dollars.
+$env:V5_P0_TREND_LEV_CAP = "18"
 $env:V5_P0_TREND_REQUIRE_INVALIDATION = "1"
 # P0 DIRECTIONAL + RANGE: with-direction MR pullback, not TREND grant.
 $env:V5_P0_ALIGNED_MR = "1"
@@ -568,11 +604,15 @@ $env:V5_ORTHOGONAL_SHADOW = "1"
 $env:V5_ORTHOGONAL_ENFORCE = "1"
 $env:V5_ORTHOGONAL_P1 = "1"
 $env:V5_ORTHOGONAL_P2 = "1"
+$env:V5_RELATIVE_STRENGTH_OPEN_FILTER = "0"
+$env:V5_RS_MATRIX_1M_ENABLE = "1"
+$env:V5_RS_MATRIX_LIVE_SELECTION = "1"
+$env:V5_RS_SELECTION_BATCH_SEC = "6"
 $env:V5_PORTFOLIO_REGIME_SHADOW = "1"
 $env:V5_PORTFOLIO_REGIME_ENFORCE = "1"
 $env:V5_MAX_ALGO_STOPS = "10"
 $env:V5_PROTECTION_DEADLINE_S = "20"
-$env:V5_MR_CLUSTER_STOP_UNITS = "10"
+$env:V5_MR_CLUSTER_STOP_UNITS = "3"
 $env:V5_MR_WINDOW_S = "720"
 $env:V5_MR_WINDOW_NEW_UNITS = "1"
 $env:V5_MR_ADD_BLOCK_UNITS = "1"
@@ -646,6 +686,10 @@ try {
       V5_FAST_TREND_SEARCH_SHADOW = [string]$env:V5_FAST_TREND_SEARCH_SHADOW
       V5_FAST_TREND_ENTRY_ENABLE = [string]$env:V5_FAST_TREND_ENTRY_ENABLE
       V5_REGIME_ROUTER_TREND_OPENS = [string]$env:V5_REGIME_ROUTER_TREND_OPENS
+      V5_RELATIVE_STRENGTH_OPEN_FILTER = [string]$env:V5_RELATIVE_STRENGTH_OPEN_FILTER
+      V5_RS_MATRIX_1M_ENABLE = [string]$env:V5_RS_MATRIX_1M_ENABLE
+      V5_RS_MATRIX_LIVE_SELECTION = [string]$env:V5_RS_MATRIX_LIVE_SELECTION
+      V5_LIVE_RISK_PCT = [string]$env:V5_LIVE_RISK_PCT
       V5_P0_TREND_LEV_CAP_STATUS = "DORMANT_NON_AUTHORITATIVE"
     }
     strategy_version = [string]$env:V5_STRATEGY_VERSION
@@ -658,7 +702,8 @@ try {
   Write-Host ("[start_live14] WARN: preboot snapshot failed: " + $_.Exception.Message)
 }
 
-# Boot invariant: restore event_state as-is. UNKNOWN != NORMAL. P0-A HOLD must stay on.
+# Boot invariant: restore event_state as-is. UNKNOWN != NORMAL. TREND flags
+# must be paired so search/worker/last-mile cannot disagree.
 $esPath = Join-Path $env:V5_STATE_DIR "event_state.json"
 if (-not (Test-Path $esPath)) {
   Write-Host "[start_live14] FAIL: event_state.json missing (UNKNOWN != NORMAL); refuse to start"
@@ -677,11 +722,13 @@ try {
   Write-Host ("[start_live14] FAIL: event_state unreadable: " + $_.Exception.Message)
   exit 2
 }
-if ((Test-TruthEnv "V5_FAST_TREND_ENTRY_ENABLE") -or (Test-TruthEnv "V5_REGIME_ROUTER_TREND_OPENS")) {
-  Write-Host "[start_live14] FAIL: P0-A TREND HOLD violated (ENTRY_ENABLE or TREND_OPENS is on)"
+$fastTrendOn = Test-TruthEnv "V5_FAST_TREND_ENTRY_ENABLE"
+$trendOpensOn = Test-TruthEnv "V5_REGIME_ROUTER_TREND_OPENS"
+if ($fastTrendOn -ne $trendOpensOn) {
+  Write-Host "[start_live14] FAIL: TREND flag mismatch (ENTRY_ENABLE and TREND_OPENS must match)"
   exit 2
 }
-Write-Host "[start_live14] P0-A HOLD: FAST_TREND_ENTRY_ENABLE=0 REGIME_ROUTER_TREND_OPENS=0; OpenPermission shadow on, cutover off"
+Write-Host ("[start_live14] TREND cutover flags coherent: ENTRY_ENABLE={0} TREND_OPENS={1}; directional permission remains mandatory" -f [int]$fastTrendOn, [int]$trendOpensOn)
 
 $proc = Start-Process -FilePath $py -ArgumentList $pyArgs -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
 Set-Content -Path $pidPath -Value $proc.Id -Encoding ascii

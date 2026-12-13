@@ -26,6 +26,15 @@ def _restore_strategy_env() -> None:
 
 
 @pytest.fixture(autouse=True)
+def isolate_live_state_dir(monkeypatch, tmp_path_factory):
+    """Agents built without a writer must never fall back to the live state_live ledgers."""
+    import engine.live.agent as agent_mod
+
+    monkeypatch.setattr(agent_mod, "DASHBOARD_STATE_DIR", tmp_path_factory.mktemp("agent_state"))
+    yield
+
+
+@pytest.fixture(autouse=True)
 def isolate_strategy_environment():
     """Keep test-module imports and prior tests from leaking live env flags."""
     _restore_strategy_env()

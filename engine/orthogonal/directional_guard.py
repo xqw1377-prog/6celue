@@ -24,7 +24,11 @@ from engine.orthogonal.constants import (
     env_int,
     env_truthy,
 )
-from engine.orthogonal.mr_premise import classify_mr_premise, mr_permissions
+from engine.orthogonal.mr_premise import (
+    classify_mr_premise,
+    judge_impulse_engine,
+    mr_permissions,
+)
 
 logger = logging.getLogger("engine.orthogonal.directional_guard")
 
@@ -239,12 +243,14 @@ class GuardEvidence:
     h1_vol_ratio: float = 0.0
     h1_streak: int = 0
     h1_last_ret: float = 0.0
+    h1_known: bool = False
     shock_event: str = ""
     shock_move_180s: float = 0.0
     shock_breadth: float = 0.0
     shock_vol_ratio: float = 0.0
     rev_vol_ratio: float = 0.0
     rev_breadth: float = 0.0
+    reversal_disp_pct: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -801,6 +807,31 @@ class DirectionalGuardManager:
                 self._state = GUARD_LOCK
                 self._pending = "NONE"
                 self._streak = 0
+            elif (
+                self._state in {GUARD_UP, GUARD_DOWN}
+                and book_committed
+                and (
+                    (self._state == GUARD_DOWN and side == "UP")
+                    or (self._state == GUARD_UP and side == "DOWN")
+                )
+            ):
+                # A confirmed cross-market reversal must be able to release a
+                # stale directional episode even while the 4h clock says chop.
+                # It only removes the old veto; it does not grant the opposite
+                # direction or bypass the normal MR/TREND permission chain.
+                if self._pending == GUARD_OFF:
+                    self._streak += 1
+                else:
+                    self._pending = GUARD_OFF
+                    self._streak = 1
+                lock_reason = f"BREADTH_REVERSED_{side}"
+                if self._streak >= off_need:
+                    held = "DOWN" if self._state == GUARD_DOWN else "UP"
+                    self._state = GUARD_OFF
+                    self._invalidated_side = held
+                    self._rev_grade = "CLEAR"
+                    self._strong_side = ""
+                    self._episode_side = ""
             elif self._state in {GUARD_UP, GUARD_DOWN}:
                 # 4h clock / book color noise is not a trend change.
                 self._pending = self._state
@@ -923,6 +954,10 @@ class DirectionalGuardManager:
             mr_l, mr_s, tr_l, tr_s = mr_permissions(
                 guard_state=self._state, premise=prem,
             )
+            impulse = judge_impulse_engine(
+                float(ev.btc_ret_24h or 0.0),
+                ohlcv_3m=ohlcv_3m,
+            )
             if self._state not in {GUARD_LOCK, GUARD_STALE}:
                 if prem.status == "UNKNOWN":
                     blocked = "BOTH"
@@ -943,6 +978,71 @@ class DirectionalGuardManager:
                         blocked = "SHORT"
                     elif lean == "DOWN":
                         blocked = "LONG"
+            if impulse.mode and self._state not in {GUARD_LOCK, GUARD_STALE}:
+                r24 = float(ev.btc_ret_24h or 0.0)
+                r4 = float(ev.btc_ret_4h or 0.0)
+                if impulse.mode == "NEW_TREND" and impulse.trend_side == "UP":
+                    mr_l, mr_s, tr_l, tr_s = "ALLOW", "DENY", "ALLOW", "DENY"
+                    blocked = "SHORT"
+                    market = "UP"
+                    self._state = GUARD_UP
+                    reason = f"IMPULSE_NEW_TREND_UP(24h={r24:.4f},4h={r4:.4f})"
+                elif impulse.mode == "NEW_TREND" and impulse.trend_side == "DOWN":
+                    mr_l, mr_s, tr_l, tr_s = "DENY", "ALLOW", "DENY", "ALLOW"
+                    blocked = "LONG"
+                    market = "DOWN"
+                    self._state = GUARD_DOWN
+                    reason = f"IMPULSE_NEW_TREND_DOWN(24h={r24:.4f},4h={r4:.4f})"
+                elif impulse.stalled_side == "DOWN":
+                    # Old side stops. The reverse side keeps the permission it
+                    # already had; this reason does not add one.
+                    mr_s = "DENY"
+                    tr_l, tr_s = "DENY", "DENY"
+                    blocked = "SHORT" if str(mr_l).upper() == "ALLOW" else "BOTH"
+                    market = "NONE"
+                    reason = f"IMPULSE_4H_REVERSAL(stalled=DOWN,24h={r24:.4f},4h={r4:.4f})"
+                elif impulse.stalled_side == "UP":
+                    mr_l = "DENY"
+                    tr_l, tr_s = "DENY", "DENY"
+                    blocked = "LONG" if str(mr_s).upper() == "ALLOW" else "BOTH"
+                    market = "NONE"
+                    reason = f"IMPULSE_4H_REVERSAL(stalled=UP,24h={r24:.4f},4h={r4:.4f})"
+            elif self._state not in {GUARD_LOCK, GUARD_STALE} and _book_is_4h_reversal():
+                # The board already says 4H reversal (MR, no bias). A leftover
+                # down/up lean must not keep advertising 偏空·空可开 / 偏多·多可开.
+                lean = str(prem.lean or "NONE")
+                r24 = float(ev.btc_ret_24h or 0.0)
+                if lean == "DOWN" and str(mr_s).upper() == "ALLOW":
+                    mr_l, mr_s, tr_l, tr_s = "ALLOW", "DENY", "DENY", "DENY"
+                    blocked = "SHORT"
+                    market = "NONE"
+                    self._state = GUARD_OFF
+                    reason = f"ENGINE_4H_REVERSAL(no_bias,stalled=DOWN,24h={r24:.4f})"
+                elif lean == "UP" and str(mr_l).upper() == "ALLOW":
+                    mr_l, mr_s, tr_l, tr_s = "DENY", "ALLOW", "DENY", "DENY"
+                    blocked = "LONG"
+                    market = "NONE"
+                    self._state = GUARD_OFF
+                    reason = f"ENGINE_4H_REVERSAL(no_bias,stalled=UP,24h={r24:.4f})"
+            trend_side = _confirmed_trend_side()
+            if (
+                trend_side
+                and not impulse.mode
+                and self._state not in {GUARD_LOCK, GUARD_STALE}
+            ):
+                lean = str(prem.lean or "NONE")
+                if (
+                    trend_side == "DOWN"
+                    and self._state != GUARD_UP
+                    and (lean == "DOWN" or self._state == GUARD_DOWN)
+                ):
+                    tr_s = "ALLOW"
+                elif (
+                    trend_side == "UP"
+                    and self._state != GUARD_DOWN
+                    and (lean == "UP" or self._state == GUARD_UP)
+                ):
+                    tr_l = "ALLOW"
             snap = GuardSnapshot(
                 market_direction=market,
                 valid_count=int(ev.n_valid or 0),
@@ -952,12 +1052,18 @@ class DirectionalGuardManager:
                 blocked_side=blocked,
                 block_reason=reason,
                 grants_trend_entry=(
-                    str(self._rev_grade or "").upper() == "STRONG"
-                    and str(self._strong_side or "") in {"UP", "DOWN"}
-                    and not (
-                        (self._state == GUARD_DOWN and self._strong_side == "UP")
-                        or (self._state == GUARD_UP and self._strong_side == "DOWN")
-                        or self._state in {GUARD_LOCK, GUARD_STALE}
+                    (
+                        impulse.mode == "NEW_TREND"
+                        and self._state not in {GUARD_LOCK, GUARD_STALE}
+                    )
+                    or (
+                        str(self._rev_grade or "").upper() == "STRONG"
+                        and str(self._strong_side or "") in {"UP", "DOWN"}
+                        and not (
+                            (self._state == GUARD_DOWN and self._strong_side == "UP")
+                            or (self._state == GUARD_UP and self._strong_side == "DOWN")
+                            or self._state in {GUARD_LOCK, GUARD_STALE}
+                        )
                     )
                 ),
                 grants_high_leverage=False,
@@ -990,6 +1096,11 @@ class DirectionalGuardManager:
                 strong_side=str(self._strong_side or ""),
             )
             prev_prem = str(getattr(self._last, "mr_premise", "") or "")
+            try:
+                from engine.live.impulse_switch_pause import note_guard_snapshot
+                note_guard_snapshot(self._last, snap)
+            except Exception:
+                pass
             self._last = snap
             if prev != self._state or prev_prem != str(prem.status):
                 logger.info(
@@ -1050,7 +1161,7 @@ def evidence_from_runtime(rt: object) -> GuardEvidence:
                 core_known += 1
     shock_dir = shock_level = shock_event = reversal_dir = reversal_state = ""
     shock_move_180s = shock_breadth = shock_vol_ratio = 0.0
-    rev_vol_ratio = rev_breadth = 0.0
+    rev_vol_ratio = rev_breadth = rev_disp_pct = 0.0
     try:
         from engine.btc_shock_reversal import BtcShockReversalManager
         sh = BtcShockReversalManager.get().snapshot()
@@ -1069,8 +1180,10 @@ def evidence_from_runtime(rt: object) -> GuardEvidence:
         reversal_state = str(getattr(rv, "state", "") or "")
         rev_vol_ratio = float(getattr(rv, "vol_ratio", 0.0) or 0.0)
         rev_breadth = float(getattr(rv, "breadth", 0.0) or 0.0)
+        rev_disp_pct = float(getattr(rv, "disp_mag", 0.0) or 0.0)
     except Exception:
         reversal_dir = reversal_state = ""
+        rev_disp_pct = 0.0
     r4, r8, r18, r24 = _btc_rets_from_runtime(rt)
     h1 = None
     try:
@@ -1097,6 +1210,7 @@ def evidence_from_runtime(rt: object) -> GuardEvidence:
         shock_vol_ratio=shock_vol_ratio,
         reversal_dir=reversal_dir,
         reversal_state=reversal_state,
+        reversal_disp_pct=rev_disp_pct,
         rev_vol_ratio=rev_vol_ratio,
         rev_breadth=rev_breadth,
         btc_ret_4h=r4,
@@ -1114,6 +1228,7 @@ def evidence_from_runtime(rt: object) -> GuardEvidence:
         h1_vol_ratio=float(getattr(h1, "vol_ratio", 0.0) or 0.0),
         h1_streak=int(getattr(h1, "h1_streak", 0) or 0),
         h1_last_ret=float(getattr(h1, "last_ret", 0.0) or 0.0),
+        h1_known=int(getattr(h1, "n_h1", 0) or 0) >= 2,
     )
 
 
@@ -1224,6 +1339,48 @@ def tick_from_runtime(rt: object, *, bar_ts_ms: int = 0) -> GuardSnapshot:
 
 def last_directional_guard() -> GuardSnapshot:
     return DirectionalGuardManager.get().snapshot()
+
+
+def _book_is_4h_reversal() -> bool:
+    """MR with no directional bias is the 4H-reversal book on the header."""
+    try:
+        from engine.orthogonal.runtime import last_portfolio_decision
+
+        dec = last_portfolio_decision()
+    except Exception:
+        return False
+    if dec is None:
+        return False
+    eng = str(getattr(dec, "portfolio_engine", "") or "").upper()
+    bias = str(getattr(dec, "directional_bias", "") or "").upper()
+    if eng != "MR":
+        return False
+    if bias.endswith("_UP") or bias.endswith("_DOWN"):
+        return False
+    return True
+
+
+def _confirmed_trend_side() -> str:
+    """UP/DOWN only when the portfolio runs TREND on a CLEAR/STRONG bias.
+
+    WEAK (震荡偏多/偏空) is MR and never grants TREND here.
+    """
+    try:
+        from engine.orthogonal.runtime import last_portfolio_decision
+
+        dec = last_portfolio_decision()
+    except Exception:
+        return ""
+    if dec is None:
+        return ""
+    if str(getattr(dec, "portfolio_engine", "") or "").upper() != "TREND":
+        return ""
+    bias = str(getattr(dec, "directional_bias", "") or "").upper()
+    if bias in {"CLEAR_UP", "STRONG_UP"}:
+        return "UP"
+    if bias in {"CLEAR_DOWN", "STRONG_DOWN"}:
+        return "DOWN"
+    return ""
 
 
 def live_open_bias_side() -> str:
@@ -1363,6 +1520,66 @@ def _trend_permission_allows(snap: GuardSnapshot, side: str) -> bool:
     return bool(ok)
 
 
+def _bias_side_for_open(snap: GuardSnapshot, bias_side: str) -> str:
+    """The 24h return does not choose the open side.
+
+    After a stop or a real reversal the impulse reason owns the book.
+    Otherwise the live bias stands. A still-red 24h tape must not rewrite it.
+    """
+    why = str(getattr(snap, "block_reason", "") or "")
+    if why.startswith("IMPULSE_4H_REVERSAL") or why.startswith("ENGINE_4H_REVERSAL"):
+        return ""
+    if why.startswith("IMPULSE_NEW_TREND_UP"):
+        return "UP"
+    if why.startswith("IMPULSE_NEW_TREND_DOWN"):
+        return "DOWN"
+    return bias_side
+
+
+def _engine_opens_side(snap: GuardSnapshot, side: str) -> bool:
+    """The 3m engine owns both sides. An older directional lock cannot veto it."""
+    why = str(getattr(snap, "block_reason", "") or "")
+    sd = str(side or "").upper()
+    if why.startswith("ENGINE_4H_REVERSAL"):
+        if "stalled=DOWN" in why and sd == "LONG":
+            return True
+        if "stalled=UP" in why and sd == "SHORT":
+            return True
+    # IMPULSE_4H_REVERSAL records that the old side stalled. It does not
+    # grant the opposite side. NEW_TREND remains a separate grant.
+    if why.startswith("IMPULSE_NEW_TREND_UP") and sd == "LONG":
+        return True
+    if why.startswith("IMPULSE_NEW_TREND_DOWN") and sd == "SHORT":
+        return True
+    return False
+
+
+def _impulse_blocks_side(snap: GuardSnapshot, side: str) -> str:
+    """Old impulse side stays closed after the engine has switched.
+
+    This runs before follow-turn, counter-lean, and aligned-MR shortcuts.
+    """
+    why = str(getattr(snap, "block_reason", "") or "")
+    sd = str(side or "").upper()
+    if why.startswith("IMPULSE_4H_REVERSAL") or why.startswith("ENGINE_4H_REVERSAL"):
+        if "stalled=DOWN" in why and sd == "SHORT":
+            return why
+        if "stalled=UP" in why and sd == "LONG":
+            return why
+    if why.startswith("IMPULSE_NEW_TREND_UP") and sd == "SHORT":
+        return why
+    if why.startswith("IMPULSE_NEW_TREND_DOWN") and sd == "LONG":
+        return why
+    return ""
+
+
+def _directional_state_bans(snap: GuardSnapshot, side: str) -> bool:
+    """Authoritative DIRECTIONAL ban. OFF, a premise lean, and a reversal grant are not this ban."""
+    st = str(getattr(snap, "guard_state", "") or "")
+    sd = str(side or "").upper()
+    return (st == GUARD_DOWN and sd == "LONG") or (st == GUARD_UP and sd == "SHORT")
+
+
 def check_open(
     *,
     side: str,
@@ -1375,6 +1592,9 @@ def check_open(
     DIRECTIONAL does not grant TREND. STALE and TRANSITION_LOCK fail-close
     new opens. This gate does not flatten existing lots.
     Counter-lean is an MR grant only and must not skip TREND permission.
+    It also must not override an explicit DIRECTIONAL ban: DOWN bans new
+    longs, UP bans new shorts. OFF and with-direction opens are unchanged.
+    A live bias does not veto the fade when the guard state itself has no ban.
     """
     if not guard_enabled():
         return True, "OK"
@@ -1400,19 +1620,32 @@ def check_open(
         return False, f"P0GuardLock({snap.block_reason},{fields})"
     if sd not in {"LONG", "SHORT"}:
         return True, "OK"
+    why_impulse = _impulse_blocks_side(snap, sd)
+    if why_impulse:
+        logger.info("P0Guard block impulse engine side=%s src=%s %s", sd, src, fields)
+        return False, f"P0GuardBlock({why_impulse},{fields})"
+    if _engine_opens_side(snap, sd) and not is_trend_open_source(src, mode):
+        return True, f"OK:ENGINE_OWNS_SIDE({sd})"
     if not is_trend_open_source(src, mode):
-        bias_side = live_open_bias_side()
+        bias_side = _bias_side_for_open(snap, live_open_bias_side())
         if bias_side in {"UP", "DOWN"}:
             with_side = "LONG" if bias_side == "UP" else "SHORT"
-            if sd != with_side:
+            # Counter-lean is the MR fade. It must stay reachable when the
+            # live bias points the other way; any other opposite side still
+            # fails here, before the grant below.
+            if sd == with_side:
+                return True, f"OK:OPEN_FOLLOWS_TURN({bias_side})"
+            if sd != counter_to_lean_side(snap):
                 logger.info(
                     "P0Guard block stale side=%s bias=%s src=%s %s",
                     sd, bias_side, src, fields,
                 )
                 return False, f"P0GuardBlock(OPEN_FOLLOWS_TURN,bias={bias_side},{fields})"
-            return True, f"OK:OPEN_FOLLOWS_TURN({bias_side})"
     ct = counter_to_lean_side(snap)
     if ct and sd == ct and not is_trend_open_source(src, mode):
+        if _directional_state_bans(snap, sd):
+            logger.info("P0Guard block explicit ban before counter side=%s src=%s %s", sd, src, fields)
+            return False, f"P0GuardBlock(EXPLICIT_DIRECTIONAL_BAN,{fields})"
         logger.info("P0Guard counter-lean allowed side=%s src=%s %s", sd, src, fields)
         return True, f"OK:P0_COUNTER_TREND({ct})"
     # MR premise describes whether range reversion is valid. It must not veto
@@ -1545,10 +1778,14 @@ def first_screen_payload(snap: GuardSnapshot | None = None) -> dict[str, str]:
     elif st == GUARD_OFF:
         if prem == "BROKEN":
             market = "小时未确认·MR前提BROKEN"
-            if lean == "UP":
+            short_ok = str(getattr(snap, "mr_short_permission", "") or "").upper() == "ALLOW"
+            long_ok = str(getattr(snap, "mr_long_permission", "") or "").upper() == "ALLOW"
+            if lean == "UP" and long_ok:
                 action = "保守止血·逆趋势空加难且仅1份额；顺向多可开"
-            elif lean == "DOWN":
+            elif lean == "DOWN" and short_ok:
                 action = "保守止血·逆趋势多加难且仅1份额；顺向空可开"
+            elif lean in {"UP", "DOWN"}:
+                action = "4H反转·无偏多偏空；顺向延续停开"
             else:
                 action = "保守止血·双侧停开（未验证）"
         elif prem == "UNKNOWN":

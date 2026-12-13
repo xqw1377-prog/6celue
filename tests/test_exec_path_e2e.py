@@ -309,19 +309,27 @@ def test_try_open_fail_is_explicit_not_opened(monkeypatch):
     assert t._position is None
 
 
-def test_confirm_queue_restore_does_not_reset_timer(tmp_path):
+FIXED_NOW = 1_787_610_000.0
+
+
+def test_confirm_queue_restore_does_not_reset_timer(tmp_path, monkeypatch):
+    import engine.live.confirm_queue as cq
+
+    monkeypatch.setattr(cq.time, "time", lambda: FIXED_NOW)
     sid = GOLDEN_TIA_SHORT
     created_bar = 1_787_601_600_000
+    # Within the 30-minute candidate lifetime on a fixed clock.
+    created_at = FIXED_NOW - 600.0
     item = {
         "signal_id": sid,
         "symbol": "TIAUSDT",
         "side": "SHORT",
         "origin_engine": "MR",
-        "created_at": 1_787_606_850.0,
+        "created_at": created_at,
         "created_bar_ts": created_bar,
         "required_confirm_bars": 4,
         "confirmed_bars": 2,
-        "expires_at": time.time() + 86_400.0,
+        "expires_at": FIXED_NOW + 86_400.0,
         "portfolio_snapshot_version": "portfolio-regime-20260823|RANGE|MR",
         "status": "WAITING",
     }
@@ -329,7 +337,7 @@ def test_confirm_queue_restore_does_not_reset_timer(tmp_path):
     last = created_bar + 3 * 180_000
     advanced = apply_completed_bars(item, last)
     assert advanced["confirmed_bars"] == 3
-    assert advanced["created_at"] == 1_787_606_850.0
+    assert advanced["created_at"] == created_at
     assert bars_elapsed_from_completed(created_bar, last) == 3
 
     t = V4LiveTrader(
@@ -353,9 +361,42 @@ def test_confirm_queue_restore_does_not_reset_timer(tmp_path):
     restored = restore_into_trader(t, symbol="TIAUSDT", last_completed_bar_ts_ms=last, state_dir=tmp_path)
     assert restored is not None
     assert t._pending_signal_id == sid
-    assert t._pending_created_at == 1_787_606_850.0
+    assert t._pending_created_at == created_at
     assert t._pending_stage in {"WAITING", "CONFIRMED"}
     assert int(t._bar_idx) - int(t._pending_signal_bar) >= 2
+
+
+def test_confirm_queue_restore_expires_overage_waiting(tmp_path, monkeypatch):
+    import engine.live.confirm_queue as cq
+
+    monkeypatch.setattr(cq.time, "time", lambda: FIXED_NOW)
+    item = {
+        "signal_id": GOLDEN_TIA_SHORT,
+        "symbol": "TIAUSDT",
+        "side": "SHORT",
+        "origin_engine": "MR",
+        "created_at": FIXED_NOW - 3_600.0,
+        "created_bar_ts": 1_787_601_600_000,
+        "required_confirm_bars": 4,
+        "confirmed_bars": 3,
+        "expires_at": FIXED_NOW + 86_400.0,
+        "portfolio_snapshot_version": "portfolio-regime-20260823|RANGE|MR",
+        "status": "WAITING",
+    }
+    upsert_item(item, tmp_path)
+    t = V4LiveTrader(
+        coin="TIA", omega_low=1.0, omega_high=20.0, edge_thr=0.002, use_kappa_filter=False,
+        vol_max=2.0, atr_sl=1.5, atr_period=14, trail_step=0.5, max_rr=8.0, cooldown=2,
+        confirm_bars=4, max_hold_bars=80, risk_pct=0.05, cost_per_side=0.0006,
+    )
+    t._bar_idx = 20
+    last = 1_787_601_600_000 + 3 * 180_000
+    assert restore_into_trader(t, symbol="TIAUSDT", last_completed_bar_ts_ms=last, state_dir=tmp_path) is None
+    from engine.live.confirm_queue import load_items
+
+    [row] = [i for i in load_items(tmp_path) if i["signal_id"] == GOLDEN_TIA_SHORT]
+    assert row["status"] == "EXPIRED"
+    assert "SIGNAL_MAX_AGE" in row["consume_reason"]
 
 
 def test_no_new_signal_id_when_bar_ts_not_advancing(monkeypatch):

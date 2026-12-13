@@ -31,7 +31,8 @@ from engine.live.constants import (
     LIVE_ENABLE_GRM,
     PURE_EXECUTOR_MODE,
     STRATEGY_PARITY_MODE,
-    _DAILY_LOSS_BREAKER_ACTIVATED_DATE,
+    get_daily_loss_breaker_date,
+    set_daily_loss_breaker_date,
 )
 from engine.live.event_state import apply_event_state
 from engine.live.helpers import (
@@ -181,13 +182,13 @@ async def v5_heartbeat_loop(
                         agent.trader._desync_fix_count.clear()
 
             # ─── Daily loss breaker: CST day reset + heartbeat enforce ───
-            global _DAILY_LOSS_BREAKER_ACTIVATED_DATE
             from datetime import datetime as _dt_hb, timedelta as _td_hb, timezone as _tz_hb
             _cst = _tz_hb(_td_hb(hours=8))
             _today_hb = _dt_hb.now(_cst).strftime("%Y-%m-%d")
-            if _DAILY_LOSS_BREAKER_ACTIVATED_DATE and _DAILY_LOSS_BREAKER_ACTIVATED_DATE != _today_hb:
+            _latched_day = get_daily_loss_breaker_date()
+            if _latched_day and _latched_day != _today_hb:
                 logger.info("[CIRCUIT_BREAKER] New CST day — resetting daily loss breaker.")
-                _DAILY_LOSS_BREAKER_ACTIVATED_DATE = ""
+                set_daily_loss_breaker_date("")
                 try:
                     from dashboard.state import write_event_state
                     _es = read_event_state()
@@ -364,18 +365,21 @@ async def v5_heartbeat_loop(
                         except Exception as _e:
                             EXCEPTION_LOG.record("main.heartbeat_hermes_entry_reject", _e)
                         try:
-                            await client.close_position(_sym, client_order_id=_agent._make_client_order_id("C"))
+                            from engine.live.exec_safety import flatten_if_exchange_flat
+
+                            _sent = await _agent._guarded_close(
+                                side=str(getattr(_agent, "_entry_audit_async_side", "") or ""),
+                                reason=f"ENTRY_AUDIT_ASYNC_EXIT:{category}",
+                                coid=_agent._make_client_order_id("C"),
+                            )
+                            if _sent.sent:
+                                _flat, _fwhy = await flatten_if_exchange_flat(client, _agent, _sym)
+                                if not _flat:
+                                    logger.warning("[%s] Async entry audit close not yet flat: %s", _sym, _fwhy)
+                            else:
+                                logger.error("[%s] Async entry audit close not sent: %s %s", _sym, _sent.status, _sent.why)
                         except Exception as _ce:
                             logger.error("[%s] Async entry audit close failed: %s", _sym, _ce)
-                        try:
-                            _agent.state.position_open = False
-                        except Exception as _e:
-                            EXCEPTION_LOG.record("main.heartbeat_hermes_entry_close_pos", _e)
-                        try:
-                            _agent.trader.force_flatten()
-                            _agent.trader.confirm_flatten_complete()
-                        except Exception as _e:
-                            EXCEPTION_LOG.record("main.heartbeat_hermes_entry_flatten", _e)
                         try:
                             state_writer.flush()
                         except Exception as _e:
@@ -1620,9 +1624,15 @@ async def v5_heartbeat_loop(
                                             if ag is not None and hasattr(ag, "_close_position_by_symbol"):
                                                 await ag._close_position_by_symbol(vsym, reason="CAP_CULL")
                                             elif client is not None:
-                                                await client.close_position(
+                                                from engine.live.protection_sm import guarded_close
+
+                                                await guarded_close(
+                                                    client,
+                                                    state_dir,
                                                     vsym,
-                                                    client_order_id=f"V5C_CAP_{vsym}_{int(time.time()*1000)}"[:36],
+                                                    "",
+                                                    reason="CAP_CULL",
+                                                    coid=f"V5C_CAP_{vsym}_{int(time.time()*1000)}"[:36],
                                                 )
                                         except Exception as _ce:
                                             EXCEPTION_LOG.record("main.heartbeat_cap_cull", _ce)
@@ -1685,9 +1695,20 @@ async def v5_heartbeat_loop(
                                 tmo = 12.0
                             klines = await _call(f"Recovery3m:{agent.symbol}", client.get_klines(agent.symbol, interval="3m", limit=history_klines_limit(1500)), timeout_s=tmo)
                             trend_klines_1h = await _call(f"Recovery1h:{agent.symbol}", client.get_klines(agent.symbol, interval="1h", limit=24 * 30), timeout_s=tmo)
+                            htf_klines_4h = None
+                            for htf_attempt in range(2):
+                                htf_klines_4h = await _call(
+                                    f"Recovery4h:{agent.symbol}:{htf_attempt + 1}",
+                                    client.get_klines(agent.symbol, interval="4h", limit=500),
+                                    timeout_s=max(25.0, tmo),
+                                )
+                                if isinstance(htf_klines_4h, list) and htf_klines_4h:
+                                    break
+                                if htf_attempt == 0:
+                                    await asyncio.sleep(0.5)
                             if not isinstance(klines, list) or not klines:
                                 raise RuntimeError("empty klines")
-                            await agent.initialize(klines, trend_klines_1h)
+                            await agent.initialize(klines, trend_klines_1h, htf_klines_4h)
                             await asyncio.sleep(recovery_init_pace_s)
                         except Exception as e:
                             logger.warning("[%s] recovery initialize failed: %s", agent.symbol, e)
@@ -1714,7 +1735,91 @@ async def v5_heartbeat_loop(
                     EXCEPTION_LOG.record("main.heartbeat_orphan_removal", _e)
 
             active_symbols = set(agents.keys())
-            
+            account_open_orders = None
+            account_algo_orders = None
+            if client and private_api_enabled:
+                try:
+                    try:
+                        tmo = float(os.environ.get("OPEN_ORDERS_TIMEOUT_S", "6") or 6)
+                    except Exception:
+                        tmo = 6.0
+                    try:
+                        fetch_attempts = int(os.environ.get("V5_PROTECTION_BOOK_FETCH_ATTEMPTS", "2") or 2)
+                    except Exception:
+                        fetch_attempts = 2
+                    fetch_attempts = max(1, min(fetch_attempts, 3))
+                    try:
+                        round_budget = float(os.environ.get("V5_PROTECTION_BOOK_ROUND_BUDGET_S", "20") or 20)
+                    except Exception:
+                        round_budget = 20.0
+                    round_budget = max(6.0, min(round_budget, 40.0))
+
+                    async def _fetch_once(tag: str, factory):
+                        last = None
+                        deadline = time.monotonic() + round_budget
+                        for attempt in range(fetch_attempts):
+                            remain = deadline - time.monotonic()
+                            if remain <= 0.5:
+                                logger.warning("[PROTECTION] book round budget exhausted at %s", tag)
+                                return last
+                            last = await _call(tag, factory(), timeout_s=min(tmo, remain))
+                            if isinstance(last, list):
+                                return last
+                            if attempt + 1 < fetch_attempts:
+                                pause = min(0.35 * (attempt + 1), max(0.0, deadline - time.monotonic()))
+                                if pause > 0:
+                                    await asyncio.sleep(pause)
+                        return last
+
+                    # Do not let a stalled regular-order endpoint consume the
+                    # entire round before the algo-stop endpoint is queried.
+                    account_open_orders, account_algo_orders = await asyncio.gather(
+                        _fetch_once("OpenOrders", lambda: client.get_open_orders()),
+                        _fetch_once("OpenAlgo", lambda: client.get_open_algo_orders()),
+                    )
+                except Exception:
+                    logger.exception("[PROTECTION] account book fetch failed")
+                    account_open_orders = None
+                    account_algo_orders = None
+            if state_writer and getattr(state_writer, "_state", None):
+                _hedge = getattr(client, "hedge_mode", None) if client else None
+                try:
+                    from engine.live.portfolio_risk_budget import (
+                        collect_close_evidence,
+                        reconcile_reservations,
+                        sync_risk_book,
+                    )
+
+                    if client and private_api_enabled:
+                        await asyncio.wait_for(
+                            reconcile_reservations(client, state_dir, state_writer=state_writer), timeout=15.0
+                        )
+                        await asyncio.wait_for(collect_close_evidence(client, state_dir), timeout=15.0)
+                    sync_risk_book(
+                        state_writer,
+                        state_dir,
+                        open_orders=account_open_orders,
+                        algo_orders=account_algo_orders,
+                        hedge=_hedge,
+                    )
+                except Exception as _e:
+                    EXCEPTION_LOG.record("heartbeat.risk_budget", _e)
+                try:
+                    from engine.live.protection_sm import observe_account, verify_exits, verify_pending
+
+                    observe_account(
+                        state_writer,
+                        state_dir,
+                        open_orders=account_open_orders,
+                        algo_orders=account_algo_orders,
+                        hedge=_hedge,
+                    )
+                    if client and private_api_enabled:
+                        await asyncio.wait_for(verify_pending(client, state_dir), timeout=15.0)
+                        await asyncio.wait_for(verify_exits(client, state_dir), timeout=15.0)
+                except Exception as _e:
+                    EXCEPTION_LOG.record("heartbeat.protection_sm", _e)
+
             for sym, agent in agents.items():
                 try:
                     status = agent.get_status()
@@ -1780,6 +1885,8 @@ async def v5_heartbeat_loop(
                     exchange_upnl = None
                     exchange_leverage = None
                     exchange_update_time = 0.0
+                    locally_closed_overridden = False
+                    override_exchange_update_ts = 0.0
                     if client and private_api_enabled:
                         close_ts = float(getattr(agent, "_last_close_fill_ts", 0.0) or 0.0)
                         open_ts = float(getattr(agent, "_last_open_fill_ts", 0.0) or 0.0)
@@ -1805,14 +1912,20 @@ async def v5_heartbeat_loop(
                                     pass
                             elif pos_row is not None:
                                 locally_closed = False
+                                locally_closed_overridden = True
+                                try:
+                                    override_exchange_update_ts = float((pos_row or {}).get("updateTime", 0) or 0.0)
+                                except (TypeError, ValueError):
+                                    override_exchange_update_ts = 0.0
                                 try:
                                     agent._last_close_fill_ts = 0.0
                                 except Exception:
                                     pass
                                 logger.warning(
-                                    "[%s] LOCAL_CLOSED overridden; exchange newer than close qty=%.8f",
+                                    "[%s] LOCAL_CLOSED overridden; exchange newer than close qty=%.8f update_ts=%.3f",
                                     sym,
                                     abs(float((pos_row or {}).get("positionAmt", 0) or 0)),
+                                    float(override_exchange_update_ts or 0.0),
                                 )
                         if locally_closed:
                             try:
@@ -1953,6 +2066,9 @@ async def v5_heartbeat_loop(
                                         agent.trader.abort_open()
                                         agent.trader.force_flatten()
                                         agent.trader.confirm_flatten_complete()
+                                        clear_mark = getattr(agent, "_clear_open_fill_mark", None)
+                                        if callable(clear_mark):
+                                            clear_mark()
                                         agent.trader._desync_fix_count[sym] = agent.trader._desync_fix_count.get(sym, 0) + 1
                                         agent._exchange_desync_miss_count = 0
                                     except Exception as e:
@@ -1963,6 +2079,7 @@ async def v5_heartbeat_loop(
                                     agent.state.position_open = False
                                     agent.state.entry_price = 0.0
                                     agent.state.unrealized_pnl = 0.0
+                                    agent._close_pos_unknown = False
                                     continue
 
                                 if state_writer and client:
@@ -2026,6 +2143,9 @@ async def v5_heartbeat_loop(
                                 try:
                                     agent.trader.force_flatten()
                                     agent.trader.confirm_flatten_complete()
+                                    clear_mark = getattr(agent, "_clear_open_fill_mark", None)
+                                    if callable(clear_mark):
+                                        clear_mark()
                                     agent.trader._desync_fix_count[sym] = agent.trader._desync_fix_count.get(sym, 0) + 1
                                     agent._exchange_desync_miss_count = 0
                                 except Exception as e:
@@ -2036,6 +2156,7 @@ async def v5_heartbeat_loop(
                                 agent.state.position_open = False
                                 agent.state.entry_price = 0.0
                                 agent.state.unrealized_pnl = 0.0
+                                agent._close_pos_unknown = False
                             elif confirmed_missing:
                                 logger.warning("[%s] Desync already fixed %d times, skipping", sym, agent.trader._desync_fix_count.get(sym, 0))
                                 logger.error("[%s] CRITICAL: Desync repeated %d times, requires manual review!", sym, agent.trader._desync_fix_count.get(sym, 0))
@@ -2148,26 +2269,41 @@ async def v5_heartbeat_loop(
                     agent_leverage = exchange_leverage if exchange_leverage and exchange_leverage > 0 else (agent.leverage if agent.leverage and agent.leverage > 0 else default_leverage)
                     restore_cooldown_s = float(os.environ.get("PROTECTIVE_RESTORE_COOLDOWN_S", "180") or 180)
                     last_restore_ts = float(getattr(agent, "_last_protective_restore_ts", 0.0) or 0.0)
+                    if not (status["position_open"] and (position or exchange_position_open)):
+                        try:
+                            from engine.live.protection_slots import clear_protection_book_unknown
+                            clear_protection_book_unknown(sym, state_dir=state_dir)
+                        except Exception:
+                            logger.exception("[%s] failed to clear protection-book streak", sym)
                     if status["position_open"] and (position or exchange_position_open):
                         position_sl = float(position.get("stop_loss", 0.0) or 0.0) if position else 0.0
                         if client and private_api_enabled:
                             try:
-                                try:
-                                    tmo = float(os.environ.get("OPEN_ORDERS_TIMEOUT_S", "6") or 6)
-                                except Exception:
-                                    tmo = 6.0
-                                open_orders = await _call(f"OpenOrders:{sym}", client.get_open_orders(sym), timeout_s=tmo)
-                                open_algo_orders = await _call(f"OpenAlgo:{sym}", client.get_open_algo_orders(sym), timeout_s=tmo)
+                                from engine.live.protection_slots import orders_for_symbol
+                                open_orders = orders_for_symbol(account_open_orders, sym)
+                                open_algo_orders = orders_for_symbol(account_algo_orders, sym)
                                 from engine.live.protection_truth import (
                                     UNKNOWN,
                                     snapshot_from_payloads,
                                 )
 
+                                restore_side = "SELL" if current_position_side == "BUY" else "BUY"
+                                logical = "LONG" if current_position_side == "BUY" else "SHORT"
+                                restore_position_side = client.try_resolve_position_side(logical)
                                 snap = snapshot_from_payloads(
                                     open_orders,
                                     open_algo_orders,
                                     symbol=sym,
                                     protective_filter=agent._is_stop_like_order,
+                                    side=restore_side,
+                                    position_side=str(restore_position_side or ""),
+                                    quantity=(
+                                        exchange_position_qty
+                                        if exchange_position_qty and exchange_position_qty > 0
+                                        else float(position.get("entry_qty", 0.0) or 0.0) if position else 0.0
+                                    ),
+                                    stop_price=position_sl,
+                                    has_matching=agent._has_matching_stop_order,
                                 )
                                 if snap.state == UNKNOWN:
                                     protection_book_known = False
@@ -2196,6 +2332,11 @@ async def v5_heartbeat_loop(
                                         snap.error,
                                     )
                                     try:
+                                        from engine.live.protection_slots import escalate_unconfirmed_protection
+                                        escalate_unconfirmed_protection(sym, now=now_ts, state_dir=state_dir)
+                                    except Exception:
+                                        logger.exception("[%s] PROTECTION_BOOK_UNKNOWN escalate failed", sym)
+                                    try:
                                         agent._record_execution_event(
                                             stage="risk",
                                             event="ALGO_BOOK_UNKNOWN",
@@ -2205,7 +2346,7 @@ async def v5_heartbeat_loop(
                                     except Exception:
                                         pass
                                 else:
-                                    protection_book_known = True
+                                    protection_book_known = bool(snap.book_known)
                                     try:
                                         from engine.live.incident_sm import note_order_ok
                                         note_order_ok(sym)
@@ -2222,15 +2363,17 @@ async def v5_heartbeat_loop(
                                             stop_candidates = [p for p in stop_candidates if p < float(last_price)]
                                         elif current_position_side == "SELL":
                                             stop_candidates = [p for p in stop_candidates if p > float(last_price)]
-                                    restore_side = "SELL" if current_position_side == "BUY" else "BUY"
-                                    logical = "LONG" if current_position_side == "BUY" else "SHORT"
-                                    restore_position_side = client.try_resolve_position_side(logical)
                                     if not restore_position_side:
                                         logger.warning(
                                             "[%s] POSITION_MODE_UNKNOWN: skip protective match/restore",
                                             sym,
                                         )
                                         protection_book_known = False
+                                        try:
+                                            from engine.live.protection_slots import escalate_unconfirmed_protection
+                                            escalate_unconfirmed_protection(sym, now=now_ts, state_dir=state_dir)
+                                        except Exception:
+                                            logger.exception("[%s] PROTECTION_BOOK_UNKNOWN escalate failed", sym)
                                         try:
                                             from engine.live.incident_sm import note_order_unknown
                                             from engine.live.protection_slots import (
@@ -2250,6 +2393,11 @@ async def v5_heartbeat_loop(
                                         roles = protection_roles(protective_orders)
                                         has_protective_orders = bool(roles["sl"])
                                     else:
+                                        try:
+                                            from engine.live.protection_slots import clear_protection_book_unknown
+                                            clear_protection_book_unknown(sym, state_dir=state_dir)
+                                        except Exception:
+                                            pass
                                         # SL presence is protection. TP missing/reject is not naked.
                                         from engine.live.protection_truth import protection_roles
                                         roles = protection_roles(protective_orders)
@@ -2273,6 +2421,11 @@ async def v5_heartbeat_loop(
                                 except Exception:
                                     pass
                                 logger.warning("[%s] ALGO_BOOK_UNKNOWN: protective fetch raised: %s", sym, e)
+                                try:
+                                    from engine.live.protection_slots import escalate_unconfirmed_protection
+                                    escalate_unconfirmed_protection(sym, now=now_ts, state_dir=state_dir)
+                                except Exception:
+                                    logger.exception("[%s] PROTECTION_BOOK_UNKNOWN escalate failed", sym)
                         if (
                             protection_book_known
                             and (not has_protective_orders)
@@ -2292,19 +2445,43 @@ async def v5_heartbeat_loop(
                         try:
                             from engine.live.protection_slots import (
                                 clear_unprotected,
-                                should_flatten_unprotected,
+                                protection_fill_ts_for_deadline,
+                                unprotected_emergency_flatten,
                             )
 
-                            fill_ts = float(getattr(agent, "_last_open_fill_ts", 0.0) or 0.0)
+                            cached_fill_ts = float(getattr(agent, "_last_open_fill_ts", 0.0) or 0.0)
                             local_stop_ts = float(getattr(agent, "_last_stop_placed_ts", 0.0) or 0.0)
-                            flatten_u, flatten_why = should_flatten_unprotected(
+                            inflight_open = False
+                            reserved = False
+                            try:
+                                from engine.live.order_intent import symbol_has_inflight_open
+                                inflight_open = bool(symbol_has_inflight_open(sym))
+                            except Exception:
+                                inflight_open = False
+                            try:
+                                from engine.live.position_caps import has_open_reservation
+                                reserved = bool(has_open_reservation(sym))
+                            except Exception:
+                                reserved = False
+                            flatten_u, flatten_why = unprotected_emergency_flatten(
                                 symbol=sym,
                                 position_open=bool(exchange_position_open),
                                 has_protective=bool(has_protective_orders),
-                                fill_ts=fill_ts,
-                                now=now_ts,
                                 book_known=bool(protection_book_known),
+                                cached_open_fill_ts=cached_fill_ts,
+                                now=float(now_ts),
                                 local_stop_ts=local_stop_ts,
+                                inflight_open=inflight_open,
+                                reserved=reserved,
+                                locally_closed_overridden=bool(locally_closed_overridden),
+                                exchange_update_ts=float(override_exchange_update_ts or 0.0),
+                                close_unconfirmed=bool(getattr(agent, "_close_pos_unknown", False)),
+                            )
+                            fill_ts = protection_fill_ts_for_deadline(
+                                cached_open_fill_ts=cached_fill_ts,
+                                exchange_update_ts=float(override_exchange_update_ts or 0.0),
+                                locally_closed_overridden=bool(locally_closed_overridden),
+                                now=float(now_ts),
                             )
                             if flatten_why == "ALGO_BOOK_UNKNOWN":
                                 logger.warning(
@@ -2323,6 +2500,21 @@ async def v5_heartbeat_loop(
                                     flatten_u = False
                             except Exception:
                                 pass
+                            if flatten_u:
+                                try:
+                                    from engine.live.protection_sm import may_flatten_unprotected
+
+                                    _sm_ok, _sm_why = may_flatten_unprotected(state_dir, sym, current_position_side)
+                                except Exception as _sme:
+                                    _sm_ok, _sm_why = False, f"SM_ERROR:{_sme}"
+                                if not _sm_ok:
+                                    logger.warning(
+                                        "[%s] UNPROTECTED flatten held: protection state %s (%s)",
+                                        sym,
+                                        _sm_why,
+                                        flatten_why,
+                                    )
+                                    flatten_u = False
                             if (
                                 protection_book_known
                                 and bool(exchange_position_open or status.get("position_open"))
@@ -2336,24 +2528,119 @@ async def v5_heartbeat_loop(
                                         record_protection_gap(sym, _lg, reason="MISSING_STOP")
                                 except Exception:
                                     pass
+                            if flatten_why in {"OPEN_IN_PROGRESS", "CLOSE_UNCONFIRMED"}:
+                                clear_unprotected(sym)
+                                fill_age = (float(now_ts) - float(fill_ts)) if float(fill_ts or 0.0) > 0 else -1.0
+                                logger.warning(
+                                    "[%s] UNPROTECTED flatten skipped: %s inflight=%s reserved=%s fill_ts=%.3f fill_age_s=%.1f cached_fill_ts=%.3f overridden=%s",
+                                    sym,
+                                    flatten_why,
+                                    inflight_open,
+                                    reserved,
+                                    float(fill_ts or 0.0),
+                                    fill_age,
+                                    float(cached_fill_ts or 0.0),
+                                    bool(locally_closed_overridden),
+                                )
+                            # Recovery must precede liquidation. A manually opened
+                            # position can already be past the protection deadline
+                            # when the bulk account snapshot first discovers it.
+                            # The old order flattened first and only attempted stop
+                            # restoration below, turning custody into an immediate
+                            # market close.
+                            if (
+                                flatten_u
+                                and protection_book_known
+                                and not has_protective_orders
+                                and exchange_position_open is True
+                                and qty > 0
+                            ):
+                                logical = "LONG" if current_position_side == "BUY" else "SHORT"
+                                recovery_sl = float(position_sl or 0.0)
+                                if recovery_sl <= 0 and entry_price > 0:
+                                    try:
+                                        side_obj = Side.LONG if logical == "LONG" else Side.SHORT
+                                        recovery_sl = float(
+                                            agent.trader.get_dynamic_stop_limit(
+                                                float(entry_price),
+                                                side_obj,
+                                                leverage=float(agent_leverage),
+                                            )
+                                            or 0.0
+                                        )
+                                    except Exception:
+                                        recovery_sl = 0.0
+                                if recovery_sl > 0:
+                                    try:
+                                        recovered = await agent._ensure_protective_stop(
+                                            position_side=logical,
+                                            exchange_qty=float(qty),
+                                            stop_loss=float(recovery_sl),
+                                            protective_orders=protective_orders,
+                                            restore_cooldown_s=0.0,
+                                            force=True,
+                                        )
+                                    except Exception as _re:
+                                        recovered = False
+                                        logger.error(
+                                            "[%s] UNPROTECTED stop recovery failed before flatten: %s",
+                                            sym,
+                                            _re,
+                                        )
+                                    if recovered:
+                                        flatten_u = False
+                                        has_protective_orders = True
+                                        position_sl = float(recovery_sl)
+                                        clear_unprotected(sym)
+                                        logger.warning(
+                                            "[%s] UNPROTECTED recovered with stop before flatten stop=%.8f",
+                                            sym,
+                                            recovery_sl,
+                                        )
                             if flatten_u and client and private_api_enabled and qty > 0:
-                                try:
+                                coin = str(sym or "").upper()
+                                coin = coin[:-4] if coin.endswith("USDT") else coin
+                                coid = f"V5U_{coin[:6]}_{int(time.time() * 1000)}"[:36]
+                                fill_age = (float(now_ts) - float(fill_ts)) if float(fill_ts or 0.0) > 0 else -1.0
+                                logger.warning(
+                                    "[%s] UNPROTECTED flatten coid=%s why=%s fill_ts=%.3f fill_age_s=%.1f cached_fill_ts=%.3f overridden=%s",
+                                    sym,
+                                    coid,
+                                    flatten_why,
+                                    float(fill_ts or 0.0),
+                                    fill_age,
+                                    float(cached_fill_ts or 0.0),
+                                    bool(locally_closed_overridden),
+                                )
+                                from engine.live.protection_sm import guarded_close
+
+                                async def _mark_unprotected() -> None:
                                     agent._enter_unprotected(
                                         reason=flatten_why,
                                         side=str(current_position_side or ""),
                                     )
-                                except Exception:
-                                    pass
-                                try:
-                                    await client.close_position(sym)
-                                except Exception as _ue:
-                                    logger.error("[%s] UNPROTECTED flatten failed: %s", sym, _ue)
+
+                                _usent = await guarded_close(
+                                    client,
+                                    state_dir,
+                                    sym,
+                                    current_position_side,
+                                    reason=f"UNPROTECTED:{flatten_why}",
+                                    coid=coid,
+                                    before_send=_mark_unprotected,
+                                )
+                                if _usent.status in {"DEDUPED", "REFUSED"}:
+                                    logger.warning("[%s] UNPROTECTED flatten skipped: %s", sym, _usent.why)
+                                    continue
+                                if _usent.status == "UNKNOWN":
+                                    logger.error("[%s] UNPROTECTED flatten failed: %s", sym, _usent.why)
                                 try:
                                     await agent._cancel_orders(context="UNPROTECTED_FLAT", scope="all")
                                 except Exception as _ce:
                                     logger.warning("[%s] UNPROTECTED leftover cancel failed: %s", sym, _ce)
                                 continue
                             if has_protective_orders:
+                                agent._close_pos_unknown = False
                                 clear_unprotected(sym)
                                 try:
                                     from engine.live.protection_slots import clear_protection_liability
@@ -2393,6 +2680,16 @@ async def v5_heartbeat_loop(
                                 sym,
                                 restore_why,
                             )
+                        if restore_ok and not has_protective_orders:
+                            try:
+                                from engine.live.protection_sm import may_restore_protection
+
+                                _rs_ok, _rs_why = may_restore_protection(state_dir, sym, current_position_side)
+                            except Exception as _rse:
+                                _rs_ok, _rs_why = False, f"SM_ERROR:{_rse}"
+                            if not _rs_ok:
+                                logger.warning("[%s] protective restore held: %s", sym, _rs_why)
+                                restore_ok = False
                         if (
                             client
                             and private_api_enabled
@@ -2480,9 +2777,20 @@ async def v5_heartbeat_loop(
                                             restore_order = rec_rs
                                     if restore_order.error:
                                         logger.error("[%s] PROTECTIVE STOP RESTORE failed: %s", sym, restore_order.error)
-                                        close_result = await client.close_position(sym)
-                                        if close_result and close_result.error:
-                                            logger.error("[%s] Emergency close after restore failure failed: %s", sym, close_result.error)
+                                        from engine.live.protection_sm import guarded_close
+
+                                        _rsent = await guarded_close(
+                                            client,
+                                            state_dir,
+                                            sym,
+                                            current_position_side,
+                                            reason="RESTORE_FAILED",
+                                            coid=agent._make_client_order_id("C"),
+                                        )
+                                        if not _rsent.sent:
+                                            logger.error(
+                                                "[%s] Emergency close after restore failure: %s %s", sym, _rsent.status, _rsent.why
+                                            )
                                     else:
                                         has_protective_orders = True
                                         agent._last_protective_restore_ts = now_ts
@@ -2497,9 +2805,18 @@ async def v5_heartbeat_loop(
                                         )
                                 else:
                                     logger.error("[%s] No stop_loss available to restore; emergency closing position", sym)
-                                    close_result = await client.close_position(sym)
-                                    if close_result and close_result.error:
-                                        logger.error("[%s] Emergency close failed: %s", sym, close_result.error)
+                                    from engine.live.protection_sm import guarded_close
+
+                                    _rsent = await guarded_close(
+                                        client,
+                                        state_dir,
+                                        sym,
+                                        current_position_side,
+                                        reason="RESTORE_NO_STOP",
+                                        coid=agent._make_client_order_id("C"),
+                                    )
+                                    if not _rsent.sent:
+                                        logger.error("[%s] Emergency close: %s %s", sym, _rsent.status, _rsent.why)
                             except Exception as e:
                                 logger.error("[%s] PROTECTIVE STOP RESTORE exception: %s", sym, e)
                         elif (

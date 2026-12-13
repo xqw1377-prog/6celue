@@ -116,11 +116,11 @@ def test_chop_does_not_wipe_small_hour_trend():
     snap = None
     for _ in range(3):
         snap = mgr.note_window(ev)
-    # 24h all-red beats a small-hour bounce. Do not arm UP / 禁空.
+    # BTC 4h up beats a red 24h tape for the MR side; still no GUARD_UP.
     assert snap.guard_state != GUARD_UP
     assert snap.guard_state == GUARD_OFF
-    assert snap.blocked_side == "LONG"
-    assert snap.mr_short_permission == "ALLOW"
+    assert snap.blocked_side == "SHORT"
+    assert snap.mr_long_permission == "ALLOW"
     assert snap.grants_trend_entry is False
     DirectionalGuardManager.reset()
 
@@ -149,8 +149,8 @@ def test_small_trend_drop_goes_off_not_lock_on_24h_red():
     for _ in range(3):
         snap = mgr.note_window(dropped)
     assert snap.guard_state == GUARD_OFF
-    assert snap.blocked_side == "LONG"
-    assert snap.mr_short_permission == "ALLOW"
+    assert snap.blocked_side == "SHORT"
+    assert snap.mr_long_permission == "ALLOW"
     assert snap.grants_trend_entry is False
     assert snap.trend_long_permission == "DENY"
     assert snap.trend_short_permission == "DENY"
@@ -158,7 +158,7 @@ def test_small_trend_drop_goes_off_not_lock_on_24h_red():
 
 
 def test_btc_narrow_range_does_not_arm_up_against_alt_red_book():
-    """BTC chop + alt 24h pullback: allow shorts, never DIRECTIONAL_UP."""
+    """BTC chop + alt 24h pullback: never DIRECTIONAL_UP, and 24h picks no side."""
     DirectionalGuardManager.reset()
     ev = GuardEvidence(
         n_valid=24, n_up=2, n_down=22, n_neutral=0,
@@ -172,9 +172,9 @@ def test_btc_narrow_range_does_not_arm_up_against_alt_red_book():
     for _ in range(3):
         snap = mgr.note_window(ev)
     assert snap.guard_state != GUARD_UP
-    assert snap.blocked_side == "LONG"
+    assert snap.blocked_side == "NONE"
     assert snap.mr_short_permission == "ALLOW"
-    assert snap.mr_long_permission == "DENY"
+    assert snap.mr_long_permission == "ALLOW"
     DirectionalGuardManager.reset()
 
 

@@ -21,10 +21,15 @@ logger = logging.getLogger(__name__)
 
 # In-process recent MR opens: (ts, symbol, side, stop_risk_usd)
 _RECENT_OPENS: list[tuple[float, str, str, float]] = []
+# Observational cycle anchor. None means the current same-side book started
+# before this process saw it flat, so experimental caps stay UNKNOWN.
+_SHADOW_CYCLE_R: dict[str, float | None] = {"LONG": None, "SHORT": None}
 
 
 def reset_for_tests() -> None:
     _RECENT_OPENS.clear()
+    _SHADOW_CYCLE_R["LONG"] = None
+    _SHADOW_CYCLE_R["SHORT"] = None
 
 
 def _env_float(name: str, default: float) -> float:
@@ -58,35 +63,10 @@ def window_risk_cap_usd(
     decision: Any = None,
     risk_mult: float = 1.0,
 ) -> float:
-    """Rolling-window stop-dollar budget (Capital Layer one slot × window_new_units)."""
+    """Rolling-window stop-dollar budget in configured live-risk units."""
     unit = unit_risk_usd(wallet)
-    base = unit * window_new_units()
-    e = float(entry or 0.0)
-    s = float(stop or 0.0)
-    if e > 0 and s > 0 and abs(e - s) > 0:
-        slot = slot_stop_risk_usd(
-            wallet=wallet,
-            entry=e,
-            stop=s,
-            leverage=leverage,
-            decision=decision,
-            risk_mult=risk_mult,
-        )
-        if slot > 0:
-            return max(base, slot * window_new_units())
-    try:
-        lev = max(1, int(leverage or 0) or 30)
-        ntl = slot_notional_usd(wallet=wallet, leverage=lev, decision=decision)
-        pct = live_position_risk_pct(0.01)
-        if pct <= 0:
-            pct = 0.01
-        mult = min(1.0, max(0.12, float(risk_mult or 1.0)))
-        est = ntl * pct * mult
-        if est > 0:
-            return max(base, est * window_new_units())
-    except Exception:
-        pass
-    return base
+    mult = min(1.0, max(0.12, float(risk_mult or 1.0)))
+    return unit * mult * window_new_units()
 
 
 def add_block_units() -> float:
@@ -95,11 +75,12 @@ def add_block_units() -> float:
 
 
 def unit_risk_usd(wallet: float) -> float:
+    """One MR stop-dollar unit = the configured planned-risk cap. Unset → 1%, never a $ floor."""
     w = max(0.0, float(wallet or 0.0))
-    pct = live_position_risk_pct(0.01)
+    pct = live_position_risk_pct(0.0)
     if pct <= 0:
         pct = 0.01
-    return max(5.0, w * pct)
+    return max(0.0, w * pct)
 
 
 def stop_risk_usd(*, entry: float, stop: float, qty: float, fallback: float) -> float:
@@ -194,6 +175,7 @@ def planned_stop_risk_usd(
     q_est = estimate_qty_from_wallet(wallet, float(entry or 0.0), int(leverage or 0))
     estimated = stop_risk_usd(entry=entry, stop=stop, qty=q_est, fallback=0.0)
     if cap_to_unit and estimated > 0:
+        mult = min(1.0, max(0.12, float(risk_mult or 1.0)))
         slot_risk = slot_stop_risk_usd(
             wallet=wallet,
             entry=entry,
@@ -203,8 +185,7 @@ def planned_stop_risk_usd(
             risk_mult=risk_mult,
         )
         if slot_risk > 0:
-            return min(estimated, slot_risk)
-        mult = min(1.0, max(0.12, float(risk_mult or 1.0)))
+            return min(estimated, slot_risk, unit_risk_usd(wallet) * mult)
         return min(estimated, unit_risk_usd(wallet) * mult)
     return estimated
 
@@ -219,7 +200,7 @@ def cap_notional_to_mr_risk(
     leverage: int = 0,
     decision: Any = None,
 ) -> float:
-    """Clamp MR notional to Capital Layer slot budget (Active÷N × leverage)."""
+    """Clamp MR notional by both slot margin and true stop-dollar risk."""
     n = max(0.0, float(notional or 0.0))
     e = float(entry or 0.0)
     s = float(stop or 0.0)
@@ -228,13 +209,12 @@ def cap_notional_to_mr_risk(
         return n
     mult = min(1.0, max(0.12, float(risk_mult or 1.0)))
     slot_ntl = slot_notional_usd(wallet=wallet, leverage=leverage, decision=decision)
-    if slot_ntl > 0:
-        return min(n, slot_ntl * mult)
+    capped = min(n, slot_ntl * mult) if slot_ntl > 0 else n
     if distance <= 0:
-        return n
+        return capped
     risk_cap = unit_risk_usd(wallet) * mult
     max_notional = risk_cap * e / distance
-    return min(n, max(0.0, max_notional))
+    return min(capped, max(0.0, max_notional))
 
 
 def record_mr_open(symbol: str, side: str, stop_risk_usd: float, *, now: float | None = None) -> None:
@@ -372,6 +352,138 @@ def collect_mr_same_dir(state_writer: Any, side: str, *, unit: float) -> list[di
     return out
 
 
+def _shadow_book(state_writer: Any, side: str, symbol: str) -> list[dict[str, Any]]:
+    """Exchange-confirmed same-side MR book. Missing fields stay None."""
+    from engine.live.portfolio_risk_budget import STOP_CONFIRMED, confirmed_stop
+
+    sd = normalize_side(side)
+    ex = str(symbol or "").upper().strip()
+    rows: list[dict[str, Any]] = []
+    live = getattr(state_writer, "_live_agents", None) or {}
+    if not isinstance(live, dict):
+        return rows
+    for key, ag in live.items():
+        sym = str(getattr(ag, "symbol", key) or key).upper().strip()
+        if not sym or sym == ex or _agent_engine(ag) == "TREND":
+            continue
+        tr = getattr(ag, "trader", None)
+        pos = getattr(tr, "_position", None) if tr is not None else None
+        st = getattr(ag, "state", None)
+        qty = 0.0
+        if pos is not None:
+            try:
+                qty = abs(float(getattr(pos, "position_qty", 0.0) or 0.0))
+            except (TypeError, ValueError):
+                qty = 0.0
+        if qty <= 1e-12:
+            continue
+        pos_side = normalize_side(getattr(pos, "side", "") if pos is not None else "")
+        if not pos_side and st is not None:
+            pos_side = normalize_side(getattr(st, "position_side", ""))
+        if pos_side != sd:
+            continue
+        entry = 0.0
+        mark = 0.0
+        for owner in (pos, st):
+            if owner is None:
+                continue
+            if entry <= 0:
+                try:
+                    entry = float(getattr(owner, "entry_price", 0.0) or 0.0)
+                except (TypeError, ValueError):
+                    entry = 0.0
+            if mark <= 0:
+                try:
+                    mark = float(getattr(owner, "mark_price", 0.0) or getattr(owner, "last_price", 0.0) or 0.0)
+                except (TypeError, ValueError):
+                    mark = 0.0
+        note = confirmed_stop(sym, sd)
+        confirmed = str(note.get("status") or "") == STOP_CONFIRMED
+        trigger = float(note.get("trigger") or 0.0) if confirmed else 0.0
+        covered = float(note.get("covered") or 0.0) if confirmed else 0.0
+        risk = abs(entry - trigger) * covered if confirmed and entry > 0 and trigger > 0 and covered > 0 else None
+        rows.append({
+            "symbol": sym,
+            "mark": mark if mark > 0 else None,
+            "entry": entry if entry > 0 else None,
+            "stop_status": str(note.get("status") or "UNKNOWN"),
+            "stop": trigger if confirmed and trigger > 0 else None,
+            "covered_qty": covered if confirmed and covered > 0 else None,
+            "stop_risk": risk,
+        })
+    return rows
+
+
+def _record_cap_shadow(
+    *,
+    symbol: str,
+    side: str,
+    engine: str,
+    new_stop_risk: float,
+    state_writer: Any,
+    now: float | None,
+) -> None:
+    """Append-only experimental cap record. Never changes the live gate."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    if str(os.environ.get("V5_MR_CAP_SHADOW", "1")).strip().lower() in {"0", "false", "off"}:
+        return
+    import json
+    from pathlib import Path
+
+    sd = normalize_side(side)
+    src = str(engine or "").upper().strip()
+    try:
+        new_risk = float(new_stop_risk or 0.0)
+    except (TypeError, ValueError):
+        new_risk = 0.0
+    rows = _shadow_book(state_writer, sd, symbol) if sd else []
+    try:
+        from engine.live.position_caps import reserved_risk_for_side
+
+        reserved = float(reserved_risk_for_side(sd, exclude=symbol) or 0.0) if sd else None
+    except Exception:
+        reserved = None
+    known = [r for r in rows if r.get("stop_risk") is not None]
+    unknown_book = len(known) != len(rows) or reserved is None or new_risk <= 0 or not sd
+    existing = sum(float(r["stop_risk"]) for r in known) if not unknown_book else None
+    flat = not rows and reserved == 0
+    if flat and new_risk > 0 and sd:
+        _SHADOW_CYCLE_R[sd] = new_risk
+    cycle = _SHADOW_CYCLE_R.get(sd) if sd else None
+    caps: dict[str, str] = {}
+    for mult in (0.75, 1.0, 1.5):
+        key = f"{mult:g}R"
+        if src == "TREND":
+            caps[key] = "NOT_APPLICABLE"
+        elif flat and new_risk > 0:
+            caps[key] = "ALLOW"
+        elif unknown_book or not cycle or existing is None or reserved is None:
+            caps[key] = "UNKNOWN"
+        else:
+            caps[key] = "ALLOW" if existing + reserved + new_risk <= mult * cycle + 1e-9 else "BLOCK"
+    if flat and (not sd or new_risk <= 0):
+        _SHADOW_CYCLE_R[sd or ""] = None
+    state_dir = getattr(state_writer, "_dir", None) or os.environ.get("V5_STATE_DIR") or ""
+    if not state_dir:
+        return
+    path = Path(state_dir) / "mr_cap_shadow.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    row = {
+        "ts": float(now if now is not None else time.time()),
+        "symbol": str(symbol or "").upper().strip(),
+        "side": sd or None,
+        "engine": src,
+        "positions": rows,
+        "reserved_risk": reserved,
+        "new_risk": new_risk if new_risk > 0 else None,
+        "cycle_r": cycle,
+        "caps": caps,
+    }
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
 def evaluate_mr_cluster(
     *,
     symbol: str,
@@ -388,6 +500,17 @@ def evaluate_mr_cluster(
     risk_mult: float = 1.0,
 ) -> tuple[bool, str]:
     """Four minimum gates. TREND is not clustered here."""
+    try:
+        _record_cap_shadow(
+            symbol=symbol,
+            side=side,
+            engine=engine,
+            new_stop_risk=new_stop_risk,
+            state_writer=state_writer,
+            now=now,
+        )
+    except Exception:
+        logger.debug("mr cap shadow skipped", exc_info=True)
     src = str(engine or "").upper().strip()
     if src == "TREND":
         return True, "OK"

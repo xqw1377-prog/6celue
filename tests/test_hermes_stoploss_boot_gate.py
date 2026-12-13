@@ -90,7 +90,8 @@ def test_ltc_boot_warmup_cannot_exit(monkeypatch, tmp_path):
     assert "HERMES_EXIT_BLOCKED_UNTRUSTED" in str(d.reason)
 
 
-def test_same_inputs_trusted_still_exit(monkeypatch, tmp_path):
+def test_shallow_margin_loss_does_not_exit(monkeypatch, tmp_path):
+    """About 20% margin loss may tighten. It must not market-exit."""
     monkeypatch.setenv("V5_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("V5_HERMES_STOPLOSS_ENABLE", "1")
     monkeypatch.setenv("V5_HERMES_STOPLOSS_USE_LLM", "0")
@@ -100,8 +101,8 @@ def test_same_inputs_trusted_still_exit(monkeypatch, tmp_path):
         )
     )
     assert d is not None
-    assert d.decision == "EXIT"
-    assert "ENTRY_WEAK_EXIT" in str(d.reason)
+    assert d.decision == "TIGHTEN"
+    assert "ENTRY_WEAK_EXIT" not in str(d.reason)
 
 
 def test_hard_exit_still_fires_when_untrusted(monkeypatch, tmp_path):

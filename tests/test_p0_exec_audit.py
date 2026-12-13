@@ -153,7 +153,7 @@ async def test_close_partial_does_not_flatten(tmp_path: Path):
     pos = SimpleNamespace(position_qty=1.0, confirmed=True)
 
     class _Cli:
-        async def close_position(self, symbol, client_order_id=""):
+        async def close_position(self, symbol, client_order_id="", **_kw):
             return SimpleNamespace(error="", status="PARTIALLY_FILLED", executed_qty=0.1, order_id=9)
 
         async def get_position(self, symbol):
@@ -177,12 +177,24 @@ async def test_close_partial_does_not_flatten(tmp_path: Path):
     assert agent.state.position_open is True
 
 
-def test_planned_cluster_risk_not_one_percent_fallback():
+def test_planned_cluster_risk_not_one_percent_fallback(monkeypatch):
+    monkeypatch.setenv("V5_LIVE_RISK_PCT", "0.02")
     wallet = 7000.0
     unit = unit_risk_usd(wallet)
+    assert abs(unit - 140.0) < 1e-9
+    # Pre-sizing admission estimate is the uncapped slot exposure, not a 1% fallback.
     planned = planned_stop_risk_usd(entry=100.0, stop=98.0, qty=0.0, wallet=wallet, leverage=30)
     assert planned > unit * 2
-    assert planned > 0
+    capped = planned_stop_risk_usd(entry=100.0, stop=98.0, qty=0.0, wallet=wallet, leverage=30, cap_to_unit=True)
+    assert 0 < capped <= unit + 1e-9
+
+
+def test_mr_unit_has_no_dollar_floor_above_cap(monkeypatch):
+    monkeypatch.setenv("V5_LIVE_RISK_PCT", "0.02")
+    assert abs(unit_risk_usd(200.0) - 4.0) < 1e-9
+    monkeypatch.delenv("V5_LIVE_RISK_PCT", raising=False)
+    monkeypatch.delenv("RISK_PER_TRADE_PCT", raising=False)
+    assert abs(unit_risk_usd(200.0) - 2.0) < 1e-9
 
 
 def test_live_fill_reprices_stop_from_fill_not_bar_open():

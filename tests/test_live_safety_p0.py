@@ -17,7 +17,7 @@ from engine.live.sizing_gate import (
     resolve_open_sizing,
     trend_explicit_authorized,
 )
-from engine.trader import EventType, Side, TradeEvent
+from engine.trader import Bar, EventType, OpenPosition, Side, TradeEvent, V4LiveTrader
 
 
 def _evt(**kw):
@@ -35,6 +35,55 @@ def _evt(**kw):
     return TradeEvent(**base)
 
 
+def test_manual_custody_ignores_strategy_exit_stack():
+    trader = V4LiveTrader.__new__(V4LiveTrader)
+    trader.audit_source = "live"
+    trader._bar_idx = 100
+    trader._position = OpenPosition(
+        side=Side.LONG,
+        entry_bar=1,
+        entry_price=100.0,
+        entry_price_raw=100.0,
+        stop_loss=90.0,
+        risk_distance=10.0,
+        confirmed=True,
+        manual_custody=True,
+        origin_engine="MANUAL_CUSTODY",
+    )
+    events = trader._manage_position(
+        Bar(timestamp="1", open=100.0, high=110.0, low=95.0, close=96.0, volume=1.0)
+    )
+    assert events == []
+    assert trader._position is not None
+
+
+def test_manual_custody_disables_hermes_market_exits():
+    trader = V4LiveTrader.__new__(V4LiveTrader)
+    trader._position = OpenPosition(
+        side=Side.LONG,
+        entry_bar=1,
+        entry_price=100.0,
+        entry_price_raw=100.0,
+        stop_loss=90.0,
+        risk_distance=10.0,
+        confirmed=True,
+        manual_custody=True,
+    )
+    assert trader.maybe_hermes_stoploss_audit_by_mark(mark_price=95.0) == []
+    assert trader.maybe_hermes_takeprofit_audit_by_mark(mark_price=105.0) == []
+
+
+def test_heartbeat_recovers_stop_before_unprotected_flatten():
+    import inspect
+
+    from engine.live.heartbeat import v5_heartbeat_loop
+
+    src = inspect.getsource(v5_heartbeat_loop)
+    recover = src.index("UNPROTECTED recovered with stop before flatten")
+    flatten = src.index("UNPROTECTED flatten coid=")
+    assert recover < flatten
+
+
 def _emergency_close_agent(client):
     from engine.live.agent import V5TradingAgent
 
@@ -43,6 +92,7 @@ def _emergency_close_agent(client):
     flattened = []
     agent.symbol = "ETHUSDT"
     agent.client = client
+    agent.state_writer = None
     agent.state = SimpleNamespace(position_open=True)
     agent.trader = SimpleNamespace(
         force_flatten=lambda: flattened.append("force"),
@@ -63,7 +113,7 @@ async def test_emergency_close_unknown_keeps_local_position_open(monkeypatch):
     monkeypatch.setenv("V5_POST_ORDER_RECONCILE_DELAY_S", "0")
 
     class Client:
-        async def close_position(self, symbol, client_order_id=""):
+        async def close_position(self, symbol, client_order_id="", **_kw):
             return None
 
         async def get_position(self, symbol):
@@ -79,11 +129,32 @@ async def test_emergency_close_unknown_keeps_local_position_open(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_emergency_close_none_position_is_flat(monkeypatch):
+    """A successful position query with no row is flat, not CLOSE_POS_UNKNOWN."""
+    monkeypatch.setenv("V5_POST_ORDER_RECONCILE_DELAY_S", "0")
+
+    class Client:
+        async def close_position(self, symbol, client_order_id="", **_kw):
+            return SimpleNamespace(error=None, status="FILLED", order_id=9, executed_qty=1.0)
+
+        async def get_position(self, symbol):
+            return None
+
+    agent, events, flattened = _emergency_close_agent(Client())
+    confirmed = await agent._emergency_close_with_evidence(context="turn follow", side="LONG")
+
+    assert confirmed is True
+    assert agent.state.position_open is False
+    assert flattened == ["force", "confirm"]
+    assert events[-1]["event"] == "EMERGENCY_CLOSE_CONFIRMED"
+
+
+@pytest.mark.asyncio
 async def test_emergency_close_fill_flattens_local_position(monkeypatch):
     monkeypatch.setenv("V5_POST_ORDER_RECONCILE_DELAY_S", "0")
 
     class Client:
-        async def close_position(self, symbol, client_order_id=""):
+        async def close_position(self, symbol, client_order_id="", **_kw):
             return SimpleNamespace(error=None, status="FILLED", order_id=7, executed_qty=1.0)
 
         async def get_position(self, symbol):
@@ -103,7 +174,7 @@ async def test_emergency_close_partial_keeps_residual(monkeypatch):
     monkeypatch.setenv("V5_POST_ORDER_RECONCILE_DELAY_S", "0")
 
     class Client:
-        async def close_position(self, symbol, client_order_id=""):
+        async def close_position(self, symbol, client_order_id="", **_kw):
             return SimpleNamespace(error=None, status="PARTIALLY_FILLED", order_id=7, executed_qty=0.1)
 
         async def get_position(self, symbol):
@@ -218,6 +289,33 @@ def test_protection_matching_protected():
     snap = pt.snapshot_from_payloads(orders, [], symbol="ETHUSDT", has_matching=matching, side="SELL")
     assert snap.state == pt.KNOWN_PROTECTED
     assert pt.may_write_stop_placed(snap) is True
+
+
+def test_matching_algo_stop_is_positive_proof_when_regular_book_times_out():
+    algos = [{"type": "STOP_MARKET", "side": "SELL", "positionSide": "LONG", "stopPrice": "90", "origQty": "1"}]
+
+    def matching(os_, *, side, position_side, stop_price, quantity):
+        return any(str(o.get("stopPrice")) == "90" for o in os_)
+
+    snap = pt.snapshot_from_payloads(
+        None,
+        algos,
+        symbol="ETHUSDT",
+        has_matching=matching,
+        side="SELL",
+        position_side="LONG",
+        stop_price=90.0,
+        quantity=1.0,
+    )
+    assert snap.state == pt.KNOWN_PROTECTED
+    assert snap.book_known is False
+    assert snap.error == "NULL_RESPONSE"
+
+
+def test_partial_empty_book_stays_unknown():
+    snap = pt.snapshot_from_payloads(None, [], symbol="ETHUSDT", has_matching=lambda *a, **k: False)
+    assert snap.state == pt.UNKNOWN
+    assert snap.book_known is False
 
 
 def test_confirm_queue_claim_is_single_winner(tmp_path):
@@ -508,7 +606,7 @@ def test_confirm_queue_fails_reused_coid_owned_by_other_signal(tmp_path):
     assert reconciled["consume_reason"].startswith("COID_OWNERSHIP_MISMATCH:")
 
 
-def test_unsubmitted_balance_fail_releases_confirm_queue(tmp_path):
+def test_unsubmitted_balance_fail_cannot_revive_stale_confirm_queue(tmp_path):
     from engine.live.order_intent import get_store, reset_store
 
     reset_store()
@@ -536,8 +634,10 @@ def test_unsubmitted_balance_fail_releases_confirm_queue(tmp_path):
     assert released["status"] == "CONFIRMED"
     assert float(released["expires_at"]) > time.time()
     claimed = cq.claim_confirmed(sid, intent_id="i2", client_order_id="V5Ohype", worker="w2", state_dir=tmp_path)
-    assert claimed is not None
-    assert claimed["status"] == "CLAIMED"
+    assert claimed is None
+    saved = [x for x in cq.load_items(tmp_path) if x["signal_id"] == sid][0]
+    assert saved["status"] == "EXPIRED"
+    assert saved["consume_reason"].endswith("SIGNAL_MAX_AGE")
     reset_store()
 
 
@@ -612,7 +712,7 @@ def test_consumed_survives_close_restart(tmp_path):
             "symbol": "OPUSDT",
             "side": "LONG",
             "origin_engine": "MR",
-            "created_at": 1.0,
+            "created_at": time.time(),
             "created_bar_ts": 1,
             "required_confirm_bars": 1,
             "confirmed_bars": 1,
@@ -938,3 +1038,16 @@ async def test_reconcile_holds_when_position_api_unknown(monkeypatch):
     assert agent.state.position_open is True
     assert flattened == []
     incident_sm.reset_for_tests()
+
+
+def test_rejected_trail_replace_does_not_retire_the_live_stop():
+    from engine.live.exec_safety import stops_to_retire_after_ack
+
+    resting = [{"algoId": 4001, "clientAlgoId": "OLD_STOP", "stopPrice": "1.90"}]
+    assert stops_to_retire_after_ack(resting, new_order_id=0, new_client_id="") == resting
+    retired = stops_to_retire_after_ack(
+        resting + [{"algoId": 4002, "clientAlgoId": "NEW_STOP"}],
+        new_order_id=4002,
+        new_client_id="NEW_STOP",
+    )
+    assert [o["algoId"] for o in retired] == [4001]

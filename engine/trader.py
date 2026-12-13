@@ -181,6 +181,9 @@ class TradeEvent:
     regime: str = ""
     breakout_price: float = 0.0
     entry_mode: str = ""
+    # Audit only. check_open still reads entry_mode.
+    entry_source: str = ""
+    impulse_switch_side: str = ""
     target_notional_usd: float = 0.0
     target_quantity: float = 0.0
     target_leverage: int = 0
@@ -220,6 +223,7 @@ class OpenPosition:
     entry_mode: str = ""
     origin_engine: str = ""
     management_mode: str = ""
+    manual_custody: bool = False
     position_contract_id: str = ""
     entry_regime_at_open: str = ""
     initial_invalidation_price: float = 0.0
@@ -461,6 +465,10 @@ class V4LiveTrader:
         self._pending_signal_id: str = ""
         self._pending_bar_ts_ms: int = 0
         self._pending_origin_engine: str = "MR"
+        self._pending_entry_mode: str = "MR_EDGE"
+        self._pending_entry_source: str = ""
+        self._pending_impulse_switch_side: str = ""
+        self._signal_entry_mode: str = "MR_EDGE"
         self._pending_created_at: float = 0.0
         self._pending_required_confirm_bars: int = 0
         self._pending_expires_at: float = 0.0
@@ -911,8 +919,7 @@ class V4LiveTrader:
             self._pending_stage = "WAITING"
         need = self._execution_confirm_bars()
 
-        # TTL 硬上限（确认等待窗口）。已 CONFIRMED 的候选不再因 TTL 作废，
-        # 否则 last-mile 失败后重试会被 EXPIRED(TTL) 直接掐死。
+        # TTL 硬上限（确认等待窗口）。
         exp = float(getattr(self, "_pending_expires_at", 0.0) or 0.0)
         if exp > 0 and time.time() > exp and st not in {"CONFIRMED"}:
             self._last_open_block_reason = "EXPIRED(TTL)"
@@ -920,6 +927,25 @@ class V4LiveTrader:
             self._clear_pending(stage="EXPIRED")
             self._pending_upsert()
             return (events, confirm_resolved)
+
+        # A confirmed direction is valid only on its due decision bar.  Keeping
+        # it across later 3m bars lets a candidate rejected by selection or a
+        # last-mile gate reopen after the original edge/direction has vanished.
+        if st == "CONFIRMED":
+            armed_bar = int(getattr(self, "_pending_signal_bar", -1))
+            waited_bars = int(self._bar_idx) - armed_bar
+            if armed_bar >= 0 and waited_bars > max(need, 1):
+                self._last_open_block_reason = "EXPIRED(CONFIRMED_BAR_STALE)"
+                logger.info(
+                    "[%s_V5: ENTRY_REJECTED | Reason: %s waited=%d need=%d",
+                    self.coin,
+                    self._last_open_block_reason,
+                    waited_bars,
+                    max(need, 1),
+                )
+                self._clear_pending(stage="EXPIRED")
+                self._pending_upsert()
+                return (events, confirm_resolved)
 
         sup_state, sup_tag = self._confirm_supervise()
         if sup_state == "HARD":
@@ -996,7 +1022,9 @@ class V4LiveTrader:
                         pos_events = self._manage_position(bar)
                         events.extend(pos_events)
                 else:
-                    # Explicit fail: abort this open, do not mark opened/consumed.
+                    # Due bar failed: reject and void now. A later bar must not
+                    # reuse this confirm as CONFIRMED_BAR_STALE, and this bar
+                    # must not arm a replacement (confirm_resolved stays true).
                     if not str(getattr(self, "_last_open_block_reason", "") or ""):
                         self._last_open_block_reason = "TryOpenFailed"
                     if not str(getattr(self, "_last_try_open_stage", "") or ""):
@@ -1007,7 +1035,12 @@ class V4LiveTrader:
                         getattr(self, "_last_try_open_stage", ""),
                         self._last_open_block_reason,
                     )
-                # keep CONFIRMED pending so unique id can retry without re-wait
+                    logger.info(
+                        "[%s_V5: ENTRY_REJECTED | Reason: %s",
+                        self.coin,
+                        self._last_open_block_reason,
+                    )
+                    self._clear_pending(stage="EXPIRED")
             else:
                 # CONFIRMED is not a license to bypass current PortfolioEngine=NONE.
                 # 到达 due 时仍不允许 → 视为软转换继续挂起（不再立即作废）。
@@ -1063,6 +1096,9 @@ class V4LiveTrader:
             self._pending_required_confirm_bars = 0
             self._pending_portfolio_snapshot_version = ""
             self._pending_origin_engine = "MR"
+            self._pending_entry_mode = "MR_EDGE"
+            self._pending_entry_source = ""
+            self._pending_impulse_switch_side = ""
 
     def _make_pending_signal_id(self, side: Side) -> str:
         ts_ms = 0
@@ -1087,7 +1123,9 @@ class V4LiveTrader:
         coin = str(self.coin or "").upper()
         sym = coin if coin.endswith("USDT") else f"{coin}USDT"
         sd = str(getattr(side, "value", side) or "?")
-        return f"{sym}|MR|{ts_ms}|{sd}|mr-4h-edge-v5"
+        mode = str(getattr(self, "_signal_entry_mode", "") or "MR_EDGE").upper().strip()
+        strategy = "mr-resume-burst-v1" if mode == "MR_RESUME_BURST" else "mr-4h-edge-v5"
+        return f"{sym}|MR|{ts_ms}|{sd}|{strategy}"
 
     def _arm_pending(self, signal: Side) -> None:
         # Arm a unique candidate. Same id already WAITING/CONFIRMED is not overwritten.
@@ -1101,6 +1139,41 @@ class V4LiveTrader:
         except Exception:
             pass
         sid = self._make_pending_signal_id(signal)
+        source = (
+            "P0_ALIGNED_MR"
+            if bool(getattr(self, "_p0_aligned_mr", False))
+            else str(getattr(self, "_signal_entry_mode", "") or "MR_EDGE").upper().strip()
+        )
+        side_s = str(getattr(signal, "value", signal) or "").upper()
+        switch_side = ""
+        try:
+            from engine.live.impulse_switch_pause import (
+                candidate_action,
+                matching_switch_side,
+                record_pause,
+            )
+            switch_side = matching_switch_side(source, side_s)
+            action = candidate_action(source, side_s, switch_side)
+            if action:
+                try:
+                    planned = float(getattr(self, "risk_pct", 0.0) or 0.0)
+                except (TypeError, ValueError):
+                    planned = None
+                record_pause(
+                    signal_id=sid,
+                    symbol=str(getattr(self, "coin", "") or ""),
+                    side=side_s,
+                    entry_source=source,
+                    switch_side=switch_side,
+                    path="arm",
+                    planned_risk_pct=planned,
+                    state_dir=getattr(self, "_state_dir", None),
+                    would_pause=(action == "would_pause"),
+                )
+            if action == "pause":
+                return
+        except Exception:
+            switch_side = ""
         cur = str(getattr(self, "_pending_signal_id", "") or "")
         st = str(getattr(self, "_pending_stage", "") or "")
         if (
@@ -1116,6 +1189,11 @@ class V4LiveTrader:
         self._pending_signal_id = sid
         self._pending_stage = "CREATED"
         self._pending_origin_engine = "MR"
+        self._pending_entry_mode = str(
+            getattr(self, "_signal_entry_mode", "") or "MR_EDGE"
+        ).upper().strip()
+        self._pending_entry_source = source
+        self._pending_impulse_switch_side = switch_side
         self._pending_created_at = time.time()
         try:
             self._pending_required_confirm_bars = int(self._execution_confirm_bars())
@@ -1188,6 +1266,13 @@ class V4LiveTrader:
         self._pending_stage = str(getattr(other, "_pending_stage", "") or "WAITING")
         self._pending_signal_id = str(getattr(other, "_pending_signal_id", "") or "")
         self._pending_origin_engine = str(getattr(other, "_pending_origin_engine", "") or "MR")
+        self._pending_entry_mode = str(
+            getattr(other, "_pending_entry_mode", "") or "MR_EDGE"
+        )
+        self._pending_entry_source = str(getattr(other, "_pending_entry_source", "") or "")
+        self._pending_impulse_switch_side = str(
+            getattr(other, "_pending_impulse_switch_side", "") or ""
+        )
         try:
             self._pending_created_at = float(getattr(other, "_pending_created_at", 0.0) or 0.0)
         except (TypeError, ValueError):
@@ -1553,6 +1638,7 @@ class V4LiveTrader:
         """检查当前 K 线是否产生交易信号"""
         self._p0_aligned_mr = False
         self._alpha_override_adjusted = None
+        self._signal_entry_mode = "MR_EDGE"
 
         # 冷却期检查
         if self._bar_idx <= self._last_exit_bar + self.cooldown:
@@ -1647,6 +1733,13 @@ class V4LiveTrader:
         alert_high = c >= hm * (1.0 - edge_thr)  # 触碰上轨 → short
         alert_low = c <= lm * (1.0 + edge_thr)   # 触碰下轨 → long
 
+        # A very narrow 4H range can overlap both edge bands. Branch order must
+        # not invent a SHORT bias when the market evidence is ambiguous.
+        if alert_high and alert_low:
+            reason = "Ambiguous_Dual_Edge_Trigger"
+            logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
+            return None
+
         if alert_high:
             if self.use_kappa_filter:
                 km = self._cur_kappa_mom5
@@ -1692,6 +1785,8 @@ class V4LiveTrader:
                 reason = f"Volume_Ratio_Too_High ({vr:.2f} >= {self.vol_max})"
                 logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
                 return None
+            if resume == "SHORT":
+                self._signal_entry_mode = "MR_RESUME_BURST"
             return Side.SHORT
         
         elif alert_low:
@@ -1739,6 +1834,8 @@ class V4LiveTrader:
                 reason = f"Volume_Ratio_Too_High ({vr:.2f} >= {self.vol_max})"
                 logger.info(f"[{self.coin}_V5: ENTRY_REJECTED | Reason: {reason}")
                 return None
+            if resume == "LONG":
+                self._signal_entry_mode = "MR_RESUME_BURST"
             return Side.LONG
 
         self._p0_aligned_mr = False
@@ -1934,7 +2031,14 @@ class V4LiveTrader:
         if src != "TREND" and self._pending_is_with_portfolio_trend():
             src = "TREND"
             self._pending_origin_engine = "TREND"
-        entry_mode = "P0_ALIGNED_MR" if aligned_mr else ("TREND_HANDOVER" if src == "TREND" else "MR_EDGE")
+        pending_mode = str(
+            getattr(self, "_pending_entry_mode", "") or "MR_EDGE"
+        ).upper().strip()
+        entry_mode = (
+            "P0_ALIGNED_MR"
+            if aligned_mr
+            else ("TREND_HANDOVER" if src == "TREND" else pending_mode)
+        )
         if aligned_mr:
             try:
                 from engine.orthogonal.directional_guard import aligned_mr_size_mult
@@ -2004,6 +2108,8 @@ class V4LiveTrader:
             engine_source=src,
             regime=self._current_regime(),
             entry_mode=entry_mode,
+            entry_source=str(getattr(self, "_pending_entry_source", "") or ""),
+            impulse_switch_side=str(getattr(self, "_pending_impulse_switch_side", "") or ""),
             sizing_source="P0_ALIGNED_MR" if aligned_mr else ("TREND_HANDOVER" if src == "TREND" else ""),
         )
 
@@ -2032,6 +2138,24 @@ class V4LiveTrader:
         sd = pos.risk_distance
         ep = pos.entry_price
         hold_bars = self._bar_idx - pos.entry_bar
+
+        # Exchange/manual entries are protection-only custody. They must never
+        # inherit strategy exits (BTC reversal, timeout, logic-kill, harvest,
+        # Hermes, or tactical reductions) merely because the engine adopted
+        # them. The operator owns the trade thesis; the engine owns only the
+        # disaster stop and exchange reconciliation.
+        if bool(getattr(pos, "manual_custody", False)):
+            stop = float(getattr(pos, "stop_loss", 0.0) or 0.0)
+            if stop > 0:
+                hit = (pos.side == Side.LONG and bar.low <= stop) or (
+                    pos.side == Side.SHORT and bar.high >= stop
+                )
+                if hit:
+                    pr = self._pnl_r_at_stop(pos, stop)
+                    self._push_close_event(
+                        events, bar, EventType.CLOSE_STOP, stop, pr, hold_bars
+                    )
+            return events
 
         trend_evt = self._maybe_trend_native_exit(bar, pos, hold_bars)
         if trend_evt is not None:
@@ -3273,6 +3397,8 @@ class V4LiveTrader:
         pos = self._position
         if pos is None or not bool(getattr(pos, "confirmed", False)):
             return []
+        if bool(getattr(pos, "manual_custody", False)):
+            return []
         mp = float(mark_price or 0.0)
         ep = float(pos.entry_price or 0.0)
         lev = float(self.live_leverage or 0.0)
@@ -3384,6 +3510,8 @@ class V4LiveTrader:
         """Hermes TP: after best ROI≥20%, audit at 10pt pullback; hard close at 20pt."""
         pos = self._position
         if pos is None or not bool(getattr(pos, "confirmed", False)):
+            return []
+        if bool(getattr(pos, "manual_custody", False)):
             return []
         if bool(getattr(pos, "_hermes_tp_adopt_block", False)):
             return []

@@ -6,9 +6,17 @@ from __future__ import annotations
 
 import time
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from engine.orthogonal.btc_shock import BTCShockState
+
+if TYPE_CHECKING:
+    from engine.orthogonal.permission import OrthogonalPermission
+from engine.orthogonal.mr_premise import (
+    _impulse_side_24h,
+    impulse_still_printing,
+    judge_impulse_engine,
+)
 from engine.orthogonal.coin_trend import CoinTrendMachine, CoinTrendState
 from engine.orthogonal.market_breadth import MarketBreadthState
 from engine.orthogonal.constants import (
@@ -701,6 +709,15 @@ class PortfolioRegimeClassifier:
         conservative: ConservativeEvidence | None = None,
         major_trend: Any = None,
         decision_v2: Any = None,
+        btc_ret_24h: float = 0.0,
+        btc_ret_4h: float = 0.0,
+        reversal_phase: str = "",
+        reversal_direction: str = "",
+        reversal_state: str = "",
+        reversal_disp_pct: float = 0.0,
+        h1_last_ret: float = 0.0,
+        h1_known: bool = False,
+        ohlcv_3m: list | None = None,
     ) -> PortfolioDecision:
         dist = compute_coin_distribution(coins)
         raw, src, phase, raw_reasons = classify_raw_portfolio(
@@ -776,6 +793,59 @@ class PortfolioRegimeClassifier:
                     eff_regime = PR_TREND_UP if desired_dir == SIDE_LONG else PR_TREND_DOWN
             elif eff_engine == ENGINE_MR:
                 eff_regime = PR_RANGE
+
+        impulse = judge_impulse_engine(
+            float(btc_ret_24h or 0.0),
+            ohlcv_3m=ohlcv_3m,
+        )
+        if impulse.mode == "4H_REVERSAL":
+            eff_engine = ENGINE_MR
+            eff_regime = PR_RANGE
+            desired_dir = SIDE_NONE
+            bias = BIAS_NONE
+            size_mode = "FULL"
+            bridge_rem = 0
+            self.state.bridge_remaining = 0
+            self.state.bridge_from = ""
+            self.state.bridge_to = ""
+            self.state.directional_bias = BIAS_NONE
+            self.state.pending_bias = BIAS_NONE
+            self.state.bias_streak = 0
+            raw_reasons = list(raw_reasons) + [
+                f"post_impulse_4h_reversal(stalled={impulse.stalled_side})"
+            ]
+        elif impulse.mode == "NEW_TREND" and impulse.trend_side in {"UP", "DOWN"}:
+            up = impulse.trend_side == "UP"
+            eff_engine = ENGINE_TREND
+            eff_regime = PR_TREND_UP if up else PR_TREND_DOWN
+            desired_dir = SIDE_LONG if up else SIDE_SHORT
+            bias = BIAS_CLEAR_UP if up else BIAS_CLEAR_DOWN
+            size_mode = "FULL"
+            bridge_rem = 0
+            self.state.bridge_remaining = 0
+            self.state.bridge_from = ""
+            self.state.bridge_to = ""
+            self.state.directional_bias = bias
+            self.state.pending_bias = BIAS_NONE
+            self.state.bias_streak = 0
+            raw_reasons = list(raw_reasons) + [
+                f"post_impulse_new_trend({impulse.trend_side})"
+            ]
+        elif eff_engine == ENGINE_MR:
+            # 24h only names the fast move. The book keeps that side only while
+            # the latest 3m window is still printing it. A pause does not.
+            side = _impulse_side_24h(float(btc_ret_24h or 0.0))
+            aligned = ""
+            if side and impulse_still_printing(ohlcv_3m, side):
+                aligned = BIAS_WEAK_DOWN if side == "DOWN" else BIAS_WEAK_UP
+            if aligned and bias != aligned:
+                bias = aligned
+                self.state.directional_bias = aligned
+                self.state.pending_bias = aligned
+                self.state.bias_streak = 0
+                raw_reasons = list(raw_reasons) + [
+                    f"impulse_still_extending({side})"
+                ]
 
         if eff_engine != self.state.effective_engine:
             self.state.effective_at = time.time()

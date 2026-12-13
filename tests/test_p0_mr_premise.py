@@ -21,7 +21,9 @@ from engine.orthogonal.mr_premise import (
     PremiseSnapshot,
     _lean_from,
     classify_mr_premise,
+    judge_impulse_engine,
     mr_permissions,
+    stalled_impulse_side,
 )
 
 
@@ -122,7 +124,7 @@ def test_chop_and_mixed_book_is_positive_valid(monkeypatch):
     DirectionalGuardManager.reset()
 
 
-def test_24h_down_book_beats_h1_small_up_bounce():
+def test_24h_red_tape_alone_does_not_pick_the_side():
     prem = classify_mr_premise(
         fresh=True, n_valid=24, n_up=3, n_down=21,
         median_ret=-0.023, chop_4h=True,
@@ -130,9 +132,9 @@ def test_24h_down_book_beats_h1_small_up_bounce():
         btc_ret_24h=-0.009, btc_ret_4h=0.002,
     )
     assert "PROPAGATION_24H_DOWN" in prem.witnesses
-    assert prem.lean == "DOWN"
+    assert prem.lean == "NONE"
     ml, ms, _, _ = mr_permissions(guard_state="OFF", premise=prem)
-    assert ml == PERM_DENY
+    assert ml == PERM_ALLOW
     assert ms == PERM_ALLOW
     DirectionalGuardManager.reset()
     ev = GuardEvidence(
@@ -147,8 +149,8 @@ def test_24h_down_book_beats_h1_small_up_bounce():
     for _ in range(3):
         snap = mgr.note_window(ev)
     assert snap.guard_state != GUARD_UP
-    assert snap.blocked_side == "LONG"
-    assert snap.mr_short_permission == "ALLOW"
+    assert snap.blocked_side != "LONG"
+    assert snap.mr_long_permission == "ALLOW"
     DirectionalGuardManager.reset()
     prem = classify_mr_premise(
         fresh=True, n_valid=24, n_up=2, n_down=22,
@@ -157,11 +159,11 @@ def test_24h_down_book_beats_h1_small_up_bounce():
     )
     assert prem.status == STATUS_WEAK
     assert prem.witnesses == ("PROPAGATION_24H_DOWN",)
-    assert prem.lean == "DOWN"
+    assert prem.lean == "NONE"
     assert "BINANCE_TICKER_24H" in prem.windows
     assert prem.close_policy == "NONE"
     ml, ms, _, _ = mr_permissions(guard_state="OFF", premise=prem)
-    assert ml == PERM_DENY
+    assert ml == PERM_ALLOW
     assert ms == PERM_ALLOW
 
 
@@ -229,15 +231,52 @@ def test_single_m15_grind_is_weak_not_broken():
     assert prem.witnesses[0].startswith("M15_GRIND")
 
 
-def test_weak_24h_up_blocks_mr_short_allows_mr_long(monkeypatch):
+def _m3(closes: list[float], vols: list[float]) -> list[tuple]:
+    """Closed 3m bars plus one forming bar in the current bucket."""
+    import time
+    bucket = (int(time.time() * 1000) // 180_000) * 180_000
+    start = bucket - len(closes) * 180_000
+    rows = []
+    prev = float(closes[0])
+    for i, (c, v) in enumerate(zip(closes, vols)):
+        c = float(c)
+        o = prev
+        rows.append((start + i * 180_000, o, max(o, c), min(o, c), c, float(v)))
+        prev = c
+    rows.append((bucket, prev, prev, prev, prev, 1.0))
+    return rows
+
+
+def _after_move(side: str, tail: list[float]) -> list[tuple]:
+    """3h of 3m bars moving 2% that way, then one hour of `tail` offsets."""
+    sign = -1.0 if side == "DOWN" else 1.0
+    head = [100.0 * (1.0 + sign * 0.02 * i / 59) for i in range(60)]
+    closes = head + [head[-1] * (1.0 + x) for x in tail]
+    return _m3(closes, [10.0] * len(closes))
+
+
+_HOLD = [0.001 * (i % 3) for i in range(20)]
+_NEW_EXTREME = [0.002] * 10 + [0.0, -0.001, -0.002] + [-0.001] * 7
+
+
+def test_weak_24h_up_still_running_keeps_long_blocks_short(monkeypatch):
+    """3m bars still grinding up are not a stopped rally."""
     monkeypatch.setenv("V5_P0_OFF_EDGE_ENABLE", "0")
+    monkeypatch.setattr(
+        "engine.orthogonal.directional_guard.live_open_bias_side",
+        lambda: "",
+    )
     DirectionalGuardManager.reset()
     mgr = DirectionalGuardManager.get()
+    grinding = _m3(
+        [100, 100.2, 100.4, 100.6, 100.8, 101.0],
+        [10, 10, 10, 10, 10, 10],
+    )
     snap = None
     for _ in range(3):
-        snap = mgr.note_window(_chop_green_weak())
+        snap = mgr.note_window(_chop_green_weak(btc_ret_4h=0.012), ohlcv_3m=grinding)
     assert snap.guard_state == GUARD_OFF
-    assert snap.mr_premise == STATUS_WEAK
+    assert snap.mr_premise == STATUS_BROKEN
     assert snap.mr_lean == "UP"
     assert snap.blocked_side == "SHORT"
     assert snap.mr_long_permission == "ALLOW"
@@ -252,17 +291,45 @@ def test_weak_24h_up_blocks_mr_short_allows_mr_long(monkeypatch):
     DirectionalGuardManager.reset()
 
 
-def test_24h_down_not_cancelled_by_failed_reclaim_up():
-    assert _lean_from(["PROPAGATION_24H_DOWN", "FAILED_RECLAIM_UP"]) == "DOWN"
+def test_stalled_24h_rally_is_4h_reversal_not_continuation(monkeypatch):
+    """After a fast rally, chopping 3m bars are 4H reversal. No long continuation."""
+    monkeypatch.setenv("V5_P0_OFF_EDGE_ENABLE", "0")
+    monkeypatch.setattr(
+        "engine.orthogonal.directional_guard.live_open_bias_side",
+        lambda: "",
+    )
+    DirectionalGuardManager.reset()
+    chop = _after_move("UP", [-x for x in _HOLD])
+    snap = DirectionalGuardManager.get().note_window(
+        _chop_green_weak(), ohlcv_3m=chop,
+    )
+    assert snap.mr_long_permission == PERM_DENY
+    assert snap.mr_short_permission == PERM_DENY
+    assert snap.trend_long_permission == PERM_DENY
+    assert "IMPULSE_4H_REVERSAL" in snap.block_reason
+    ok_l, why_l = check_open(side="LONG", engine_source="MR")
+    ok_s, why_s = check_open(side="SHORT", engine_source="MR")
+    assert ok_l is False
+    assert "LONG" in why_l or "IMPULSE_4H_REVERSAL" in why_l
+    assert "ENGINE_OWNS_SIDE" not in why_s
+    DirectionalGuardManager.reset()
+
+
+def test_3m_reclaim_up_beats_a_red_24h_tape():
+    assert _lean_from(["PROPAGATION_24H_DOWN", "FAILED_RECLAIM_UP"]) == "UP"
+    assert _lean_from(["PROPAGATION_24H_UP", "FAILED_RECLAIM_DOWN"]) == "DOWN"
+    assert _lean_from(["PROPAGATION_24H_DOWN"], "UP") == "UP"
+    assert _lean_from(["PROPAGATION_24H_UP"], "DOWN") == "DOWN"
+    assert _lean_from(["PROPAGATION_24H_DOWN"]) == "NONE"
     prem = PremiseSnapshot(
         status=STATUS_BROKEN,
         witnesses=("PROPAGATION_24H_DOWN", "FAILED_RECLAIM_UP"),
-        lean="DOWN",
+        lean="UP",
         close_policy="CONSERVATIVE_HEMOSTASIS",
     )
     ml, ms, _, _ = mr_permissions(guard_state="OFF", premise=prem)
-    assert ml == PERM_DENY
-    assert ms == PERM_ALLOW
+    assert ml == PERM_ALLOW
+    assert ms == PERM_DENY
 
 
 def test_broken_down_lean_allows_mr_short_not_trend(monkeypatch):
@@ -324,6 +391,66 @@ def test_stale_is_unknown_fail_closed():
     DirectionalGuardManager.reset()
 
 
+def test_stalled_24h_drop_is_4h_reversal_not_trend(monkeypatch):
+    """A fast drop that has started chopping on 3m is 4H reversal, not a short trend."""
+    monkeypatch.setattr(
+        "engine.orthogonal.directional_guard.live_open_bias_side",
+        lambda: "",
+    )
+    chop = _after_move("DOWN", _HOLD)
+    grinding = _after_move("DOWN", [-0.0003 * (i + 1) for i in range(20)])
+    burst = _m3(
+        [100, 99.9, 99.8, 100.0, 100.25, 100.55],
+        [5, 5, 5, 10, 20, 40],
+    )
+    stalled = judge_impulse_engine(-0.02407, -0.012, ohlcv_3m=chop)
+    assert stalled.mode == "4H_REVERSAL" and stalled.trend_side == ""
+    assert judge_impulse_engine(-0.02407, 0.0, ohlcv_3m=grinding).mode == ""
+    bounce = _after_move("DOWN", [0.0003 * (i + 1) for i in range(20)])
+    assert judge_impulse_engine(-0.02407, 0.0, ohlcv_3m=bounce).mode == "4H_REVERSAL"
+    # A pause between lows is not a stop: the hour printed a new low.
+    assert judge_impulse_engine(-0.02, ohlcv_3m=_after_move("DOWN", _NEW_EXTREME)).mode == ""
+    up_pause = judge_impulse_engine(0.02, ohlcv_3m=_after_move("UP", [-x for x in _HOLD]))
+    assert up_pause.mode == "4H_REVERSAL" and up_pause.stalled_side == "UP"
+    up_new_high = _after_move("UP", [-x for x in _NEW_EXTREME])
+    assert judge_impulse_engine(0.02, ohlcv_3m=up_new_high).mode == ""
+    # Six quiet bars are not an hour of evidence.
+    short_pause = _m3([100, 100.02, 99.99, 100.01, 100.0, 100.01], [10, 9, 8, 8, 7, 7])
+    assert judge_impulse_engine(-0.02, ohlcv_3m=short_pause).mode == ""
+    turned = judge_impulse_engine(-0.02407, -0.012, ohlcv_3m=burst)
+    assert turned.mode == "NEW_TREND" and turned.trend_side == "UP"
+    closed_only = []
+    prev = 100.0
+    start = (int(__import__("time").time() * 1000) // 180_000) * 180_000 - 6 * 180_000
+    for i, (c, v) in enumerate(zip(
+        [100, 99.9, 99.8, 100.0, 100.25, 100.55],
+        [5, 5, 5, 10, 20, 40],
+    )):
+        closed_only.append((start + i * 180_000, prev, max(prev, c), min(prev, c), c, v))
+        prev = c
+    assert judge_impulse_engine(-0.024, ohlcv_3m=closed_only).mode == "NEW_TREND"
+    DirectionalGuardManager.reset()
+    ev = GuardEvidence(
+        n_valid=24, n_up=1, n_down=23, n_neutral=0,
+        median_ret=-0.036, fresh=True,
+        btc_ret_4h=-0.012, btc_ret_24h=-0.02407,
+        btc_last=83388.5, chop_4h=True,
+        h1_major="NONE", h1_small="NONE",
+    )
+    snap = DirectionalGuardManager.get().note_window(ev, ohlcv_3m=chop)
+    assert snap.mr_short_permission == PERM_DENY
+    assert snap.mr_long_permission == PERM_DENY
+    assert snap.trend_long_permission == PERM_DENY
+    assert snap.trend_short_permission == PERM_DENY
+    assert "IMPULSE_4H_REVERSAL" in snap.block_reason
+    ok_s, why_s = check_open(side="SHORT", engine_source="MR", entry_mode="MR_EDGE")
+    ok_l, why_l = check_open(side="LONG", engine_source="MR", entry_mode="MR_EDGE")
+    assert ok_s is False
+    assert "IMPULSE_4H_REVERSAL" in why_s or "SHORT" in why_s
+    assert "ENGINE_OWNS_SIDE" not in why_l
+    DirectionalGuardManager.reset()
+
+
 def test_ledger_records_and_resolves(tmp_path, monkeypatch):
     monkeypatch.setenv("V5_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("V5_P0_MR_PREMISE_LEDGER", "1")
@@ -344,3 +471,49 @@ def test_ledger_records_and_resolves(tmp_path, monkeypatch):
     assert "CONTINUED" in text
     led.reset_for_tests()
     DirectionalGuardManager.reset()
+
+
+def _walk_then_hour(side: str) -> list[tuple]:
+    sign = 1.0 if side == "UP" else -1.0
+    rows = []
+    t0 = 1_700_000_000_000
+    px = 83000.0
+    for i in range(80):
+        rows.append((t0 + i * 180_000, px, px + 40, px - 40, px, 1.0))
+    px = 83000.0 * (1.0 + sign * 0.02)
+    for i in range(80, 140):
+        rows.append((t0 + i * 180_000, px, px + 40, px - 40, px, 1.0))
+    for j, i in enumerate(range(140, 160)):
+        px = 83000.0 * (1.0 + sign * 0.02) * (1.0 - sign * 0.011 * (j + 1) / 20)
+        rows.append((t0 + i * 180_000, px, px + 40, px - 40, px, 1.0))
+    return rows
+
+
+def test_last_hour_beats_lagging_boundary_walk_both_sides():
+    for walk, hour in (("DOWN", "UP"), ("UP", "DOWN")):
+        rows = _walk_then_hour(walk)
+        prem = classify_mr_premise(
+            fresh=True, n_valid=24, n_up=3, n_down=21,
+            median_ret=-0.025, chop_4h=True,
+            btc_ret_24h=-0.002, btc_ret_4h=0.0,
+            ohlcv_3m=rows,
+        )
+        assert f"BOUNDARY_WALK_{walk}" in prem.witnesses
+        assert prem.lean == hour
+        ml, ms, _, _ = mr_permissions(guard_state="OFF", premise=prem)
+        assert (ml, ms) == ((PERM_ALLOW, PERM_DENY) if hour == "UP" else (PERM_DENY, PERM_ALLOW))
+
+
+def test_stale_history_glued_to_live_bars_is_not_a_boundary_walk():
+    t0 = 1_791_400_000_000
+    rows = [(t0 + i * 180_000, 84000.0, 84040.0, 83960.0, 84000.0, 1.0) for i in range(160)]
+    gap = t0 + 160 * 180_000 + 15 * 3_600_000
+    rows += [(gap + i * 180_000, 82500.0, 82540.0, 82460.0, 82500.0, 1.0) for i in range(10)]
+    prem = classify_mr_premise(
+        fresh=True, n_valid=24, n_up=3, n_down=21,
+        median_ret=-0.025, chop_4h=True,
+        btc_ret_24h=-0.002, btc_ret_4h=0.0,
+        ohlcv_3m=rows,
+    )
+    assert not any(w.startswith("BOUNDARY_WALK_") for w in prem.witnesses)
+    assert prem.lean == "NONE"

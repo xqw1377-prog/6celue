@@ -2652,6 +2652,9 @@ def render_agent_cards(
         st.info("暂无交易状态数据，请检查后端是否运行。")
         return
 
+    matrix_doc = _read_json_file(STATE_DIR / "relative_btc_matrix_1m_latest.json") or {}
+    from dashboard.relative_btc_view import fresh_rows_by_symbol
+    relative_by_symbol = fresh_rows_by_symbol(matrix_doc)
     book_status = str(getattr(state, "positions_book_status", "") or "")
     book_ts = float(getattr(state, "positions_book_ts", 0.0) or 0.0)
     now_ts = time.time()
@@ -2690,7 +2693,13 @@ def render_agent_cards(
                     if st.button("平仓（置顶）", use_container_width=True, key=f"pin_exit_card_{snap.symbol}"):
                         _request_event_mode("PANIC_EXIT", state.event_state if state else None, f"pin_exit_{snap.symbol}")
                         st.rerun()
-                _render_single_card(snap, compact=compact, position_view=view, book_ts=book_ts)
+                _render_single_card(
+                    snap,
+                    compact=compact,
+                    position_view=view,
+                    book_ts=book_ts,
+                    relative_btc=relative_by_symbol.get(str(snap.symbol or "").upper()),
+                )
 
 
 def render_agent_table_simple(state: DashboardState, symbols: list[str] | None = None) -> None:
@@ -2754,6 +2763,7 @@ def _render_single_card(
     *,
     position_view: str = "",
     book_ts: float = 0.0,
+    relative_btc: dict[str, Any] | None = None,
 ) -> None:
     sym_color = SYMBOL_COLORS.get(snap.symbol, StarGold.GOLD)
     signal_label, signal_color = _omega_signal_label(snap.omega)
@@ -2818,6 +2828,26 @@ def _render_single_card(
     pnl_display = ""
     if show_live and snap.position_pnl is not None:
         pnl_display = " ← → " + _pnl_sign(snap.position_pnl)
+
+    relative_btc = relative_btc if isinstance(relative_btc, dict) else {}
+    rel_values = relative_btc.get("relative_pp") or {}
+    rel_15m = _safe_float(rel_values.get("15m"), float("nan"))
+    selection = relative_btc.get("selection") or {}
+    long_rank = selection.get("long_priority_rank")
+    short_rank = selection.get("short_priority_rank")
+    if math.isfinite(rel_15m):
+        rs_color = StarGold.GREEN if rel_15m > 0 else StarGold.RED if rel_15m < 0 else StarGold.MUTED
+        priority_text = f"L#{int(long_rank)}" if long_rank else (f"S#{int(short_rank)}" if short_rank else "观察")
+        relative_label = f"BTC15 {rel_15m:+.2f}pp · {priority_text}"
+    else:
+        rs_color = StarGold.MUTED
+        relative_label = "BTC15 --"
+    rel_title = " | ".join(
+        f"{name} {_safe_float(rel_values.get(name), float('nan')):+.2f}pp"
+        if math.isfinite(_safe_float(rel_values.get(name), float("nan")))
+        else f"{name} --"
+        for name in ("1m", "3m", "15m", "1h", "4h")
+    )
     
     # Create HTML content - 3 rows layout (slot padding = gap between row cards)
     html_content = '<div class="agent-card-slot"><div class="agent-card" style="' + border_style + bg_style + '">'
@@ -2882,7 +2912,11 @@ def _render_single_card(
 
         html_content += "<div style='margin-top:2px; flex-shrink:0;'>"
         html_content += f"<div class='agent-card__hermes'>"
-        html_content += f"<span>Hermes {stage_code} | {roi:+.1f}%</span><span style='color:{life_color}'>-10/-20/-35/-50/-70</span></div>"
+        html_content += (
+            f"<span>Hermes {stage_code} | {roi:+.1f}%</span>"
+            f"<span title='{html.escape(rel_title)}' style='color:{rs_color}'>"
+            f"{html.escape(relative_label)}</span></div>"
+        )
         html_content += "<div style='position:relative; height:4px; border-radius:2px; background: rgba(255,255,255,0.06); overflow:hidden; margin-top:3px;'>"
         html_content += f"<div style='height:100%; width:{w:.1f}%; background:{life_color};'></div>"
         html_content += f"<div style='position:absolute; top:0; left:{(10.0/70.0)*100.0:.2f}%; width:1px; height:4px; background:{t10};'></div>"
@@ -2901,7 +2935,11 @@ def _render_single_card(
         mono = "font-family:'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace"
         html_content += "<div style='margin-top:2px; flex-shrink:0;'>"
         html_content += "<div class='agent-card__hermes'>"
-        html_content += f"<span>Hermes {stage_code} | {roi:+.1f}%</span><span>-10/-20/-35/-50/-70</span></div>"
+        html_content += (
+            f"<span>Hermes {stage_code} | {roi:+.1f}%</span>"
+            f"<span title='{html.escape(rel_title)}' style='color:{rs_color}'>"
+            f"{html.escape(relative_label)}</span></div>"
+        )
         html_content += "<div style='position:relative; height:4px; border-radius:2px; background: rgba(255,255,255,0.06); overflow:hidden; margin-top:3px;'>"
         html_content += f"<div style='height:100%; width:{w:.1f}%; background:{life_color};'></div>"
         html_content += f"<div style='position:absolute; top:0; left:{(10.0/70.0)*100.0:.2f}%; width:1px; height:4px; background:{tick_color};'></div>"

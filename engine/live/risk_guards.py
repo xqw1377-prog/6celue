@@ -95,49 +95,51 @@ def _ledger_transfer(state_dir: Path | str | None) -> float:
 
 
 def _hwm_is_foreign_to_live_wallet(
-    state_dir: Path | str | None, *, stored: float, equity: float
+    state_dir: Path | str | None, *, stored: float, wallet: float
 ) -> bool:
     """Reject stale/paper HWM only when the exchange day ledger proves identity.
 
+    Compare wallet to wallet. Open-position mark-to-market is not a mismatch.
     A large real drawdown must remain fail-closed. Reset is permitted only when
-    the authoritative day ledger is reconciled, its latest wallet equals current
-    equity, and both live wallet anchors are grossly incompatible with the HWM.
+    the authoritative day ledger is reconciled, its latest wallet matches the
+    live wallet, and both anchors are grossly incompatible with the HWM.
     """
-    if not state_dir or stored <= 0 or equity <= 0:
+    if not state_dir or stored <= 0 or wallet <= 0:
         return False
     try:
         obj = json.loads((Path(state_dir) / "wallet_day_ledger.json").read_text(encoding="utf-8"))
-        wallet = obj.get("wallet") or {}
+        book = obj.get("wallet") or {}
         recon = obj.get("recon") or {}
-        wallet0 = float(wallet.get("wallet0") or 0.0)
-        wallet1 = float(wallet.get("wallet1") or 0.0)
+        wallet0 = float(book.get("wallet0") or 0.0)
+        wallet1 = float(book.get("wallet1") or 0.0)
         if wallet0 <= 0 or wallet1 <= 0 or recon.get("aligned") is not True:
             return False
-        if abs(wallet1 - equity) / max(wallet1, equity) > 0.02:
+        if abs(wallet1 - wallet) / max(wallet1, wallet) > 0.02:
             return False
-        live_hi = max(wallet0, wallet1, equity)
-        live_lo = min(wallet0, wallet1, equity)
+        live_hi = max(wallet0, wallet1, wallet)
+        live_lo = min(wallet0, wallet1, wallet)
         return stored > live_hi * 2.0 or stored < live_lo * 0.5
     except Exception:
         return False
 
 
-def _equity_untrusted_vs_ledger(state_dir: Path | str | None, *, equity: float) -> bool:
-    """True when the reconciled day ledger disagrees with the in-memory equity.
+def _equity_untrusted_vs_ledger(state_dir: Path | str | None, *, wallet: float) -> bool:
+    """True when the reconciled day ledger disagrees with the live wallet.
 
-    Dry-run / default $10000 must not raise a live HWM, and must not be used
-    as the identity proof that later wipes a real peak.
+    Wallet versus equity always differs by unrealized PnL. That gap must not
+    freeze the drawdown meter. Dry-run / default $10000 must not raise a live
+    HWM, and must not be used as the identity proof that later wipes a real peak.
     """
-    if not state_dir or equity <= 0:
+    if not state_dir or wallet <= 0:
         return False
     try:
         obj = json.loads((Path(state_dir) / "wallet_day_ledger.json").read_text(encoding="utf-8"))
-        wallet = obj.get("wallet") or {}
+        book = obj.get("wallet") or {}
         recon = obj.get("recon") or {}
-        wallet1 = float(wallet.get("wallet1") or 0.0)
+        wallet1 = float(book.get("wallet1") or 0.0)
         if wallet1 <= 0 or recon.get("aligned") is not True:
             return False
-        return abs(wallet1 - equity) / max(wallet1, equity) > 0.02
+        return abs(wallet1 - wallet) / max(wallet1, wallet) > 0.02
     except Exception:
         return False
 
@@ -203,9 +205,10 @@ def _equity_drawdown_pct(state_writer: Any, state_dir: Path | str | None = None)
     xfer = _ledger_transfer(state_dir)
     dx = xfer - stored_xfer
     init_boundary = False
-    if _equity_untrusted_vs_ledger(state_dir, equity=equity):
+    if _equity_untrusted_vs_ledger(state_dir, wallet=total):
         logger.error(
-            "[KILL_SWITCH] untrusted equity ignored for HWM: equity=%.2f stored=%.2f",
+            "[KILL_SWITCH] untrusted wallet ignored for HWM: wallet=%.2f equity=%.2f stored=%.2f",
+            total,
             equity,
             stored,
         )
@@ -219,8 +222,11 @@ def _equity_drawdown_pct(state_writer: Any, state_dir: Path | str | None = None)
         except (TypeError, ValueError):
             last_ok = 0.0
         ref = last_ok if last_ok > 0 else float(stored)
-        return (ref - peak) / peak
-    if _hwm_is_foreign_to_live_wallet(state_dir, stored=stored, equity=equity):
+        frozen = (ref - peak) / peak
+        live = (equity - peak) / peak
+        # A bad print must not hide a deeper loss, and must not raise the peak.
+        return min(frozen, live)
+    if _hwm_is_foreign_to_live_wallet(state_dir, stored=stored, wallet=total):
         logger.error(
             "[KILL_SWITCH] foreign equity HWM reset: stored=%.2f live=%.2f",
             stored,
@@ -304,6 +310,45 @@ def kill_switch_blocks_opens(*, state_writer: Any, state_dir: Path | str) -> tup
         if risk_fail_closed():
             return True, f"KillSwitchCheckFailed:{e}"
         return False, ""
+
+
+def apply_protection_unknown_event_state(*, state_dir: Path | str, symbol: str) -> None:
+    """Stop new opens when a live stop cannot be confirmed. Do not flatten."""
+    try:
+        from dashboard.state import read_event_state, write_event_state
+
+        es = read_event_state(state_dir=Path(state_dir))
+        if es.mode in {"PANIC_EXIT", "REDUCE_ONLY"}:
+            return
+        es.mode = "REDUCE_ONLY"
+        es.reason = f"ProtectionBookUnknown:{symbol}"
+        es.requested_by = "protection_book"
+        es.updated_at = time.time()
+        write_event_state(es, state_dir=Path(state_dir))
+    except Exception as e:
+        logger.warning("[PROTECTION] failed to write REDUCE_ONLY: %s", e)
+
+
+def release_protection_unknown_event_state(*, state_dir: Path | str) -> None:
+    """Clear only the protection-book REDUCE_ONLY after the book is confirmed again."""
+    try:
+        from dashboard.state import read_event_state, write_event_state
+
+        es = read_event_state(state_dir=Path(state_dir))
+        if str(es.mode or "") != "REDUCE_ONLY":
+            return
+        if str(es.requested_by or "") != "protection_book":
+            return
+        if not str(es.reason or "").startswith("ProtectionBookUnknown:"):
+            return
+        es.mode = "NORMAL"
+        es.reason = "ProtectionBookUnknown:recovered"
+        es.requested_by = "protection_book"
+        es.updated_at = time.time()
+        write_event_state(es, state_dir=Path(state_dir))
+        logger.warning("[PROTECTION] book confirmed again — REDUCE_ONLY released")
+    except Exception as e:
+        logger.exception("[PROTECTION] failed to release REDUCE_ONLY: %s", e)
 
 
 def apply_kill_switch_event_state(*, state_dir: Path | str, reason: str) -> None:

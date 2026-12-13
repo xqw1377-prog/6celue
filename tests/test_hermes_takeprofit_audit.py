@@ -79,6 +79,71 @@ def test_takeprofit_audits_ten_pt_pullback_not_five(monkeypatch, tmp_path):
     assert fourteen.decision in {"KEEP", "TIGHTEN", "EXIT"}
 
 
+def test_small_winner_pullback_tightens_instead_of_exit(monkeypatch, tmp_path):
+    """A 20% margin-ROI peak given back to 10% must not be flattened.
+
+    That bank is smaller than the 50% margin stop, which is the October
+    payoff inversion: average win +1.25 USDT versus average loss -2.74.
+    """
+    monkeypatch.setenv("V5_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("V5_HERMES_TAKEPROFIT_ENABLE", "1")
+    monkeypatch.setenv("V5_HERMES_TP_AUDIT_DD_PCT", "10")
+    monkeypatch.setenv("V5_HERMES_TP_FORCE_EXIT_DD_PCT", "20")
+    monkeypatch.setenv("V5_HERMES_TP_MIN_BEST_ROI_PCT", "20")
+    monkeypatch.setenv("V5_HERMES_TP_MIN_BANK_ROI_PCT", "50")
+    monkeypatch.setenv("V5_HERMES_TAKEPROFIT_USE_LLM", "0")
+    decision = maybe_takeprofit_audit(
+        coin="TAO",
+        side="SHORT",
+        pos_id="pos-small",
+        entry_price=100.0,
+        mark_price=99.2,
+        stop_loss=101.5,
+        best_roi_pct=28.0,
+        current_roi_pct=12.0,
+        hold_bars=6,
+        bar_ts_ms=1_700_000_200_000,
+        now_ts=1_700_000_200.0,
+        leverage=16.0,
+        last_dd_step=0.0,
+        last_audit_ts=0.0,
+        policy_llm_enabled=False,
+        snapshot_extra={"btc_trend_bias": "BULLISH", "symbol_bias": "BULLISH", "omega": 0.9},
+    )
+    assert decision is not None
+    assert decision.decision == "TIGHTEN"
+    assert "PROFIT_BELOW_STOP_SIZE" in str(decision.reason)
+
+
+def test_winner_larger_than_stop_can_still_exit(monkeypatch, tmp_path):
+    monkeypatch.setenv("V5_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("V5_HERMES_TAKEPROFIT_ENABLE", "1")
+    monkeypatch.setenv("V5_HERMES_TP_FORCE_EXIT_DD_PCT", "20")
+    monkeypatch.setenv("V5_HERMES_TP_MIN_BEST_ROI_PCT", "20")
+    monkeypatch.setenv("V5_HERMES_TP_MIN_BANK_ROI_PCT", "50")
+    monkeypatch.setenv("V5_HERMES_TAKEPROFIT_USE_LLM", "0")
+    decision = maybe_takeprofit_audit(
+        coin="TAO",
+        side="LONG",
+        pos_id="pos-large",
+        entry_price=100.0,
+        mark_price=104.0,
+        stop_loss=98.0,
+        best_roi_pct=90.0,
+        current_roi_pct=64.0,
+        hold_bars=20,
+        bar_ts_ms=1_700_000_300_000,
+        now_ts=1_700_000_300.0,
+        leverage=16.0,
+        last_dd_step=0.0,
+        last_audit_ts=0.0,
+        policy_llm_enabled=False,
+    )
+    assert decision is not None
+    assert decision.decision == "EXIT"
+    assert "PROFIT_BELOW_STOP_SIZE" not in str(decision.reason)
+
+
 def test_takeprofit_off_writes_nothing(monkeypatch, tmp_path):
     monkeypatch.setenv("V5_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("V5_HERMES_TAKEPROFIT_ENABLE", "0")

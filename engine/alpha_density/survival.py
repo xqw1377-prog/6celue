@@ -191,6 +191,7 @@ def compute_survival_scores_payload(
 
     symbols_payload: dict[str, Any] = {}
     summary_counts = {"BOOST": 0, "KEEP": 0, "REDUCE": 0, "DISABLE_CANDIDATE": 0, "DISABLE": 0}
+    v31_modes: dict[str, int] = {}
     for symbol, metrics in sorted(pre_metrics.items(), key=lambda item: item[0]):
         previous_status = ""
         if isinstance(previous_symbols.get(symbol), dict):
@@ -206,6 +207,8 @@ def compute_survival_scores_payload(
         suggested_status = _status_from_score(survival_score)
         effective_status, applied_now, transition_reasons = _resolve_effective_status(suggested_status, previous_status)
         summary_counts[effective_status] = int(summary_counts.get(effective_status, 0)) + 1
+        mode_v31 = _mode_v31_from_score(survival_score)
+        v31_modes[mode_v31] = v31_modes.get(mode_v31, 0) + 1
         reason_codes = list(transition_reasons)
         if metrics["alpha_density_r_per_hour"] < 0:
             reason_codes.append("NEGATIVE_ALPHA_DENSITY")
@@ -226,7 +229,7 @@ def compute_survival_scores_payload(
             "trading_enabled_next": effective_status not in {"DISABLE"},
             "applied_now": bool(applied_now),
             "reason_codes": reason_codes,
-            "mode_v31": _mode_v31_from_score(survival_score),
+            "mode_v31": mode_v31,
             "components": {
                 "alpha_density": round(alpha_density_norm, 6),
                 "stability": round(metrics["stability"], 6),

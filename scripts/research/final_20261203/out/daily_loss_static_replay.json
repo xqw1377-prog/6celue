@@ -1,0 +1,97 @@
+{
+  "3.0": {
+    "limit_pct": 3.0,
+    "n_kept": 265,
+    "n_skipped": 25,
+    "skipped_net_usd_static": -12.9521,
+    "kept_net_usd_static": 5.6275,
+    "baseline_net_usd": -7.3246,
+    "static_delta_vs_baseline": 12.9521,
+    "days_tripped": [
+      "2026-11-18",
+      "2026-11-20",
+      "2026-11-21",
+      "2026-11-24",
+      "2026-11-28",
+      "2026-12-01"
+    ],
+    "skipped_by_day": {
+      "2026-11-18": {
+        "n": 1,
+        "net": -5.6487
+      },
+      "2026-11-20": {
+        "n": 4,
+        "net": 1.7326
+      },
+      "2026-11-21": {
+        "n": 5,
+        "net": -8.6898
+      },
+      "2026-11-24": {
+        "n": 8,
+        "net": -5.0115
+      },
+      "2026-11-28": {
+        "n": 4,
+        "net": 4.2555
+      },
+      "2026-12-01": {
+        "n": 3,
+        "net": 0.4098
+      }
+    },
+    "caveat": "Static fill replay only: skips later opens after cumulative closed net breaches -limit vs day-start equity. Ignores open risk, funding, and path dependence. Not a guaranteed saved amount."
+  },
+  "4.0": {
+    "limit_pct": 4.0,
+    "n_kept": 272,
+    "n_skipped": 18,
+    "skipped_net_usd_static": 0.9801,
+    "kept_net_usd_static": -8.3047,
+    "baseline_net_usd": -7.3246,
+    "static_delta_vs_baseline": -0.9801,
+    "days_tripped": [
+      "2026-11-20",
+      "2026-11-21",
+      "2026-11-24",
+      "2026-11-28",
+      "2026-12-01"
+    ],
+    "skipped_by_day": {
+      "2026-11-20": {
+        "n": 4,
+        "net": 1.7326
+      },
+      "2026-11-21": {
+        "n": 4,
+        "net": -5.4731
+      },
+      "2026-11-24": {
+        "n": 3,
+        "net": 0.0553
+      },
+      "2026-11-28": {
+        "n": 4,
+        "net": 4.2555
+      },
+      "2026-12-01": {
+        "n": 3,
+        "net": 0.4098
+      }
+    },
+    "caveat": "Static fill replay only: skips later opens after cumulative closed net breaches -limit vs day-start equity. Ignores open risk, funding, and path dependence. Not a guaranteed saved amount."
+  },
+  "10.0": {
+    "limit_pct": 10.0,
+    "n_kept": 290,
+    "n_skipped": 0,
+    "skipped_net_usd_static": 0,
+    "kept_net_usd_static": -7.3246,
+    "baseline_net_usd": -7.3246,
+    "static_delta_vs_baseline": 0.0,
+    "days_tripped": [],
+    "skipped_by_day": {},
+    "caveat": "Static fill replay only: skips later opens after cumulative closed net breaches -limit vs day-start equity. Ignores open risk, funding, and path dependence. Not a guaranteed saved amount."
+  }
+}

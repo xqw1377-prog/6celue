@@ -61,10 +61,12 @@ def is_fail_closed_mode(mode: str) -> bool:
 def assert_p0a_trend_hold_on_boot() -> None:
     from engine.live.exec_safety import fast_trend_entry_enabled, trend_opens_enabled
 
-    if fast_trend_entry_enabled() or trend_opens_enabled():
+    entry_on = fast_trend_entry_enabled()
+    opens_on = trend_opens_enabled()
+    if entry_on != opens_on:
         raise BootEventStateError(
-            "P0-A TREND HOLD violated: V5_FAST_TREND_ENTRY_ENABLE or "
-            "V5_REGIME_ROUTER_TREND_OPENS is on"
+            "TREND flag mismatch: V5_FAST_TREND_ENTRY_ENABLE and "
+            "V5_REGIME_ROUTER_TREND_OPENS must match"
         )
 
 

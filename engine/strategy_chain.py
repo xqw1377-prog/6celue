@@ -15,7 +15,7 @@ from engine.backtest import calc_metrics, precompute
 from engine.direction_fuse import DirectionFuse
 from engine.regime_trace import RegimeBarSeriesOverlay, regime_trace_env_params
 from engine.strategy_chain_lab import collect_open_factors, coerce_float
-from engine.trader import Bar, EventType, V4LiveTrader
+from engine.trader import Bar, EventType, TradeEvent, V4LiveTrader
 from engine.trend_regime_gate import RegimeAssessment, classify_regime, should_block_countertrend
 from engine.field_policy import evaluate_field_policy
 from engine.market_regime_engine import MarketRegime, classify_market_regime, should_block_entry, get_regime_policy

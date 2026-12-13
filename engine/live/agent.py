@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import math
@@ -12,10 +13,10 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import dashboard.state as dash_state
-from dashboard.state import AccountBalance, SignalRecord, StateWriter, TradeRecord
+from dashboard.state import AccountBalance, SignalRecord, StateWriter, TradeRecord, read_event_state
 from dashboard.state import STATE_DIR as DASHBOARD_STATE_DIR
 from engine.alpha_override import BTCDirectionManager
 from engine.exception_tracker import EXCEPTION_LOG
@@ -74,6 +75,9 @@ from engine.live.helpers import (
     resolve_open_leverage,
     resolve_signal_tier,
 )
+
+if TYPE_CHECKING:
+    from exchange.binance_client import BinanceClient
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +143,7 @@ class V5TradingAgent:
         self._historical_loaded = False
         self._market_data_stale: bool = False
         self._init_klines_3m: list[dict[str, Any]] = []
+        self._init_klines_4h: list[dict[str, Any]] = []
         self.event_mode = "NORMAL"
         self._kline_lock: asyncio.Lock = asyncio.Lock()
         self._ws_last_msg_ts: float = 0.0
@@ -149,6 +154,7 @@ class V5TradingAgent:
         self._last_close_fill_ts: float = 0.0
         self._last_open_fill_price: float = 0.0
         self._last_open_fill_qty: float = 0.0
+        self._close_pos_unknown: bool = False
         self._last_filter_reject_ts: float = 0.0
         self._last_filter_reject_reason: str = ""
         self._last_open_order_id: int = 0
@@ -312,16 +318,141 @@ class V5TradingAgent:
             payload={"fill_ts": fill_ts},
         )
 
+    async def _assess_stop_reject(self, *, side: str, stop: float, error: str) -> str:
+        """-2021: re-read the position and the stop's own price source before any exit."""
+        from engine.live.protection_sm import assess_stop_reject, exit_in_flight
+
+        sd = "LONG" if str(side or "").upper() in {"LONG", "BUY"} else "SHORT"
+        qty: float | None = None
+        mark = 0.0
+        try:
+            rows = await self.client.get_positions([str(self.symbol or "")])
+            qty = 0.0
+            for p in rows or []:
+                amt = float(p.get("positionAmt", 0.0) or 0.0)
+                ps = str(p.get("positionSide") or "BOTH").upper()
+                if amt == 0.0:
+                    continue
+                if (ps in {"LONG", "SHORT"} and ps == sd) or (ps == "BOTH" and (amt > 0) == (sd == "LONG")):
+                    qty = abs(amt)
+                    mark = float(p.get("markPrice", 0.0) or 0.0)
+        except Exception:
+            qty = None
+        try:
+            last = float(await self.client.get_ticker_price(self.symbol) or 0.0)
+        except Exception:
+            last = 0.0
+        sm_dir = Path(getattr(self.state_writer, "_dir", DASHBOARD_STATE_DIR))
+        action, why = assess_stop_reject(
+            side=sd,
+            stop=float(stop or 0.0),
+            working_type="CONTRACT_PRICE",
+            last_price=last,
+            mark_price=mark,
+            position_qty=qty,
+            exit_inflight=bool(exit_in_flight(sm_dir, str(self.symbol or ""), sd)),
+        )
+        self._record_execution_event(
+            stage="risk",
+            event="STOP_REJECT_ASSESSED",
+            reason=f"action={action}|{why}|err={str(error or '')[:120]}",
+            side=sd,
+        )
+        if action == "EXIT":
+            await self._emergency_close_with_evidence(context=f"STOP_REJECT_CROSSED:{why}", side=sd)
+        return action
+
+    async def _guarded_close(
+        self,
+        *,
+        side: str,
+        reason: str,
+        coid: str = "",
+        symbol: str = "",
+        ratio: float | None = None,
+        before_send: Any = None,
+    ) -> Any:
+        from engine.live.protection_sm import guarded_close
+
+        sym = str(symbol or self.symbol or "").upper()
+        sent = await guarded_close(
+            self.client,
+            Path(getattr(self.state_writer, "_dir", DASHBOARD_STATE_DIR)),
+            sym,
+            side,
+            reason=reason,
+            coid=coid,
+            ratio=ratio,
+            before_send=before_send,
+        )
+        if sent.status not in {"SENT", "DONE"}:
+            self._record_execution_event(
+                stage="close",
+                event=f"EXIT_{sent.status}",
+                reason=f"{reason}|{sent.why}"[:240],
+                side=sent.side or str(side or ""),
+                client_order_id=sent.coid,
+            )
+        return sent
+
+    async def _protective_snapshot_or_none(self, context: str) -> list[dict[str, Any]] | None:
+        try:
+            return list(await self._get_protective_orders())
+        except Exception as e:
+            self._logger.warning("[%s] %s: stop book unknown, nothing will be retired: %s", self.symbol, context, e)
+            return None
+
+    async def _retire_after_ack(
+        self,
+        kept: list[dict[str, Any]] | None,
+        new_order: Any,
+        new_coid: str,
+        *,
+        context: str,
+        keep_take_profit: bool = False,
+    ) -> None:
+        if not kept:
+            return
+        from engine.live.exec_safety import stops_to_retire_after_ack
+
+        for old in stops_to_retire_after_ack(
+            kept,
+            new_order_id=int(getattr(new_order, "order_id", 0) or 0),
+            new_client_id=str(new_coid or ""),
+            keep_take_profit=keep_take_profit,
+        ):
+            await self._cancel_one_protective(old, context=f"{context}_RETIRE")
+
+    async def _reduce_sl_failed(self, kept: list[dict[str, Any]] | None, *, side: str, why: str) -> None:
+        if kept:
+            self._logger.error(
+                "[%s] %s: remainder stop not placed; %d previous stops kept on the book", self.symbol, why, len(kept)
+            )
+            return
+        self._logger.error("[%s] CRITICAL %s: remainder has no known stop. Closing.", self.symbol, why)
+        try:
+            await self._emergency_close_with_evidence(context=why, side=side)
+        except Exception as _ce:
+            self._logger.error("[%s] Emergency close failed after %s: %s", self.symbol, why, _ce)
+
     async def _emergency_close_with_evidence(self, *, context: str, side: str) -> bool:
         """Flatten local state only after exchange-side close evidence."""
         from engine.live.exec_safety import close_result_is_filled
 
-        close_coid = self._make_client_order_id("C")
-        result = None
-        try:
-            result = await self.client.close_position(self.symbol, client_order_id=close_coid)
-        except Exception as exc:
-            self._logger.error("[%s] Emergency close failed after %s: %s", self.symbol, context, exc)
+        sent = await self._guarded_close(side=side, reason=str(context or "")[:160], coid=self._make_client_order_id("C"))
+        close_coid = sent.coid
+        if sent.status in {"DEDUPED", "REFUSED"}:
+            self._logger.warning("[%s] Emergency close not sent (%s): %s", self.symbol, context, sent.why)
+            self._record_execution_event(
+                stage="risk",
+                event="EMERGENCY_CLOSE_DEDUPED",
+                reason=f"{context}|{sent.why}"[:240],
+                side=side,
+            )
+            return False
+        result = sent.result
+        if sent.status == "UNKNOWN":
+            self._logger.error("[%s] Emergency close failed after %s: %s", self.symbol, context, sent.why)
 
         close_confirmed = close_result_is_filled(result)
         if not close_confirmed:
@@ -633,6 +764,15 @@ class V5TradingAgent:
             init_kl = list(self._init_klines_3m or [])[-lim:]
             if init_kl:
                 new_trader._bar_idx = 0
+                native_4h = list(self._init_klines_4h or [])
+                if native_4h:
+                    last_3m_ts = int(
+                        init_kl[-1].get("timestamp", init_kl[-1].get("t", 0)) or 0
+                    )
+                    new_trader._htf.seed_from_native_4h(
+                        native_4h,
+                        completed_through_ms=last_3m_ts + 180_000,
+                    )
                 for kk in init_kl:
                     bar = self._kline_to_bar(dict(kk))
                     self._warmup_feed_indicator_bar(new_trader, bar, feed_btc=True)
@@ -651,6 +791,12 @@ class V5TradingAgent:
         except Exception as _e:
             EXCEPTION_LOG.record("main.reload_trader_reloaded_log", _e)
 
+    def _clear_open_fill_mark(self) -> None:
+        """A close must not leave the previous open's timestamp for the next fill."""
+        self._last_open_fill_ts = 0.0
+        self._last_open_fill_price = 0.0
+        self._last_open_fill_qty = 0.0
+
     def _make_client_order_id(self, kind: str) -> str:
         sym = str(self.symbol or "").upper()
         coin = sym[:-4] if sym.endswith("USDT") else sym
@@ -664,6 +810,67 @@ class V5TradingAgent:
         self._coid_seq = seq
         base = f"V5{str(kind or 'X').upper()[:1]}_{coin}_{ms}_{seq:04d}"
         return base[:36]
+
+    def _admit_sized_risk(
+        self,
+        evt: Any,
+        *,
+        evt_side: str,
+        engine: str,
+        planned_risk: float,
+        quantity: float,
+        state_dir: Path,
+        entry: float = 0.0,
+        stop: float = 0.0,
+        allowed: float = 0.0,
+    ) -> bool:
+        """Final-qty risk: atomic portfolio check + durable reservation, every engine."""
+        from engine.live.portfolio_risk_budget import admit_new_risk
+
+        coid = str(getattr(self, "_open_intent_coid", "") or getattr(self, "_last_open_client_order_id", "") or "")
+        key = coid or f"PENDING|{str(self.symbol or '').upper()}|{evt_side}|{int(time.time() * 1000)}"
+        src = str(getattr(evt, "entry_mode", "") or "").upper().strip()
+        eng = "FAST_PROBE" if src == "FAST_PROBE" else str(engine or "MR").upper()
+        ok, why, view = admit_new_risk(
+            key=key,
+            symbol=str(self.symbol or ""),
+            side=str(evt_side or ""),
+            engine=eng,
+            planned_risk=float(planned_risk),
+            state_writer=self.state_writer,
+            state_dir=state_dir,
+            qty=float(quantity),
+            entry=float(entry),
+            stop=float(stop),
+            allowed=float(allowed),
+        )
+        if not ok:
+            self._logger.warning("[%s] BLOCKED risk budget: %s", self.symbol, why)
+            self._record_open_signal(evt, "rejected", why)
+            self.trader.abort_open()
+            return False
+        self._risk_key = key
+        self._logger.info(
+            "[%s] Risk reserved: key=%s engine=%s planned=$%.4f %s",
+            self.symbol,
+            key,
+            eng,
+            float(planned_risk),
+            view.summary(),
+        )
+        try:
+            from engine.live.order_intent import get_store
+            from engine.live.position_caps import set_reservation_risk
+
+            set_reservation_risk(str(self.symbol or ""), float(planned_risk))
+            if coid:
+                store = get_store(state_dir)
+                found = store.get_by_coid(coid)
+                if found is not None:
+                    store.update(found.intent_id, quantity=float(quantity), risk_usd=float(planned_risk))
+        except Exception as _e:
+            EXCEPTION_LOG.record("open.risk_writeback", _e)
+        return True
 
     _symbol_max_qty_cache: dict[str, float] = {}
 
@@ -1354,6 +1561,7 @@ class V5TradingAgent:
             self._last_close_fill_ts = float(ev.fill_ts or time.time())
         except Exception:
             self._last_close_fill_ts = time.time()
+        self._clear_open_fill_mark()
         try:
             if self.state_writer and getattr(self.state_writer, "_state", None) is not None:
                 getattr(self.state_writer._state, "exchange_positions", {}).pop(self.symbol, None)
@@ -1571,6 +1779,7 @@ class V5TradingAgent:
             self.trader.confirm_flatten_complete()
         except Exception as _e:
             EXCEPTION_LOG.record("reconcile_book.flatten", _e)
+        self._clear_open_fill_mark()
         try:
             if self.state_writer and getattr(self.state_writer, "_state", None) is not None:
                 getattr(self.state_writer._state, "exchange_positions", {}).pop(self.symbol, None)
@@ -1775,6 +1984,18 @@ class V5TradingAgent:
         This prevents "orphan" live positions from losing strategy-managed exits.
         """
         try:
+            if self.dry_run or not self.client:
+                self._logger.error("[%s] orphan adopt refused: no live position query", self.symbol)
+                return
+            try:
+                fresh = await self.client.get_position(self.symbol)
+            except Exception as e:
+                self._logger.error("[%s] orphan adopt refused: live position query failed: %s", self.symbol, e)
+                return
+            if not fresh or abs(float(fresh.get("positionAmt", 0) or 0.0)) <= 1e-12:
+                self._logger.warning("[%s] orphan adopt skipped: live position is flat", self.symbol)
+                return
+            exchange_pos = fresh
             amt = float(exchange_pos.get("positionAmt", 0) or 0.0)
             qty = abs(amt)
             if qty <= 1e-12:
@@ -1888,6 +2109,10 @@ class V5TradingAgent:
                 pos = getattr(self.trader, "_position", None)
                 if pos is not None and not getattr(pos, "origin_engine", ""):
                     pos.origin_engine = "LEGACY_UNKNOWN"
+            pos = getattr(self.trader, "_position", None)
+            if pos is not None:
+                pos.origin_engine = "MANUAL_CUSTODY"
+                pos.manual_custody = True
             self.trader._pending_signal_bar = -1
             self.trader._pending_signal_side = None
             self.trader._pending_omega = float("nan")
@@ -1909,8 +2134,10 @@ class V5TradingAgent:
             self._orphan_low_quality = bool(om_low > 0.01 and orphan_omega < om_low)
 
             try:
-                await self._cancel_orders(context="ORPHAN_STOP_CLAMP", scope="protective_only")
-                protective_orders = []
+                # A manual position may already have an operator stop. Refresh the
+                # book and let _ensure_protective_stop replace it only after the
+                # system stop is ACKed; never create an unprotected cancel-first gap.
+                protective_orders = await self._get_protective_orders()
             except Exception as _e:
                 EXCEPTION_LOG.record("main.adopt_orphan_protective_orders", _e)
             stop_restored = await self._ensure_protective_stop(
@@ -2165,6 +2392,30 @@ class V5TradingAgent:
                 )
             except Exception as e:
                 self._logger.warning("[%s] cancel protective algo order failed (%s): %s", self.symbol, context, e)
+
+    async def _cancel_one_protective(self, order: dict, *, context: str) -> None:
+        """Cancel one already-identified protective order. Never cancel-all."""
+        if not self.client or self.dry_run or not isinstance(order, dict):
+            return
+        order_id = int(order.get("orderId", 0) or 0)
+        coid = str(order.get("clientOrderId", "") or "")
+        algo_id = int(order.get("algoId", 0) or 0)
+        client_algo_id = str(order.get("clientAlgoId", "") or "")
+        try:
+            if algo_id > 0 or client_algo_id:
+                await self.client.cancel_algo_order(
+                    symbol=self.symbol,
+                    algo_id=algo_id if algo_id > 0 else None,
+                    client_algo_id=client_algo_id or None,
+                )
+            elif order_id > 0 or coid:
+                await self.client.cancel_order(
+                    symbol=self.symbol,
+                    order_id=order_id if order_id > 0 else None,
+                    client_order_id=coid or None,
+                )
+        except Exception as e:
+            self._logger.warning("[%s] cancel one protective failed (%s): %s", self.symbol, context, e)
 
     def _order_type_upper(self, order: dict) -> str:
         return str(order.get("type", order.get("orderType", "")) or "").upper()
@@ -2584,8 +2835,22 @@ class V5TradingAgent:
                 len(protective_orders),
                 has_position,
             )
-            await self._cancel_orders(context=context, scope="protective_only")
-            pos_after = await self.client.get_position(self.symbol)
+            if not has_position:
+                # One flat read is not proof: a stale read must not strip a live position's stop.
+                pos2 = await self.client.get_position(self.symbol)
+                if pos2 and abs(float(pos2.get("positionAmt", 0.0) or 0.0)) > 1e-12:
+                    self._logger.warning(
+                        "[%s] cleanup after %s: flat read not confirmed by re-read; protective orders kept",
+                        self.symbol,
+                        context,
+                    )
+                    self.state.position_open = True
+                    return
+                await self._cancel_orders(context=context, scope="protective_only")
+                pos_after = await self.client.get_position(self.symbol)
+            else:
+                # Live position: place the replacement first, retire the old set only after its ACK.
+                pos_after = pos
             has_position_after = bool(pos_after and abs(float(pos_after.get("positionAmt", 0.0) or 0.0)) > 1e-12)
             if has_position_after and pos_after:
                 try:
@@ -2638,10 +2903,19 @@ class V5TradingAgent:
                                 qty,
                                 stop_loss,
                             )
+                            if has_position:
+                                from engine.live.exec_safety import stops_to_retire_after_ack
+
+                                for old in stops_to_retire_after_ack(
+                                    protective_orders,
+                                    new_order_id=int(getattr(sl_order, "order_id", 0) or 0),
+                                    new_client_id=str(sl_coid or ""),
+                                ):
+                                    await self._cancel_one_protective(old, context=f"{context}_RETIRE")
                 except Exception as e:
                     self._logger.warning("[%s] Protective-order restore after cleanup failed: %s", self.symbol, e)
             protective_after = await self._get_protective_orders()
-            if protective_after:
+            if protective_after and not has_position_after:
                 self._logger.error(
                     "[%s] Protective-order cleanup incomplete after %s: remaining=%d",
                     self.symbol,
@@ -2705,9 +2979,12 @@ class V5TradingAgent:
                 self.symbol, pos_amt,
             )
             try:
-                close_coid = f"V5C_ORPHAN_{self.symbol}_{int(time.time()*1000)}"
-                res = await self.client.close_position(self.symbol, client_order_id=close_coid)
-                err = getattr(res, "error", None) if res is not None else "no_result"
+                close_coid = f"V5C_ORPHAN_{self.symbol}_{int(time.time()*1000)}"[:36]
+                sent = await self._guarded_close(
+                    side="LONG" if pos_amt > 0 else "SHORT", reason="PARITY_CLEAN_SLATE", coid=close_coid
+                )
+                res = sent.result
+                err = None if sent.sent else (sent.why or "no_result")
                 if err:
                     self._logger.error("[%s] Failed to close exchange position: %s", self.symbol, err)
                 else:
@@ -2815,6 +3092,11 @@ class V5TradingAgent:
                 mark_price=float(mark_price) if mark_price > 0 else None,
                 provenance=_prov,
             )
+            pos = getattr(self.trader, "_position", None)
+            origin = str(getattr(pos, "origin_engine", "") or "").upper().strip() if pos is not None else ""
+            if pos is not None and origin not in {"MR", "TREND"}:
+                pos.origin_engine = "MANUAL_CUSTODY"
+                pos.manual_custody = True
         except Exception as _e:
             EXCEPTION_LOG.record("main.bootstrap_state_update", _e)
         try:
@@ -2857,69 +3139,50 @@ class V5TradingAgent:
         qty = float(abs(pos_amt))
         if qty <= 0.0:
             return
-        ord_side = "SELL" if side_enum == Side.LONG else "BUY"
-        pos_side = self._exchange_position_side("LONG" if side_enum == Side.LONG else "SHORT")
-        if not pos_side:
-            self._note_protective_skip(reason="POSITION_MODE_UNKNOWN_BOOTSTRAP")
-            return
-
         try:
             protective = await self._get_protective_orders()
         except Exception as e:
             self._logger.warning("[%s] Bootstrap protective fetch UNKNOWN: %s", self.symbol, e)
             return
-        if protective and self._has_matching_stop_order(
-            protective,
-            side=ord_side,
-            position_side=pos_side,
-            stop_price=float(stop_price),
-            quantity=float(qty),
-        ):
-            self._logger.info("[%s] Bootstrapped exchange position with existing protective stop", self.symbol)
-            return
+        logical_side = "LONG" if side_enum == Side.LONG else "SHORT"
         try:
-            if protective:
-                await self._cancel_orders(context="bootstrap", scope="protective_only")
-        except Exception as _e:
-            EXCEPTION_LOG.record("main.bootstrap_cancel_orders", _e)
-        coid = f"BOOTSL_{int(time.time())}_{self.symbol[:6]}"
-        try:
-            res = await self.client.place_stop_market_order(
-                symbol=self.symbol,
-                side=ord_side,
-                quantity=float(qty),
-                stop_price=float(stop_price),
-                position_side=pos_side,
-                client_order_id=coid,
+            protected = await self._ensure_protective_stop(
+                position_side=logical_side,
+                exchange_qty=float(qty),
+                stop_loss=float(stop_price),
+                protective_orders=protective,
+                restore_cooldown_s=0.0,
+                force=True,
             )
         except Exception as e:
-            self._record_execution_event(stage="bootstrap", event="STOP_FAILED", reason=str(e), side=ord_side, client_order_id=coid, position_lifecycle_id=coid)
-            return
-        if getattr(res, "error", ""):
+            protected = False
             self._record_execution_event(
                 stage="bootstrap",
                 event="STOP_FAILED",
-                reason=str(getattr(res, "error", "") or ""),
-                side=ord_side,
-                client_order_id=str(getattr(res, "client_order_id", "") or coid),
-                order_id=int(getattr(res, "order_id", 0) or 0),
-                position_lifecycle_id=str(getattr(res, "client_order_id", "") or coid),
+                reason=str(e),
+                side=logical_side,
                 payload={"stop_price": float(stop_price), "entry_price": float(entry_price), "leverage": int(lev)},
             )
+        if not protected:
+            self._logger.error(
+                "[%s] Bootstrap adoption left position without confirmed protective stop; heartbeat will retry",
+                self.symbol,
+            )
             return
-        self._last_stop_placed_ts = time.time()
         self._record_execution_event(
             stage="bootstrap",
             event="STOP_PLACED",
             reason="bootstrap_existing_position",
-            side=ord_side,
-            client_order_id=str(getattr(res, "client_order_id", "") or coid),
-            order_id=int(getattr(res, "order_id", 0) or 0),
-            position_lifecycle_id=str(getattr(res, "client_order_id", "") or coid),
-            payload={"stop_price": float(stop_price), "entry_price": float(entry_price), "leverage": int(lev), "position_side": pos_side},
+            side=logical_side,
+            payload={"stop_price": float(stop_price), "entry_price": float(entry_price), "leverage": int(lev)},
         )
 
-    async def initialize(self, historical_klines: list[dict], trend_klines_1h: list[dict] | None = None) -> None:
+    async def initialize(
+        self,
+        historical_klines: list[dict],
+        trend_klines_1h: list[dict] | None = None,
+        htf_klines_4h: list[dict] | None = None,
+    ) -> None:
         """Initialize by feeding historical klines into V4LiveTrader."""
         self._logger.info("[%s] Initializing V5 agent", self.symbol)
 
@@ -2929,6 +3192,10 @@ class V5TradingAgent:
                 self._init_klines_3m = [dict(k) for k in list(historical_klines)[-lim:]]
             except Exception:
                 self._init_klines_3m = []
+            try:
+                self._init_klines_4h = [dict(k) for k in list(htf_klines_4h or [])]
+            except Exception:
+                self._init_klines_4h = []
             last_bar = self._kline_to_bar(historical_klines[-1])
             self.state.last_price = last_bar.close
             self.state.prev_price = last_bar.close
@@ -2937,6 +3204,28 @@ class V5TradingAgent:
             except Exception:
                 self._last_closed_kline_start_ms = 0
 
+        # Relative-strength ranking needs the same closed-bar history as the
+        # indicators. Without this explicit seed, a restart leaves every coin
+        # UNKNOWN for four hours even though 1500 warmup bars are available.
+        try:
+            from engine.orthogonal.relative_strength import seed_history
+            from engine.orthogonal.runtime import get_runtime
+
+            state_dir = Path(getattr(self.state_writer, "_dir", DASHBOARD_STATE_DIR))
+            ortho_rt = get_runtime()
+            ortho_rt.load(state_dir)
+            rs_bars = []
+            for row in list(historical_klines)[-160:]:
+                ts = int(row.get("timestamp", row.get("t", 0)) or 0)
+                close = float(row.get("close", row.get("c", 0.0)) or 0.0)
+                if ts > 0 and close > 0:
+                    rs_bars.append((ts, close))
+            seeded = seed_history(str(self.symbol or ""), rs_bars)
+            if seeded:
+                ortho_rt.save(state_dir)
+        except Exception as _e:
+            EXCEPTION_LOG.record("main.initialize_relative_strength_seed", _e)
+
         # Feed historical klines (indicator + HTF warmup; no strategy opens)
         warmup_failed = False
         self.trader._bar_idx = 0
@@ -2944,6 +3233,21 @@ class V5TradingAgent:
             self._trend_cont.reset(reason="init")
         except Exception:
             pass
+        try:
+            if htf_klines_4h and historical_klines:
+                last_3m_ts = int(
+                    historical_klines[-1].get(
+                        "timestamp", historical_klines[-1].get("t", 0)
+                    )
+                    or 0
+                )
+                self.trader._htf.seed_from_native_4h(
+                    htf_klines_4h,
+                    completed_through_ms=last_3m_ts + 180_000,
+                )
+        except Exception as _e:
+            warmup_failed = True
+            EXCEPTION_LOG.record("main.initialize_native_4h_warmup", _e)
         for kline in historical_klines:
             kk = dict(kline)
             if "feed_source" not in kk:
@@ -2977,10 +3281,12 @@ class V5TradingAgent:
         try:
             snap = self.trader._htf.snapshot()
             self._logger.info(
-                "[%s] HTF warmup: n_3m=%s n_4h=%s ready=%s ready_72h=%s struct=%s",
+                "[%s] HTF warmup: n_3m=%s n_4h=%s native_4h=%s ema200_ready=%s ready=%s ready_72h=%s struct=%s",
                 self.symbol,
                 int(getattr(snap, "n_3m", 0) or 0),
                 int(getattr(snap, "n_4h", 0) or 0),
+                int(getattr(snap, "native_4h_seeded", 0) or 0),
+                bool(getattr(snap, "ema200_ready", False)),
                 bool(getattr(snap, "ready", False)),
                 bool(getattr(snap, "ready_72h", False)),
                 str(getattr(snap, "structure", "") or ""),
@@ -3030,10 +3336,11 @@ class V5TradingAgent:
         except Exception:
             pass
         self._logger.info(
-            "[%s] Initialized with %d historical bars and %d trend 1h bars, ready=%s",
+            "[%s] Initialized with %d historical bars, %d trend 1h bars, %d native 4h bars, ready=%s",
             self.symbol,
             len(historical_klines),
             len(trend_klines_1h or []),
+            len(htf_klines_4h or []),
             self.trader.bar_count > 0,
         )
 
@@ -3809,9 +4116,38 @@ class V5TradingAgent:
                     if not position_side:
                         self._logger.warning("[%s] POSITION_MODE_UNKNOWN: keep existing trail SL", self.symbol)
                         pos = None
+                        kept_stops = None
                     else:
-                        await self._cancel_orders(context="TRAIL_UPDATE", scope="protective_only")
+                        # Place the replacement first. Cancelling the live stop
+                        # before the new one is accepted leaves the position naked
+                        # when the exchange rejects the new price.
+                        kept_stops = None
+                        try:
+                            kept_stops = list(await self._get_protective_orders())
+                        except Exception as _book_e:
+                            self._logger.warning(
+                                "[%s] trail replace: stop book unknown, existing stops will be kept: %s",
+                                self.symbol,
+                                _book_e,
+                            )
                         pos = await self.client.get_position(self.symbol)
+                        from engine.live.exec_safety import stop_would_loosen
+
+                        tighter = stop_would_loosen(str(evt_side or ""), float(evt.new_trail_stop), kept_stops)
+                        if tighter > 0:
+                            self._logger.warning(
+                                "[%s] TRAIL_REFUSED_LOOSER: new_stop=%.8f would loosen resting stop %.8f; kept",
+                                self.symbol,
+                                float(evt.new_trail_stop),
+                                tighter,
+                            )
+                            self._record_execution_event(
+                                stage="trail",
+                                event="TRAIL_REFUSED_LOOSER",
+                                reason=f"src={src0 or 'strategy'}|new_stop={float(evt.new_trail_stop):.8f}|resting={tighter:.8f}|audit_id={audit_id}",
+                                side=str(evt_side or ""),
+                            )
+                            pos = None
                     if pos:
                         amt = float(pos.get("positionAmt", 0) or 0)
                         sl_qty = abs(amt)
@@ -3840,18 +4176,21 @@ class V5TradingAgent:
                             )
                             if sl_order.error:
                                 self._logger.error(
-                                    "[%s] Failed to update trailing stop: %s", self.symbol, sl_order.error
+                                    "[%s] Failed to update trailing stop: %s; existing stop kept",
+                                    self.symbol,
+                                    sl_order.error,
                                 )
-                                try:
-                                    await self._ensure_protective_stop(
-                                        position_side=str(evt_side or ""),
-                                        exchange_qty=float(sl_qty or 0.0),
-                                        stop_loss=float(evt.new_trail_stop),
-                                        protective_orders=None,
-                                        force=True,
-                                    )
-                                except Exception as _e:
-                                    EXCEPTION_LOG.record("main.process_event_hermes_tp_audit", _e)
+                                if not kept_stops:
+                                    try:
+                                        await self._ensure_protective_stop(
+                                            position_side=str(evt_side or ""),
+                                            exchange_qty=float(sl_qty or 0.0),
+                                            stop_loss=float(evt.new_trail_stop),
+                                            protective_orders=None,
+                                            force=True,
+                                        )
+                                    except Exception as _e:
+                                        EXCEPTION_LOG.record("main.process_event_hermes_tp_audit", _e)
                                 if audit_id and is_hermes:
                                     self._record_execution_event(
                                         stage="hermes",
@@ -3891,6 +4230,21 @@ class V5TradingAgent:
                                             self.trader.confirm_hermes_tp_applied(audit_id)
                                     except Exception as _e:
                                         EXCEPTION_LOG.record("main.process_event_hermes_tp_applied", _e)
+                                if kept_stops:
+                                    from engine.live.exec_safety import stops_to_retire_after_ack
+
+                                    for old in stops_to_retire_after_ack(
+                                        kept_stops,
+                                        new_order_id=int(getattr(sl_order, "order_id", 0) or 0),
+                                        new_client_id=str(sl_coid or ""),
+                                        keep_take_profit=True,
+                                    ):
+                                        await self._cancel_one_protective(old, context="TRAIL_UPDATE_RETIRE")
+                                elif kept_stops is None:
+                                    self._logger.warning(
+                                        "[%s] trail ack left previous stops in place: book was unknown",
+                                        self.symbol,
+                                    )
                     await self._cleanup_residual_protective_orders(context="TRAIL_UPDATE", expect_position_open=True)
                 except Exception as e:
                     self._logger.error("[%s] Failed to update trailing stop: %s", self.symbol, e)
@@ -4671,6 +5025,57 @@ class V5TradingAgent:
     ) -> bool:
         from engine.orthogonal.constants import btc_open_block_reason
 
+        pause_action = ""
+        try:
+            from engine.live.impulse_switch_pause import candidate_action
+            pause_action = candidate_action(
+                str(getattr(evt, "entry_source", "") or ""),
+                str(evt_side or ""),
+                str(getattr(evt, "impulse_switch_side", "") or ""),
+            )
+        except Exception as _e_pause:
+            EXCEPTION_LOG.record("pre_open.impulse_switch_pause", _e_pause)
+            pause_action = ""
+        if pause_action == "would_pause":
+            try:
+                from engine.live.impulse_switch_pause import record_pause
+                record_pause(
+                    signal_id=str(getattr(self.trader, "_pending_signal_id", "") or "") or f"{symbol_upper}|{evt_side}",
+                    symbol=symbol_upper,
+                    side=str(evt_side or ""),
+                    entry_source=str(getattr(evt, "entry_source", "") or ""),
+                    switch_side=str(getattr(evt, "impulse_switch_side", "") or ""),
+                    path="pre_open",
+                    planned_risk_pct=float(getattr(evt, "position_risk_pct", 0.0) or 0.0),
+                    state_dir=state_dir,
+                    would_pause=True,
+                )
+            except Exception as _e_would:
+                EXCEPTION_LOG.record("pre_open.impulse_switch_would_pause", _e_would)
+        if pause_action == "pause":
+            sid = str(getattr(self.trader, "_pending_signal_id", "") or "")
+            try:
+                from engine.live.impulse_switch_pause import record_pause
+                from engine.live.confirm_queue import drop_item
+                record_pause(
+                    signal_id=sid or f"{symbol_upper}|{evt_side}",
+                    symbol=symbol_upper,
+                    side=str(evt_side or ""),
+                    entry_source=str(getattr(evt, "entry_source", "") or ""),
+                    switch_side=str(getattr(evt, "impulse_switch_side", "") or ""),
+                    path="pre_open",
+                    planned_risk_pct=float(getattr(evt, "position_risk_pct", 0.0) or 0.0),
+                    state_dir=state_dir,
+                )
+                if sid:
+                    drop_item(sid, state_dir)
+            except Exception as _e_pause_rec:
+                EXCEPTION_LOG.record("pre_open.impulse_switch_pause_record", _e_pause_rec)
+            self._logger.warning("[%s] BLOCKED impulse-switch aligned open", self.symbol)
+            self._record_open_signal(evt, "rejected", "IMPULSE_SWITCH_PAUSE")
+            self.trader.abort_open(force=True)
+            return False
+
         blocked_mode, mode_why = self._event_mode_blocks_open()
         if blocked_mode:
             self._logger.warning("[%s] BLOCKED: %s", self.symbol, mode_why)
@@ -4777,6 +5182,32 @@ class V5TradingAgent:
                     return False
             except Exception:
                 self._record_open_signal(evt, "rejected", "P0Guard_Exception")
+                self.trader.abort_open()
+                return False
+        rs_filter_enabled = str(
+            os.environ.get("V5_RELATIVE_STRENGTH_OPEN_FILTER", "0") or "0"
+        ).strip().lower() in {"1", "true", "yes", "on"}
+        if rs_filter_enabled:
+            try:
+                from engine.orthogonal.relative_strength import open_filter
+
+                ok_rs, why_rs = open_filter(
+                    symbol_upper, side_n, enabled=True,
+                )
+                if not ok_rs:
+                    self._logger.warning(
+                        "[%s] BLOCKED relative-strength selection: %s",
+                        self.symbol,
+                        why_rs,
+                    )
+                    self._record_open_signal(evt, "rejected", why_rs)
+                    self.trader.abort_open()
+                    return False
+            except Exception as _e:
+                EXCEPTION_LOG.record("pre_open.relative_strength", _e)
+                self._record_open_signal(
+                    evt, "rejected", "RELATIVE_STRENGTH_CHECK_FAILED",
+                )
                 self.trader.abort_open()
                 return False
         try:
@@ -5083,7 +5514,7 @@ class V5TradingAgent:
             from engine.live.protection_slots import (
                 blocks_new_cluster_risk,
                 can_reserve_protection,
-                mark_exchange_algo_count,
+                refresh_exchange_algo_count,
             )
 
             blocked_u, why_u = blocks_new_cluster_risk()
@@ -5094,11 +5525,20 @@ class V5TradingAgent:
                 return False
             if self.client is not None:
                 try:
-                    algos = await self.client.get_open_algo_orders()
-                    if isinstance(algos, list):
-                        mark_exchange_algo_count(len(algos))
-                except Exception as _ae:
-                    EXCEPTION_LOG.record("pre_open.algo_count", _ae)
+                    algo_timeout_s = float(
+                        os.environ.get("V5_PREOPEN_ALGO_COUNT_TIMEOUT_S", "4") or 4
+                    )
+                except (TypeError, ValueError):
+                    algo_timeout_s = 4.0
+                refreshed, refresh_reason = await refresh_exchange_algo_count(
+                    self.client, timeout_s=algo_timeout_s,
+                )
+                if not refreshed:
+                    self._logger.warning(
+                        "[%s] pre-open algo count refresh failed: %s; using fresh cache or fail-closed",
+                        self.symbol,
+                        refresh_reason,
+                    )
             ok_slot, slot_reason = can_reserve_protection(symbol_upper)
             if not ok_slot:
                 self._logger.warning("[%s] BLOCKED protection capacity: %s", self.symbol, slot_reason)
@@ -5184,6 +5624,47 @@ class V5TradingAgent:
                     return False
         except Exception as _e:
             EXCEPTION_LOG.record("pre_open.weak_bias_counter_cap", _e)
+
+        # Final legal-candidate ordering. This stage cannot create a signal:
+        # only candidates that passed every permission/risk gate above enter
+        # the short batch, and normal atomic position caps still run below.
+        try:
+            from engine.live.open_selection import choose_open_candidate
+            from engine.live.portfolio_risk_budget import is_trend_class
+
+            total_now = count_open(sw)
+            same_now = count_same_dir(sw, side_n)
+            total_free = max(0, int(MAX_TOTAL) - int(total_now))
+            same_free = max(0, int(MAX_SAME_DIR) - int(same_now))
+            selection_slots = max(1, min(total_free, same_free))
+            decision_bar_ms = int(getattr(self.trader, "_cur_ts_ms", 0) or 0)
+            if decision_bar_ms <= 0:
+                decision_bar_ms = int(time.time() * 1000 // 180_000 * 180_000)
+            ok_sel, why_sel = await choose_open_candidate(
+                state_dir=state_dir,
+                symbol=symbol_upper,
+                side=side_n,
+                bar_ts_ms=decision_bar_ms,
+                slots=selection_slots,
+                allow_fill=not is_trend_class(getattr(evt, "engine_source", ""), getattr(evt, "entry_mode", "")),
+            )
+            if ok_sel and str(why_sel).startswith("RS_SELECTION_FILL"):
+                setattr(evt, "rs_fill", True)
+                self._logger.info("[%s] RS slot fill (reduced risk): %s", self.symbol, why_sel)
+            if not ok_sel:
+                self._logger.info(
+                    "[%s] DEFERRED by relative-BTC candidate selection: %s",
+                    self.symbol,
+                    why_sel,
+                )
+                self._record_open_signal(evt, "rejected", why_sel)
+                self.trader.abort_open()
+                return False
+        except Exception as _e:
+            EXCEPTION_LOG.record("pre_open.relative_btc_selection", _e)
+            # Selection is preference, never a permission source. If its
+            # research data is unavailable, preserve the already-authorized
+            # legacy candidate and let the hard capacity gates decide.
 
         # 超限则轮换（同一 victim 互斥）；成功后原子预留坑位（防并发多开）
         for attempt in range(3):
@@ -5453,7 +5934,14 @@ class V5TradingAgent:
 
             self._logger.info("[%s] Force closing %s reason=%s qty=%.6f upnl=%.4f", self.symbol, sym, reason, qty, upnl)
             close_coid = f"V5C_{reason[:12]}_{sym}_{int(time.time()*1000)}"[:36]
-            close_order = await self.client.close_position(sym, client_order_id=close_coid)
+            sent = await self._guarded_close(side=side_label, reason=str(reason), coid=close_coid, symbol=sym)
+            if not sent.sent:
+                self._logger.error(
+                    "[%s] Force close %s not confirmed sent: %s %s", self.symbol, sym, sent.status, sent.why
+                )
+                return False
+            side_label = sent.side or side_label
+            close_order = sent.result
             close_ts = time.time()
             exit_price = 0.0
             try:
@@ -5652,16 +6140,31 @@ class V5TradingAgent:
                                 "[%s] REVERSE_CLOSE: Closing %s (qty=%.6f) before opening %s",
                                 self.symbol, existing_side, close_qty, new_side,
                             )
-                            try:
-                                await self._cancel_orders(context="REVERSE_CLOSE", scope="protective_only")
-                            except Exception as e:
-                                self._logger.warning("[%s] cancel protective before reverse close: %s", self.symbol, e)
                             close_coid = ""
                             try:
                                 close_coid = self._make_client_order_id("C")
                             except Exception:
                                 close_coid = ""
-                            close_order = await self.client.close_position(self.symbol, client_order_id=close_coid)
+
+                            async def _cancel_before_reverse() -> None:
+                                await self._cancel_orders(context="REVERSE_CLOSE", scope="protective_only")
+
+                            sent = await self._guarded_close(
+                                side=existing_side,
+                                reason=f"REVERSE_CLOSE:{new_side}",
+                                coid=close_coid,
+                                before_send=_cancel_before_reverse,
+                            )
+                            if sent.status in {"DEDUPED", "REFUSED"}:
+                                self._logger.warning(
+                                    "[%s] REVERSE_CLOSE not sent (%s), aborting new open", self.symbol, sent.why
+                                )
+                                self.state.position_open = True
+                                self._record_open_signal(evt, "rejected", f"ReverseCloseDeduped:{sent.why}"[:200])
+                                self.trader.abort_open()
+                                return False
+                            close_coid = sent.coid
+                            close_order = sent.result
                             close_order = await self._reconcile_close_order_result(
                                 close_order,
                                 close_coid=close_coid,
@@ -5941,6 +6444,7 @@ class V5TradingAgent:
         return True
 
     async def _phase_open_sizing_and_preflight(self, evt: TradeEvent, *, evt_side: str) -> dict | None:
+        self._risk_key = ""
         sizing = await self._phase_grm_sizing(evt)
         if sizing is None:
             return None
@@ -6266,6 +6770,14 @@ class V5TradingAgent:
 
         strategy_risk_pct = float(getattr(evt, "position_risk_pct", 0.0) or 0.0)
         risk_budget_usd = 0.0
+        wallet_risk_base = float(balance or 0.0)
+        try:
+            bal_st = getattr(getattr(self.state_writer, "_state", None), "balance", None)
+            state_wallet = float(getattr(bal_st, "total_balance", 0.0) or 0.0)
+            if state_wallet > 0:
+                wallet_risk_base = state_wallet
+        except Exception:
+            pass
         capital_notional: float | None = None
         capital_error = ""
         if capital_enforce:
@@ -6279,7 +6791,7 @@ class V5TradingAgent:
                         apply_slot_quality_scale as _slot_q,
                         notional_from_margin_leverage as _ntl,
                     )
-                    wallet_total = float(balance or 0.0)
+                    wallet_total = float(wallet_risk_base)
                     margin_used = 0.0
                     try:
                         bal_st = getattr(getattr(self.state_writer, "_state", None), "balance", None)
@@ -6391,7 +6903,77 @@ class V5TradingAgent:
         elif float(wallet_total := float(balance or 0.0)) > 0:
             strategy_risk_pct = (risk_budget_usd / wallet_total) if wallet_total > 0 else 0.0
 
-        risk_per_unit = stop_distance * quantity
+        # Final live sizing invariant: topology and leverage may allocate margin,
+        # but neither may raise stop-loss dollars above the configured risk cap.
+        from engine.live.helpers import live_position_risk_pct
+
+        live_risk_pct = float(live_position_risk_pct(strategy_risk_pct))
+        from engine.live.portfolio_risk_budget import (
+            compute_headroom,
+            headroom_gates_size,
+            is_trend_class,
+            max_qty_for_risk,
+            planned_risk_usd,
+            trend_risk_pct,
+        )
+
+        trend_class = is_trend_class(getattr(evt, "engine_source", ""), getattr(evt, "entry_mode", ""))
+        if trend_class and trend_risk_pct() > 0:
+            live_risk_pct = min(live_risk_pct, trend_risk_pct()) if live_risk_pct > 0 else trend_risk_pct()
+        risk_mult = 1.0
+        if str(getattr(evt, "entry_mode", "") or "").upper() == "P0_ALIGNED_MR":
+            try:
+                from engine.orthogonal.directional_guard import aligned_mr_size_mult
+
+                risk_mult = float(aligned_mr_size_mult())
+            except Exception:
+                risk_mult = 0.5
+        if bool(getattr(evt, "rs_fill", False)):
+            try:
+                fill_mult = float(os.environ.get("V5_RS_FILL_RISK_MULT", "0.5") or 0.5)
+            except (TypeError, ValueError):
+                fill_mult = 0.5
+            risk_mult *= min(1.0, max(0.0, fill_mult))
+        hard_stop_risk_cap = max(0.0, wallet_risk_base * live_risk_pct * risk_mult)
+        if hard_stop_risk_cap <= 0:
+            self._logger.error("[%s] stop-risk cap unavailable; refusing open", self.symbol)
+            self._record_open_signal(evt, "rejected", "StopRiskCapUnavailable")
+            self.trader.abort_open()
+            return None
+        budget_state_dir = Path(getattr(self.state_writer, "_dir", DASHBOARD_STATE_DIR))
+        budget_view = compute_headroom(self.state_writer, budget_state_dir)
+        budget_block = budget_view.block_reason()
+        if budget_block:
+            self._logger.error("[%s] risk budget refuses open: %s", self.symbol, budget_block)
+            self._record_open_signal(evt, "rejected", budget_block)
+            self.trader.abort_open()
+            return None
+        allowed_risk = hard_stop_risk_cap
+        if headroom_gates_size():
+            allowed_risk = min(allowed_risk, budget_view.headroom)
+        if allowed_risk <= 0:
+            self._logger.warning("[%s] BLOCKED portfolio headroom: %s", self.symbol, budget_view.summary())
+            self._record_open_signal(evt, "rejected", f"PortfolioHeadroom({budget_view.summary()})")
+            self.trader.abort_open()
+            return None
+        sl_for_risk = float(getattr(evt, "stop_loss", 0.0) or stop_loss)
+        max_qty = max_qty_for_risk(float(entry_price), sl_for_risk, allowed_risk)
+        if quantity > max_qty:
+            quantity = max_qty
+            notional = quantity * float(entry_price)
+            self._logger.warning(
+                "[%s] Risk budget clamp: cap=$%.4f headroom=$%.4f qty=%.8f notional=$%.2f",
+                self.symbol,
+                hard_stop_risk_cap,
+                budget_view.headroom,
+                quantity,
+                notional,
+            )
+        risk_budget_usd = planned_risk_usd(float(entry_price), sl_for_risk, quantity)
+        if wallet_risk_base > 0:
+            strategy_risk_pct = risk_budget_usd / wallet_risk_base
+
+        risk_per_unit = risk_budget_usd
         self._logger.info(
             "[%s] Position sizing: risk_budget=$%.2f (risk_pct=%.4f bal=$%.2f), notional=$%.2f, qty=%.8f, risk_if_stopped=$%.2f mode=%s",
             self.symbol,
@@ -6420,17 +7002,17 @@ class V5TradingAgent:
                         min_notional = float(filter.get("notional", filter.get("minNotional", 0.0)) or 0.0)
 
                 if step_size > 0:
-                    quantity = math.floor(quantity / step_size) * step_size
+                    quantity = math.floor(quantity / step_size + 1e-9) * step_size
+                below_min = ""
                 if min_qty > 0 and quantity + 1e-12 < min_qty:
-                    quantity = min_qty if step_size <= 0 else math.ceil(min_qty / step_size) * step_size
-
-                if min_notional > 0:
-                    notional_now = quantity * entry_price
-                    if notional_now + 1e-12 < min_notional:
-                        required_qty = min_notional / entry_price
-                        if step_size > 0:
-                            required_qty = math.ceil(required_qty / step_size) * step_size
-                        quantity = required_qty
+                    below_min = f"BelowMinQty:{quantity:.8f}<{min_qty:.8f}"
+                elif min_notional > 0 and quantity * entry_price + 1e-12 < min_notional:
+                    below_min = f"BelowMinNotional:{quantity * entry_price:.4f}<{min_notional:.4f}"
+                if below_min:
+                    self._logger.warning("[%s] risk-sized qty under exchange minimum: %s", self.symbol, below_min)
+                    self._record_open_signal(evt, "rejected", below_min)
+                    self.trader.abort_open()
+                    return None
 
                 self._logger.info(
                     "[%s] Quantity after filters: %.8f (minQty=%.8f step=%.8f minNotional=%.2f)",
@@ -6448,6 +7030,23 @@ class V5TradingAgent:
             self._record_open_signal(evt, "rejected", f"QuantityInvalid:{quantity}")
             self.trader.abort_open()
             return None
+
+        final_stop_risk = planned_risk_usd(float(entry_price), sl_for_risk, float(quantity))
+        if final_stop_risk > allowed_risk + max(1e-6, allowed_risk * 1e-6):
+            self._logger.error(
+                "[%s] Rounded qty exceeds risk budget: risk=$%.4f allowed=$%.4f",
+                self.symbol,
+                final_stop_risk,
+                allowed_risk,
+            )
+            self._record_open_signal(
+                evt,
+                "rejected",
+                f"StopRiskCapExceeded:{final_stop_risk:.4f}>{allowed_risk:.4f}",
+            )
+            self.trader.abort_open()
+            return None
+        notional = float(quantity) * float(entry_price)
 
         if not PURE_EXECUTOR_MODE:
             max_protective = int(float(os.environ.get("MAX_PROTECTIVE_ORDERS_PER_SYMBOL", "40") or 40))
@@ -6520,17 +7119,23 @@ class V5TradingAgent:
                     self._record_open_signal(evt, "rejected", why_c)
                     self.trader.abort_open()
                     return None
-                coid = str(getattr(self, "_open_intent_coid", "") or getattr(self, "_last_open_client_order_id", "") or "")
-                if coid:
-                    store = get_store(Path(getattr(self.state_writer, "_dir", DASHBOARD_STATE_DIR)))
-                    found = store.get_by_coid(coid)
-                    if found is not None:
-                        store.update(found.intent_id, quantity=float(quantity), risk_usd=float(real_risk))
             except Exception as _e:
                 EXCEPTION_LOG.record("main.cluster_after_sizing", _e)
                 self._record_open_signal(evt, "rejected", "MrCluster:check_failed")
                 self.trader.abort_open()
                 return None
+        if not self._admit_sized_risk(
+            evt,
+            evt_side=evt_side,
+            engine=src_cluster,
+            planned_risk=float(final_stop_risk),
+            quantity=float(quantity),
+            state_dir=budget_state_dir,
+            entry=float(entry_price),
+            stop=float(sl_for_risk),
+            allowed=float(allowed_risk),
+        ):
+            return None
         return {
             "balance": balance,
             "entry_price": entry_price,
@@ -6540,7 +7145,8 @@ class V5TradingAgent:
             "notional": float(notional),
             "side": str(side),
             "position_side": str(position_side),
-            "risk_budget_usd": float(risk_budget_usd),
+            "risk_budget_usd": float(final_stop_risk),
+            "risk_key": str(getattr(self, "_risk_key", "") or ""),
         }
 
     async def _phase_open_execute_market(self, evt: TradeEvent, *, evt_side: str, ctx: dict) -> tuple[Any, str] | None:
@@ -6572,6 +7178,36 @@ class V5TradingAgent:
         open_coid = str(getattr(self, "_open_intent_coid", "") or getattr(self, "_last_open_client_order_id", "") or "").strip()
         if not open_coid:
             open_coid = self._persist_open_intent(evt, evt_side=evt_side)
+        from engine.live.portfolio_risk_budget import (
+            ORDER_TERMINAL,
+            ST_SUBMITTED,
+            ST_UNKNOWN,
+            mark_reservation,
+            rekey_reservation,
+            release_reservation,
+            transfer_fill,
+        )
+
+        risk_dir = Path(getattr(self.state_writer, "_dir", DASHBOARD_STATE_DIR))
+        risk_key = str(ctx.get("risk_key") or "")
+        if not risk_key:
+            self._logger.error("[%s] no risk reservation before submit; refusing open", self.symbol)
+            self._record_open_signal(evt, "rejected", "RiskBudget:NO_RESERVATION")
+            self.trader.abort_open()
+            return None
+        if open_coid and open_coid != risk_key:
+            if not rekey_reservation(risk_dir, risk_key, open_coid):
+                self._logger.error("[%s] risk reservation rekey not persisted; refusing open", self.symbol)
+                self._record_open_signal(evt, "rejected", "RiskBudget:LEDGER_WRITE_FAILED")
+                self.trader.abort_open()
+                return None
+            risk_key = open_coid
+            self._risk_key = risk_key
+        if not mark_reservation(risk_dir, risk_key, ST_SUBMITTED):
+            self._logger.error("[%s] SUBMITTED not persisted; refusing open", self.symbol)
+            self._record_open_signal(evt, "rejected", "RiskBudget:LEDGER_WRITE_FAILED")
+            self.trader.abort_open()
+            return None
         sid = str(getattr(self.trader, "_pending_signal_id", "") or "").strip()
         self._mark_submit_attempt(evt_side=evt_side, coid=open_coid, signal_id=sid)
         order = await self.client.place_market_order(
@@ -6581,6 +7217,10 @@ class V5TradingAgent:
             position_side=position_side,
             client_order_id=open_coid,
         )
+        from engine.order_reconcile import order_error_is_ambiguous
+
+        # A later attempt's clean reject never settles an earlier ambiguous one.
+        first_ambiguous = bool(order.error) and bool(order_error_is_ambiguous(str(order.error)))
         # -4061: positionSide mismatches account mode — refresh mode and retry once
         if order.error and "-4061" in str(order.error):
             try:
@@ -6651,9 +7291,19 @@ class V5TradingAgent:
             # 超时等「模糊错误」且对账未能确认 → 订单状态 UNKNOWN：
             # 交易所可能已成交（裸仓），立即从交易所回读领回管理，而不是只当失败。
             try:
-                from engine.order_reconcile import order_error_is_ambiguous
-
-                if order_error_is_ambiguous(str(order.error)):
+                ambiguous = first_ambiguous or bool(order_error_is_ambiguous(str(order.error)))
+            except Exception as _e:
+                EXCEPTION_LOG.record("open.order_error_classify", _e)
+                ambiguous = True
+            try:
+                if ambiguous:
+                    mark_reservation(risk_dir, risk_key, ST_UNKNOWN)
+                else:
+                    release_reservation(risk_dir, risk_key, why="ORDER_REJECTED")
+            except Exception as _e:
+                EXCEPTION_LOG.record("open.risk_reservation_after_error", _e)
+            try:
+                if ambiguous:
                     self._record_execution_event(
                         stage="order",
                         event="ORDER_UNKNOWN",
@@ -6707,6 +7357,43 @@ class V5TradingAgent:
             order.order_id,
             float(order.avg_price) if order.avg_price else 0,
         )
+        self._last_open_fill_ts = time.time()
+        if float(fill_px or 0.0) > 0:
+            self._last_open_fill_price = float(fill_px)
+        filled_qty = 0.0
+        try:
+            filled_qty = float(getattr(order, "executed_qty", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            filled_qty = 0.0
+        if filled_qty <= 0:
+            filled_qty = float(quantity or 0.0)
+        if filled_qty > 0:
+            self._last_open_fill_qty = filled_qty
+        # Only an exchange-reported executed qty moves risk to the book. An ACK
+        # without it leaves the reservation for reconcile_reservations.
+        try:
+            ack_status = str(getattr(order, "status", "") or "").upper()
+            ack_qty = float(getattr(order, "executed_qty", 0.0) or 0.0) if ack_status else 0.0
+            if ack_status and ack_qty > 0:
+                moved = transfer_fill(
+                    risk_dir,
+                    risk_key,
+                    filled_qty=ack_qty,
+                    avg_price=float(getattr(order, "avg_price", 0.0) or 0.0),
+                    done=ack_status in ORDER_TERMINAL,
+                    stop=float(getattr(evt, "stop_loss", 0.0) or 0.0),
+                )
+                if moved.get("over_budget"):
+                    self._record_execution_event(
+                        stage="risk",
+                        event="RISK_BUDGET_BREACH",
+                        reason=f"actual={moved.get('actual_risk', 0.0):.4f}>allowed={float(ctx.get('risk_budget_usd') or 0.0):.4f}",
+                        side=evt_side,
+                        client_order_id=open_coid,
+                        position_lifecycle_id=open_coid,
+                    )
+        except Exception as _e:
+            EXCEPTION_LOG.record("open.risk_transfer_fill", _e)
         if str(getattr(evt, "engine_source", "") or "MR").upper().strip() != "TREND":
             try:
                 from engine.live.mr_cluster import record_mr_open, stop_risk_usd
@@ -6769,6 +7456,38 @@ class V5TradingAgent:
 
         sl_side = "SELL" if evt_side == "LONG" else "BUY"
         sl_qty = float(order.executed_qty) if order.executed_qty > 0 else float(quantity)
+
+        async def _exchange_already_flat(context: str) -> bool:
+            if not self.client:
+                return False
+            try:
+                live = await self.client.get_position(self.symbol)
+            except Exception as e:
+                self._logger.warning(
+                    "[%s] live position recheck before SL failed (%s): %s",
+                    self.symbol,
+                    context,
+                    e,
+                )
+                return False
+            amt = 0.0 if not live else abs(float(live.get("positionAmt", 0) or 0.0))
+            if amt > 1e-12:
+                return False
+            self._logger.warning("[%s] skip STOP_MARKET: exchange already flat (%s)", self.symbol, context)
+            try:
+                self._last_close_fill_ts = time.time()
+            except Exception:
+                pass
+            self._clear_open_fill_mark()
+            try:
+                self.trader.force_flatten()
+                self.trader.confirm_flatten_complete()
+            except Exception:
+                pass
+            self.state.position_open = False
+            self.state.entry_price = 0.0
+            self.state.unrealized_pnl = 0.0
+            return True
         fill_entry_time = time.time()
         self.trader.confirm_open_filled(
             entry_time=fill_entry_time,
@@ -6858,6 +7577,8 @@ class V5TradingAgent:
                 await self._cancel_orders(context="OPEN_SL_REFRESH", scope="protective_only")
             except Exception as _e:
                 EXCEPTION_LOG.record("_handle_open.open_sl_refresh.cancel_orders", _e)
+            if await _exchange_already_flat("OPEN_SL"):
+                return None
             self._record_execution_event(
                 stage="order",
                 event="PROTECTION_SUBMIT_ATTEMPT",
@@ -6897,6 +7618,8 @@ class V5TradingAgent:
                     sl_coid_sl = self._make_client_order_id("S")
                 except Exception:
                     sl_coid_sl = sl_coid_sl or ""
+                if await _exchange_already_flat("OPEN_SL_4045_RETRY"):
+                    return None
                 sl_order = await self.client.place_stop_market_order(
                     symbol=self.symbol,
                     side=sl_side,
@@ -6951,6 +7674,26 @@ class V5TradingAgent:
                         order_id=self._last_open_order_id,
                         client_order_id=self._last_open_client_order_id,
                     )
+                    if kind == STATUS_ORDER_REJECT and "-2021" in str(sl_order.error or ""):
+                        try:
+                            await self._assess_stop_reject(
+                                side=evt_side,
+                                stop=float(evt.stop_loss),
+                                error=str(sl_order.error or ""),
+                            )
+                        except Exception as _e:
+                            EXCEPTION_LOG.record("_handle_open.stop_reject_assess", _e)
+                    if kind == STATUS_QUERY_UNKNOWN:
+                        try:
+                            from engine.live.protection_slots import escalate_unconfirmed_protection
+
+                            escalate_unconfirmed_protection(
+                                str(self.symbol or ""),
+                                state_dir=Path(getattr(self.state_writer, "_dir", DASHBOARD_STATE_DIR)),
+                                force=True,
+                            )
+                        except Exception as _e:
+                            EXCEPTION_LOG.record("_handle_open.protection_query_unknown_escalate", _e)
                     return sl_order
                 self._logger.error("[%s] CRITICAL: Position would be unprotected. Closing immediately.", self.symbol)
                 self._enter_unprotected(
@@ -7072,6 +7815,27 @@ class V5TradingAgent:
                     position_lifecycle_id=open_coid,
                 )
                 self._last_stop_placed_ts = 0.0
+                self._enter_unprotected(
+                    reason=f"PROTECTION_VERIFY_UNKNOWN:{_e}",
+                    side=evt_side,
+                    client_order_id=str(self._last_open_client_order_id or ""),
+                    order_id=int(self._last_open_order_id or 0),
+                    position_lifecycle_id=open_coid,
+                )
+                try:
+                    from engine.live.protection_slots import escalate_unconfirmed_protection
+
+                    escalate_unconfirmed_protection(
+                        str(self.symbol or ""),
+                        state_dir=Path(getattr(self.state_writer, "_dir", DASHBOARD_STATE_DIR)),
+                        force=True,
+                    )
+                except Exception as _es:
+                    EXCEPTION_LOG.record("_handle_open.protection_verify_unknown_escalate", _es)
+                try:
+                    sl_order.error = f"PROTECTION_VERIFY_UNKNOWN:{_e}"
+                except Exception:
+                    pass
                 return sl_order
             self._last_stop_placed_ts = time.time()
             self._record_execution_event(
@@ -7144,6 +7908,8 @@ class V5TradingAgent:
                 "position_lifecycle_id": str(open_coid or ""),
             }
             try:
+                from engine.breadth_manager import BreadthManager
+
                 bs = BreadthManager.get_instance().snapshot()
                 extra["breadth_mode"] = str(bs.mode or "UNKNOWN")
                 extra["breadth_up_ratio"] = float(bs.up_ratio or 0.0)
@@ -7746,13 +8512,8 @@ class V5TradingAgent:
                 self._pending_strategy_close_event = str(getattr(evt.event, "value", evt.event) or "")
             except Exception:
                 self._pending_strategy_close_event = ""
-            # Cancel all existing orders first
-            try:
-                await self._cancel_orders(context="CLOSE", scope="protective_only")
-            except Exception as _e:
-                EXCEPTION_LOG.record("main.handle_close_cancel_protective", _e)
-
-            # Close position
+            # Leave the resting stop in place until the close is confirmed flat.
+            # Cancelling first is how an unconfirmed close becomes a naked position.
             close_coid = self._make_client_order_id("C")
             try:
                 from engine.position_continuity.shadow import bind_exit_request_order
@@ -7772,21 +8533,35 @@ class V5TradingAgent:
             except Exception as _e:
                 # 审计采集失败不得阻塞原有退出路径。
                 EXCEPTION_LOG.record("handle_close.bind_continuity_exit_order", _e)
-            result = await self.client.close_position(self.symbol, client_order_id=close_coid)
-            result = await self._reconcile_close_order_result(
-                result, close_coid=close_coid, position_side_label=close_side
+            sent = await self._guarded_close(
+                side=close_side, reason=str(getattr(evt.event, "value", evt.event) or "CLOSE"), coid=close_coid
             )
-            close_error = (
-                str(getattr(result, "error", "") or "")
-                if result is not None
-                else "NO_EXCHANGE_POSITION_OR_ACK"
-            )
+            close_coid = sent.coid
+            if sent.status in {"DEDUPED", "REFUSED"}:
+                result = None
+                close_error = f"EXIT_{sent.status}:{sent.why}"
+            else:
+                result = await self._reconcile_close_order_result(
+                    sent.result, close_coid=close_coid, position_side_label=close_side
+                )
+                close_error = (
+                    str(getattr(result, "error", "") or "")
+                    if result is not None
+                    else "NO_EXCHANGE_POSITION_OR_ACK"
+                )
             from engine.live.exec_safety import flatten_if_exchange_flat
 
             flat, flat_why = await flatten_if_exchange_flat(self.client, self, self.symbol)
             if not flat:
                 close_error = close_error or str(flat_why or "CLOSE_NOT_FLAT")
-                self._logger.error("[%s] Close not confirmed: %s", self.symbol, close_error)
+                if str(flat_why or "") == "CLOSE_POS_UNKNOWN":
+                    self._close_pos_unknown = True
+                self._logger.error(
+                    "[%s] Close not confirmed: %s why=%s",
+                    self.symbol,
+                    close_error,
+                    flat_why,
+                )
                 # 平仓结果 UNKNOWN：作废暂存的审计记录，本地状态以交易所为准自愈。
                 try:
                     from engine.exit_audit import exit_auditor
@@ -7833,7 +8608,12 @@ class V5TradingAgent:
                 except Exception as _e:
                     EXCEPTION_LOG.record("handle_close.self_heal_sync", _e)
             else:
+                self._close_pos_unknown = False
                 self._logger.info("[%s] Position closed successfully", self.symbol)
+                try:
+                    await self._cancel_orders(context="CLOSE", scope="protective_only")
+                except Exception as _e:
+                    EXCEPTION_LOG.record("main.handle_close_cancel_protective", _e)
                 try:
                     self._pending_strategy_close_event = ""
                 except Exception:
@@ -7851,6 +8631,7 @@ class V5TradingAgent:
                     self._last_close_fill_ts = time.time()
                 except Exception:
                     self._last_close_fill_ts = 0.0
+                self._clear_open_fill_mark()
                 try:
                     if self.state_writer and getattr(self.state_writer, "_state", None) is not None:
                         getattr(self.state_writer._state, "exchange_positions", {}).pop(self.symbol, None)
@@ -8113,22 +8894,24 @@ class V5TradingAgent:
             return
 
         try:
-            # Cancel existing orders
-            try:
-                await self._cancel_orders(context="HARVEST_MAX_RR", scope="protective_only")
-            except Exception as _e:
-                EXCEPTION_LOG.record("main.handle_harvest_cancel_protective", _e)
-
+            # The resting stops stay until the remainder's stop is acknowledged.
+            kept_stops = await self._protective_snapshot_or_none("HARVEST_MAX_RR")
             pre_pos = await self.client.get_position(self.symbol)
-            pre_qty = abs(float(pre_pos.get("positionAmt", 0) or 0.0)) if pre_pos else 0.0
+            pre_amt = float(pre_pos.get("positionAmt", 0) or 0.0) if pre_pos else 0.0
+            pre_qty = abs(pre_amt)
             rid = self._make_client_order_id("R")
-            order = await self.client.reduce_position(
-                self.symbol,
-                reduce_ratio=HARVEST_RATIO,
-                client_order_id=rid,
+            sent = await self._guarded_close(
+                side=("LONG" if pre_amt > 0 else "SHORT") if pre_amt else _evt_side_value(evt),
+                reason="HARVEST_MAX_RR",
+                coid=rid,
+                ratio=HARVEST_RATIO,
             )
+            if sent.status in {"DEDUPED", "REFUSED"}:
+                self._logger.warning("[%s] Harvest reduce not sent: %s", self.symbol, sent.why)
+                return
+            rid = sent.coid
             order = await self._reconcile_reduce_order_result(
-                order,
+                sent.result,
                 reduce_coid=rid,
                 pre_qty_abs=pre_qty,
                 reduce_ratio=HARVEST_RATIO,
@@ -8199,9 +8982,12 @@ class V5TradingAgent:
                             context="HARVEST_SL",
                         )
                         if sl_order.error:
-                            self._logger.warning("[%s] Harvest SL placement failed: %s", self.symbol, sl_order.error)
+                            self._logger.warning(
+                                "[%s] Harvest SL placement failed, previous stops kept: %s", self.symbol, sl_order.error
+                            )
                         else:
                             self._logger.info("[%s] Harvest: remaining position SL set at %.4f", self.symbol, stop_price)
+                            await self._retire_after_ack(kept_stops, sl_order, h_sl_coid, context="HARVEST_MAX_RR")
                         if self.leverage > 0 and self.state.entry_price > 0:
                             pos_side = "LONG" if amt > 0 else "SHORT"
                             zl_sl, _, margin_loss_cap = self._calc_dynamic_zero_liq_stop(self.state.entry_price, pos_side, self.leverage)
@@ -8247,21 +9033,24 @@ class V5TradingAgent:
                 float(getattr(evt, "close_price", 0.0) or 0.0),
                 float(getattr(evt, "stop_loss", 0.0) or 0.0),
             )
-            try:
-                await self._cancel_orders(context="REDUCE", scope="protective_only")
-            except Exception as _e:
-                EXCEPTION_LOG.record("main.handle_reduce_cancel_protective", _e)
-
+            # The resting stops stay until the remainder's stop is acknowledged.
+            kept_stops = await self._protective_snapshot_or_none("REDUCE")
             pre_pos = await self.client.get_position(self.symbol)
-            pre_qty = abs(float(pre_pos.get("positionAmt", 0) or 0.0)) if pre_pos else 0.0
+            pre_amt = float(pre_pos.get("positionAmt", 0) or 0.0) if pre_pos else 0.0
+            pre_qty = abs(pre_amt)
             rid = self._make_client_order_id("R")
-            order = await self.client.reduce_position(
-                self.symbol,
-                reduce_ratio=ratio,
-                client_order_id=rid,
+            sent = await self._guarded_close(
+                side=("LONG" if pre_amt > 0 else "SHORT") if pre_amt else _evt_side_value(evt),
+                reason=str(getattr(evt.event, "value", evt.event) or "REDUCE"),
+                coid=rid,
+                ratio=ratio,
             )
+            if sent.status in {"DEDUPED", "REFUSED"}:
+                self._logger.warning("[%s] Reduce not sent: %s", self.symbol, sent.why)
+                return
+            rid = sent.coid
             order = await self._reconcile_reduce_order_result(
-                order,
+                sent.result,
                 reduce_coid=rid,
                 pre_qty_abs=pre_qty,
                 reduce_ratio=ratio,
@@ -8340,28 +9129,12 @@ class V5TradingAgent:
                             )
                             if sl_order.error:
                                 self._logger.warning("[%s] Reduce SL placement failed: %s", self.symbol, sl_order.error)
-                                self._logger.error("[%s] CRITICAL: Remaining position would be unprotected after reduce. Closing immediately.", self.symbol)
-                                try:
-                                    close_coid = ""
-                                    try:
-                                        close_coid = self._make_client_order_id("C")
-                                    except Exception:
-                                        close_coid = ""
-                                    await self.client.close_position(self.symbol, client_order_id=close_coid)
-                                except Exception as _ce:
-                                    self._logger.error("[%s] Emergency close failed after reduce SL placement failure: %s", self.symbol, _ce)
+                                await self._reduce_sl_failed(kept_stops, side=evt_side, why="REDUCE_SL_REJECTED")
+                            else:
+                                await self._retire_after_ack(kept_stops, sl_order, sl_coid, context="REDUCE")
                 except Exception as e:
                     self._logger.warning("[%s] Reduce SL placement failed: %s", self.symbol, e)
-                    self._logger.error("[%s] CRITICAL: Remaining position may be unprotected after reduce exception. Closing immediately.", self.symbol)
-                    try:
-                        close_coid = ""
-                        try:
-                            close_coid = self._make_client_order_id("C")
-                        except Exception:
-                            close_coid = ""
-                        await self.client.close_position(self.symbol, client_order_id=close_coid)
-                    except Exception as _ce:
-                        self._logger.error("[%s] Emergency close failed after reduce SL placement exception: %s", self.symbol, _ce)
+                    await self._reduce_sl_failed(kept_stops, side=_evt_side_value(evt), why="REDUCE_SL_EXCEPTION")
 
             await self._cleanup_residual_protective_orders(context=evt.event.value, expect_position_open=self.state.position_open)
         except Exception as e:

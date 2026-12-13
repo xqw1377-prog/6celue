@@ -1,0 +1,208 @@
+{
+  "cohort": "Nov1–Dec3 valid trades (invalid_for_parity excluded, qty>0)",
+  "n_total": 290,
+  "all": {
+    "label": "all",
+    "n": 290,
+    "coverage": {
+      "complete_rebuildable": 282,
+      "unrebuildable": 8
+    },
+    "n_r_usable": 282,
+    "n_r_unusable": 8,
+    "net_usd_all": -7.3246,
+    "net_usd_r_usable": -7.3927,
+    "net_usd_r_unusable": 0.0681,
+    "sum_net_r_usable": -1.4359,
+    "avg_net_usd_loss_only": -1.8664,
+    "avg_net_r_loss_only_usable": -0.3937,
+    "avg_net_r_win_only_usable": 0.2289,
+    "recorded_r_zero_but_nonzero_pnl_n": 89,
+    "recorded_r_zero_but_nonzero_pnl_usd": -2.5785,
+    "by_side": {
+      "LONG": {
+        "n": 120,
+        "net_usd": -91.0928,
+        "n_r_usable": 115
+      },
+      "SHORT": {
+        "n": 170,
+        "net_usd": 83.7682,
+        "n_r_usable": 167
+      }
+    },
+    "by_entry_source": {
+      "UNKNOWN": {
+        "n": 228,
+        "net_usd": 11.8799,
+        "n_r_usable": 220,
+        "net_usd_r_usable": 11.8118,
+        "net_usd_r_unusable": 0.0681
+      },
+      "MR_EDGE": {
+        "n": 35,
+        "net_usd": -1.1631,
+        "n_r_usable": 35,
+        "net_usd_r_usable": -1.1631,
+        "net_usd_r_unusable": 0
+      },
+      "P0_ALIGNED_MR": {
+        "n": 27,
+        "net_usd": -18.0414,
+        "n_r_usable": 27,
+        "net_usd_r_usable": -18.0414,
+        "net_usd_r_unusable": 0
+      }
+    },
+    "by_entry_mode": {
+      "MR_EDGE": {
+        "n": 282,
+        "net_usd": -7.3927,
+        "n_r_usable": 282,
+        "net_usd_r_usable": -7.3927,
+        "net_usd_r_unusable": 0
+      },
+      "UNKNOWN": {
+        "n": 8,
+        "net_usd": 0.0681,
+        "n_r_usable": 0,
+        "net_usd_r_usable": 0,
+        "net_usd_r_unusable": 0.0681
+      }
+    }
+  },
+  "period_A": {
+    "label": "A",
+    "n": 118,
+    "coverage": {
+      "complete_rebuildable": 116,
+      "unrebuildable": 2
+    },
+    "n_r_usable": 116,
+    "n_r_unusable": 2,
+    "net_usd_all": 54.8307,
+    "net_usd_r_usable": 57.5333,
+    "net_usd_r_unusable": -2.7026,
+    "sum_net_r_usable": 11.7615,
+    "avg_net_usd_loss_only": -1.638,
+    "avg_net_r_loss_only_usable": -0.3538,
+    "avg_net_r_win_only_usable": 0.2901,
+    "recorded_r_zero_but_nonzero_pnl_n": 18,
+    "recorded_r_zero_but_nonzero_pnl_usd": 4.9761,
+    "by_side": {
+      "LONG": {
+        "n": 42,
+        "net_usd": -20.0472,
+        "n_r_usable": 41
+      },
+      "SHORT": {
+        "n": 76,
+        "net_usd": 74.8779,
+        "n_r_usable": 75
+      }
+    },
+    "by_entry_source": {
+      "UNKNOWN": {
+        "n": 118,
+        "net_usd": 54.8307,
+        "n_r_usable": 116,
+        "net_usd_r_usable": 57.5333,
+        "net_usd_r_unusable": -2.7026
+      }
+    },
+    "by_entry_mode": {
+      "MR_EDGE": {
+        "n": 116,
+        "net_usd": 57.5333,
+        "n_r_usable": 116,
+        "net_usd_r_usable": 57.5333,
+        "net_usd_r_unusable": 0
+      },
+      "UNKNOWN": {
+        "n": 2,
+        "net_usd": -2.7026,
+        "n_r_usable": 0,
+        "net_usd_r_usable": 0,
+        "net_usd_r_unusable": -2.7026
+      }
+    }
+  },
+  "period_B": {
+    "label": "B",
+    "n": 172,
+    "coverage": {
+      "complete_rebuildable": 166,
+      "unrebuildable": 6
+    },
+    "n_r_usable": 166,
+    "n_r_unusable": 6,
+    "net_usd_all": -62.1553,
+    "net_usd_r_usable": -64.926,
+    "net_usd_r_unusable": 2.7707,
+    "sum_net_r_usable": -13.1974,
+    "avg_net_usd_loss_only": -1.973,
+    "avg_net_r_loss_only_usable": -0.4125,
+    "avg_net_r_win_only_usable": 0.1756,
+    "recorded_r_zero_but_nonzero_pnl_n": 71,
+    "recorded_r_zero_but_nonzero_pnl_usd": -7.5547,
+    "by_side": {
+      "LONG": {
+        "n": 78,
+        "net_usd": -71.0456,
+        "n_r_usable": 74
+      },
+      "SHORT": {
+        "n": 94,
+        "net_usd": 8.8903,
+        "n_r_usable": 92
+      }
+    },
+    "by_entry_source": {
+      "UNKNOWN": {
+        "n": 110,
+        "net_usd": -42.9508,
+        "n_r_usable": 104,
+        "net_usd_r_usable": -45.7215,
+        "net_usd_r_unusable": 2.7707
+      },
+      "MR_EDGE": {
+        "n": 35,
+        "net_usd": -1.1631,
+        "n_r_usable": 35,
+        "net_usd_r_usable": -1.1631,
+        "net_usd_r_unusable": 0
+      },
+      "P0_ALIGNED_MR": {
+        "n": 27,
+        "net_usd": -18.0414,
+        "n_r_usable": 27,
+        "net_usd_r_usable": -18.0414,
+        "net_usd_r_unusable": 0
+      }
+    },
+    "by_entry_mode": {
+      "MR_EDGE": {
+        "n": 166,
+        "net_usd": -64.926,
+        "n_r_usable": 166,
+        "net_usd_r_usable": -64.926,
+        "net_usd_r_unusable": 0
+      },
+      "UNKNOWN": {
+        "n": 6,
+        "net_usd": 2.7707,
+        "n_r_usable": 0,
+        "net_usd_r_usable": 0,
+        "net_usd_r_unusable": 2.7707
+      }
+    }
+  },
+  "match_quality": {
+    "client_order_id": 282,
+    "unmatched": 8
+  },
+  "coverage_all": {
+    "complete_rebuildable": 282,
+    "unrebuildable": 8
+  }
+}

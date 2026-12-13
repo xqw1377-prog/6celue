@@ -464,7 +464,12 @@ def positions_bulk_query_symbols(
     """
     uni = [str(s).upper().strip() for s in (universe or []) if str(s or "").strip()]
     opens = sorted({str(s).upper().strip() for s in (local_open_syms or []) if str(s or "").strip()})
-    if book_unknown and opens:
+    if book_unknown:
+        # With no locally managed position there is nothing small and
+        # authoritative to recover per-symbol.  Fanning out the whole universe
+        # after an account timeout amplifies one failure into 24 signed
+        # positionRisk requests and starves order/protection traffic.  Keep the
+        # book UNKNOWN until the next account snapshot instead.
         return opens
     return uni
 
@@ -670,6 +675,19 @@ def _set_reservation_risk(symbol: str, risk_usd: float = 0.0) -> None:
         _RESERVATION_RISK[sym] = max(prev, risk)
     elif sym not in _RESERVATION_RISK:
         _RESERVATION_RISK[sym] = 0.0
+
+
+def set_reservation_risk(symbol: str, risk_usd: float) -> None:
+    """Final sized risk replaces the pre-sizing estimate for this slot."""
+    sym = str(symbol or "").upper().strip()
+    if not sym:
+        return
+    try:
+        risk = abs(float(risk_usd or 0.0))
+    except (TypeError, ValueError):
+        return
+    if risk > 0.0:
+        _RESERVATION_RISK[sym] = risk
 
 
 def reservation_risk_usd(symbol: str) -> float:

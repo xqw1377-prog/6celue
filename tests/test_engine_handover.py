@@ -102,15 +102,20 @@ def test_p2_none_does_not_veto_major_trend():
     assert mr_entry_allowed("LONG", snap) is True
 
 
-def test_mr_requires_chop_and_range():
+def test_mr_range_spine_only_blocks_counter_side():
     snap = HandoverSnapshot(
         facts_fresh=True, state=ST_MR_ELIGIBLE, rev_state="NONE",
         spine_state="CLEAR_DOWN", regime="RANGE",
     )
     assert mr_entry_allowed("LONG", snap) is False
+    assert mr_entry_allowed("SHORT", snap) is True
+    snap.spine_state = "STRONG_UP"
+    assert mr_entry_allowed("LONG", snap) is True
+    assert mr_entry_allowed("SHORT", snap) is False
     snap.spine_state = "CHOP"
     snap.regime = "TREND_DOWN"
     assert mr_entry_allowed("LONG", snap) is False
+    assert mr_entry_allowed("SHORT", snap) is False
 
 
 def test_hysteresis_enter_fast_return_slow():

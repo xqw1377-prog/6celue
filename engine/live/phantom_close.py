@@ -149,8 +149,10 @@ def evidence_from_fills(fills: list[dict[str, Any]], *, local_qty: float = 0.0) 
     fill_ts = _ts_s(last.get("time") or last.get("timestamp"))
     if qty <= 1e-12:
         qty = abs(_f(local_qty))
+    from engine.live.protection_sm import exit_reason_cn_from_link
+
     reason = "CLOSE_STOP" if realized < 0 else "CLOSE_TRAIL"
-    cn = "交易所止损" if reason == "CLOSE_STOP" else "交易所平仓"
+    cn = exit_reason_cn_from_link("", coid)
     return CloseEvidence(
         realized_pnl=float(realized),
         fee_usd=float(fee),
@@ -204,7 +206,7 @@ def evidence_from_income(
     if not matched:
         return None
     reason = "CLOSE_STOP" if total < 0 else "CLOSE_TRAIL"
-    cn = "交易所止损" if reason == "CLOSE_STOP" else "交易所平仓"
+    cn = "已平仓／原因待核对"
     return CloseEvidence(
         realized_pnl=float(total),
         fee_usd=0.0,

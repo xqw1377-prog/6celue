@@ -1,6 +1,8 @@
 # 6celue_v5
 
-多币种均值回归量化交易系统（SPES）：23 币种，4H 边缘触发 + Ω 物理层 + 阶梯追踪退出。
+多币种均值回归量化交易系统（SPES）：23 币种可交易 + BTC 观察，4H 边缘触发 + Ω 物理层 + 阶梯追踪退出。
+
+**现行策略总览：** [`docs/STRATEGY_LIVE_20261030.md`](docs/STRATEGY_LIVE_20261030.md)。旧稿 `docs/PRODUCT_SYSTEM.md` 只保留结构，数字以 10-30 稿为准。
 
 ## 启动入口（唯一）
 
@@ -29,9 +31,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start_dashboard.ps1
 | 1 4H 反转 | `engine/trader.py` `V4LiveTrader` | 只在 RANGE 开仓，MR 仓走 MR 出场 |
 | 2 趋势续航 | `engine/trend_continuation_engine.py` | 只在 STRONG 开仓，TREND 原生离场优先 |
 
-启动：`scripts/start_live14.ps1`（SHADOW/ENFORCE/TREND_OPENS=1，`V5_TREND_MIN_OMEGA=1.5`）。  
+启动：`scripts/start_live14.ps1`。现网趋势新开已停（`FAST_TREND_ENTRY_ENABLE=0`，`TREND_OPENS=0`，`TREND_SHADOW=1`），只开 MR。`V5_TREND_MIN_OMEGA=1.5`。  
 回测三引擎：`python run_v5.py --coin BTC --triple-engine --skip-sync`。  
-旧 `strategy_chain` Dual Engine **仅离线**，不是 live 选择器。详见 `docs/spes_v6_regime_router.md`。
+旧 `strategy_chain` Dual Engine **仅离线**，不是 live 选择器。详见 `docs/STRATEGY_LIVE_20261030.md`。
 
 ## 核心架构
 

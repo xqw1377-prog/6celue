@@ -1,0 +1,112 @@
+{
+  "doc_status": "natural_exit_verify_one",
+  "sealed_at_note": "docs口径已结案；本文件只验退出可追溯/净额可复算",
+  "candidate_id": "LINKUSDT|MR|1796227200000|SHORT|mr-4h-edge-v5",
+  "position_lifecycle_id": "V5O2322b94bd5badfb588d5a29c7d48be3",
+  "symbol": "LINKUSDT",
+  "side": "SHORT",
+  "timeline": {
+    "candidate_present": true,
+    "opened_at": "2026-12-03 04:08:09+0800",
+    "closed_at": "2026-12-03 06:16:46+0800",
+    "hold_hours": 2.1436,
+    "exec_first_visible_open": {
+      "ts_fmt": "2026-12-03 04:08:09+0800",
+      "event": "ORDER_FILLED",
+      "order_id": 54214308279,
+      "reason": "market_open"
+    },
+    "exec_first_visible_exit": {
+      "ts": 1796249845.5784585,
+      "ts_fmt": "2026-12-03 06:17:25+0800",
+      "event": "ORDER_FILLED",
+      "order_id": 54216891757,
+      "client_order_id": "",
+      "reason": "market_close:EXCHANGE_FILL",
+      "fill_price": 8.949,
+      "fill_qty": 13.14
+    }
+  },
+  "trigger": {
+    "book_label": "已平仓／原因待核对",
+    "position_closed_reason": "UNKNOWN_GAP",
+    "actual_trigger_party": "exchange_fill_present; module not further proven"
+  },
+  "protect_order_filled_first": false,
+  "effective_stop_and_trail_at_exit": {
+    "intent_stop_loss": 9.28747147,
+    "intent_exit_rules_snapshot": "UNKNOWN_GAP",
+    "config_exit_rules": {
+      "file": "config\\strategies\\link02_golden.json",
+      "trailing_step": 0.13,
+      "atr_sl_multiplier": 22.0,
+      "max_rr": 2.0,
+      "note": "config 默认阶梯；不等于成交瞬间内存态已证实"
+    },
+    "first_STOP_PLACED": "UNKNOWN_GAP",
+    "STOP_PLACED_at_or_before_exit": "UNKNOWN_GAP",
+    "gap": "intent 无 trailing 快照；仅有 config 默认 + STOP_PLACED 序列"
+  },
+  "exchange_ids": {
+    "open_client_order_id": "V5O2322b94bd5badfb588d5a29c7d48be3",
+    "open_order_id": 54214308279,
+    "close_order_id": "54216891757",
+    "close_client_order_id": null,
+    "protect_stop_order_ids": [],
+    "income_tran": {
+      "tran_id": 902011647791632,
+      "trade_id": "1647791632",
+      "ts": 1796249806.49,
+      "ts_fmt": "2026-12-03 06:16:46+0800"
+    }
+  },
+  "fills": {
+    "open_avg_price": 8.996,
+    "open_qty": 13.144263456379942,
+    "close_avg_price": 8.949,
+    "close_qty": 13.14
+  },
+  "costs": {
+    "bilateral_commission_usd": -0.11784609,
+    "commission_source": "wallet_day_ledger.by_symbol_fee[LINKUSDT] (sole closed LINKUSDT that day)",
+    "trades_fee_usd_field": 0.05879493,
+    "n_symbol_closes_that_day": 1,
+    "attributable_funding_usd": 0.0,
+    "funding_note": "no 8h funding settlement crossed during hold (evidenced absence of tick, not invented zero from missing data)",
+    "funding_ticks_crossed": []
+  },
+  "independent_net": {
+    "fill_price_gross_usd": 0.6175800000000079,
+    "exchange_realized_pnl_usd": 0.51246,
+    "gross_fill_minus_exchange": 0.10512000000000787,
+    "net_from_fill_prices_plus_costs": 0.4997339100000079,
+    "net_from_exchange_realized_plus_costs": 0.39461391,
+    "book_pnl_minus_fee_field": 0.45366507,
+    "note": "两套净额并列；fill 毛利与交易所 REALIZED_PNL 可不一致，不抹平"
+  },
+  "gaps_left_explicit": [
+    "no_STOP_PLACED_on_lifecycle",
+    "trailing_step_not_in_intent_snapshot"
+  ],
+  "local_close_requests": [],
+  "acceptance": {
+    "exit_traceable": false,
+    "net_recomputable": true,
+    "pass": false,
+    "signed_if_pass": "该笔退出可追溯、净额可复算",
+    "not_signed": [
+      "策略盈利能力已验收",
+      "样本问题全部关闭",
+      "退出缺口模块级归因完成",
+      "恢复 trail×2",
+      "为验收开单",
+      "改变生产闸门/趋势新开/资金安排"
+    ]
+  },
+  "production_unchanged": {
+    "direction_gates": "off",
+    "trail_x2_shadow": "not_started",
+    "trend_new_opens": "not_restored",
+    "restart_or_topup": "not_from_this_verify"
+  }
+}

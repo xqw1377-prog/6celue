@@ -109,12 +109,14 @@ def load_major_trend(state_dir: Path | None = None) -> dict[str, Any]:
 
 
 def apply_live_breadth_lean(pf: dict[str, Any], ortho: dict[str, Any] | None) -> dict[str, Any]:
-    """RANGE header follows confirmed 4h/8h votes for both 多转空 and 空转多."""
+    """Header uses the portfolio book. Breadth must not paint the opposite side."""
     out = dict(pf or {})
     ortho = ortho if isinstance(ortho, dict) else {}
     port = ortho.get("portfolio") if isinstance(ortho.get("portfolio"), dict) else {}
-    if not out.get("directional_bias") and port.get("directional_bias"):
-        out["directional_bias"] = port["directional_bias"]
+    bias = str(out.get("directional_bias") or port.get("directional_bias") or "").upper()
+    if bias:
+        out["directional_bias"] = bias
+        return out
     regime = str(out.get("portfolio_regime") or port.get("effective_regime") or "").upper()
     engine = str(out.get("portfolio_engine") or port.get("effective_engine") or "").upper()
     if regime in {"TREND_UP", "TREND_DOWN", "MAJOR_TREND_UP", "MAJOR_TREND_DOWN"} or engine == "TREND":
@@ -778,13 +780,15 @@ def header_engine_chip_html(view: EngineStatusView | None = None) -> str:
     elif v.engine == "MR" or v.state == "MR_ACTIVE":
         color = "#c5a059"
         if v.engine_label in {"震荡偏空", "震荡偏多"}:
-            txt = v.engine_label
             p0 = load_p0_directional_guard()
             lean = str((p0 or {}).get("mr_lean") or "").upper()
-            if v.engine_label == "震荡偏多" and lean == "DOWN":
-                txt = "震荡偏多·4H"
-            elif v.engine_label == "震荡偏空" and lean == "UP":
-                txt = "震荡偏空·4H"
+            short_ok = str((p0 or {}).get("mr_short_permission") or "").upper() == "ALLOW"
+            long_ok = str((p0 or {}).get("mr_long_permission") or "").upper() == "ALLOW"
+            split = (
+                (v.engine_label == "震荡偏多" and lean == "DOWN" and short_ok)
+                or (v.engine_label == "震荡偏空" and lean == "UP" and long_ok)
+            )
+            txt = "4H反转" if split else v.engine_label
         else:
             txt = "4H反转"
     elif v.engine_label == "预热中":

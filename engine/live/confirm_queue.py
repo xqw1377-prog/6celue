@@ -36,6 +36,9 @@ REQUIRED_FIELDS = (
 )
 
 EXTRA_FIELDS = (
+    "entry_mode",
+    "entry_source",
+    "impulse_switch_side",
     "pending_ref_price",
     "pending_ref_atr",
     "zone_low",
@@ -46,6 +49,7 @@ EXTRA_FIELDS = (
     "worker_id",
     "consumed_at",
     "consume_reason",
+    "confirmed_ready_at",
 )
 
 # Restored into trader pending — may call _try_open once after CONFIRMED.
@@ -77,24 +81,39 @@ def _confirm_retry_ttl_s() -> float:
 
 
 def _confirmed_signal_max_age_s() -> float:
-    """CONFIRMED candidates older than this are dead 4h-edge leftovers, not opens."""
+    """Hard wall-clock lifetime for any unsubmitted entry candidate."""
     try:
-        return max(300.0, float(os.environ.get("V5_CONFIRM_SIGNAL_MAX_AGE_S", "14400") or 14400))
+        return max(300.0, float(os.environ.get("V5_CONFIRM_SIGNAL_MAX_AGE_S", "1800") or 1800))
     except (TypeError, ValueError):
-        return 14400.0
+        return 1800.0
 
 
 def _stale_confirmed_reason(item: dict[str, Any], now: float) -> str:
-    """Expire only by wall-clock age. Bar overshoot is not used: created_bar_ts is
-    the 4h edge id, so elapsed bars look huge even for a fresh CONFIRMED retry."""
+    """Final wall-clock checks used both during restore and atomic claim."""
     st = str(item.get("status") or "").upper()
-    if st != "CONFIRMED":
+    if st not in {"CREATED", "WAITING", "SUSPENDED", "CONFIRMED"}:
         return ""
+    try:
+        expires_at = float(item.get("expires_at") or 0.0)
+    except (TypeError, ValueError):
+        expires_at = 0.0
+    if expires_at > 0 and float(now) > expires_at:
+        return "SIGNAL_TTL_EXPIRED"
     try:
         created = float(item.get("created_at") or 0.0)
     except (TypeError, ValueError):
         created = 0.0
-    if created > 0 and float(now) - created > _confirmed_signal_max_age_s():
+    basis = created
+    # Confirm itself can take longer than the submit window (need bars × 3m).
+    # Age a CONFIRMED claim from the moment it became claimable, not from arm.
+    if st == "CONFIRMED":
+        try:
+            ready = float(item.get("confirmed_ready_at") or 0.0)
+        except (TypeError, ValueError):
+            ready = 0.0
+        if ready > 0:
+            basis = ready
+    if basis > 0 and float(now) - basis > _confirmed_signal_max_age_s():
         return "SIGNAL_MAX_AGE"
     return ""
 
@@ -280,6 +299,37 @@ def save_items(items: list[dict[str, Any]], state_dir: Path | str | None = None)
         _dump(path, {"version": 2, "updated_at": time.time(), "items": clean})
 
 
+def expire_stale_confirmed(
+    state_dir: Path | str | None = None,
+    *,
+    now: float | None = None,
+) -> int:
+    """Atomically expire every stale unsubmitted candidate in the queue."""
+    path = queue_path(state_dir)
+    if path is None:
+        return 0
+    current = float(now if now is not None else time.time())
+    changed = 0
+    with _IO_LOCK:
+        data = _load(path)
+        items: list[dict[str, Any]] = []
+        for raw in data.get("items") or []:
+            item = _norm_item(raw if isinstance(raw, dict) else None)
+            if item is None:
+                continue
+            stale = _stale_confirmed_reason(item, current)
+            if stale:
+                item["status"] = "EXPIRED"
+                item["consume_reason"] = f"STALE_CONFIRMED:{stale}"
+                changed += 1
+            items.append(item)
+        if changed:
+            _dump(path, {"version": 2, "updated_at": current, "items": items})
+    if changed:
+        logger.warning("confirm_queue bulk expired stale confirmed count=%d", changed)
+    return changed
+
+
 def bars_elapsed_from_completed(created_bar_ts_ms: int, last_completed_bar_ts_ms: int) -> int:
     """Count completed 3m bars after the signal bar. Never negative."""
     try:
@@ -318,15 +368,17 @@ def upsert_item(item: dict[str, Any], state_dir: Path | str | None = None) -> No
     items = load_items(state_dir)
     sid = norm["signal_id"]
     found = False
+    prev_status = ""
     for i, cur in enumerate(items):
         if cur.get("signal_id") == sid:
+            prev_status = str(cur.get("status") or "").upper()
             # Preserve original created_at / created_bar_ts if already persisted.
             if float(cur.get("created_at") or 0.0) > 0 and float(norm.get("created_at") or 0.0) <= 0:
                 norm["created_at"] = cur["created_at"]
             if int(cur.get("created_bar_ts") or 0) > 0 and int(norm.get("created_bar_ts") or 0) <= 0:
                 norm["created_bar_ts"] = cur["created_bar_ts"]
             # Never let a WAITING upsert clobber CLAIMED+ ownership.
-            cur_st = str(cur.get("status") or "").upper()
+            cur_st = prev_status
             new_st = str(norm.get("status") or "").upper()
             if cur_st in NO_REOPEN and new_st in RESTORABLE:
                 for key in EXTRA_FIELDS:
@@ -340,6 +392,13 @@ def upsert_item(item: dict[str, Any], state_dir: Path | str | None = None) -> No
             items[i] = norm
             found = True
             break
+    new_status = str(norm.get("status") or "").upper()
+    if (
+        found
+        and new_status == "CONFIRMED"
+        and prev_status not in {"CONFIRMED", "CLAIMED", "INTENT_CREATED", "SUBMITTING"}
+    ):
+        norm["confirmed_ready_at"] = time.time()
     if not found:
         items.append(norm)
     save_items(items, state_dir)
@@ -391,6 +450,9 @@ def item_from_trader(trader: Any) -> dict[str, Any] | None:
         "symbol": symbol,
         "side": _pending_side_value(trader),
         "origin_engine": str(getattr(trader, "_pending_origin_engine", "") or "MR"),
+        "entry_mode": str(getattr(trader, "_pending_entry_mode", "") or "MR_EDGE"),
+        "entry_source": str(getattr(trader, "_pending_entry_source", "") or ""),
+        "impulse_switch_side": str(getattr(trader, "_pending_impulse_switch_side", "") or ""),
         "created_at": created_at,
         "created_bar_ts": int(getattr(trader, "_pending_bar_ts_ms", 0) or 0),
         "required_confirm_bars": need,
@@ -498,6 +560,7 @@ def restore_into_trader(
         return None
     want = str(symbol or "").upper().strip()
     now = time.time()
+    expire_stale_confirmed(state_dir, now=now)
     picked: dict[str, Any] | None = None
     for item in load_items(state_dir):
         if str(item.get("symbol") or "").upper() != want:
@@ -517,10 +580,9 @@ def restore_into_trader(
             )
             continue
         exp = float(item.get("expires_at") or 0.0)
-        # Confirm TTL is for WAITING only. A CONFIRMED candidate may still open
-        # until SIGNAL_MAX_AGE / overshoot — otherwise restart revives 10-day ghosts.
-        if exp > 0 and now > exp and st not in {"CONFIRMED"}:
+        if exp > 0 and now > exp:
             item["status"] = "EXPIRED"
+            item["consume_reason"] = "STALE_CONFIRMED:SIGNAL_TTL_EXPIRED"
             upsert_item(item, state_dir)
             continue
         stale = _stale_confirmed_reason(item, now)
@@ -557,6 +619,48 @@ def restore_into_trader(
         break
     if picked is None:
         return None
+    pause_action = ""
+    try:
+        from engine.live.impulse_switch_pause import candidate_action
+        pause_action = candidate_action(
+            str(picked.get("entry_source") or ""),
+            str(picked.get("side") or ""),
+            str(picked.get("impulse_switch_side") or ""),
+        )
+    except Exception:
+        logger.exception("confirm_queue impulse switch pause check failed")
+        pause_action = ""
+    if pause_action == "would_pause":
+        try:
+            from engine.live.impulse_switch_pause import record_pause
+            record_pause(
+                signal_id=str(picked.get("signal_id") or ""),
+                symbol=str(picked.get("symbol") or ""),
+                side=str(picked.get("side") or ""),
+                entry_source=str(picked.get("entry_source") or ""),
+                switch_side=str(picked.get("impulse_switch_side") or ""),
+                path="restore",
+                state_dir=state_dir,
+                would_pause=True,
+            )
+        except Exception:
+            logger.exception("confirm_queue would_pause shadow failed")
+    if pause_action == "pause":
+        try:
+            from engine.live.impulse_switch_pause import record_pause
+            record_pause(
+                signal_id=str(picked.get("signal_id") or ""),
+                symbol=str(picked.get("symbol") or ""),
+                side=str(picked.get("side") or ""),
+                entry_source=str(picked.get("entry_source") or ""),
+                switch_side=str(picked.get("impulse_switch_side") or ""),
+                path="restore",
+                state_dir=state_dir,
+            )
+        except Exception:
+            logger.exception("confirm_queue impulse switch pause shadow failed")
+        drop_item(str(picked.get("signal_id") or ""), state_dir)
+        return None
     try:
         from engine.trader import Side
     except Exception:
@@ -582,6 +686,9 @@ def restore_into_trader(
     trader._pending_bar_ts_ms = int(picked.get("created_bar_ts") or 0)
     trader._pending_created_at = float(picked.get("created_at") or 0.0)
     trader._pending_origin_engine = str(picked.get("origin_engine") or "MR")
+    trader._pending_entry_mode = str(picked.get("entry_mode") or "MR_EDGE")
+    trader._pending_entry_source = str(picked.get("entry_source") or "")
+    trader._pending_impulse_switch_side = str(picked.get("impulse_switch_side") or "")
     trader._pending_required_confirm_bars = req
     trader._pending_expires_at = float(picked.get("expires_at") or 0.0)
     trader._pending_portfolio_snapshot_version = str(picked.get("portfolio_snapshot_version") or "")
@@ -732,9 +839,25 @@ def claim_confirmed(
             if st != "CONFIRMED":
                 logger.warning("confirm_queue claim denied signal_id=%s status=%s", sid, st)
                 return None
+            now = time.time()
+            stale = _stale_confirmed_reason(cur, now)
+            if stale:
+                nxt = dict(cur)
+                nxt["status"] = "EXPIRED"
+                nxt["consume_reason"] = f"STALE_CONFIRMED:{stale}"
+                items[i] = nxt
+                path = queue_path(state_dir)
+                if path is not None:
+                    _dump(path, {"version": 2, "updated_at": now, "items": items})
+                logger.warning(
+                    "confirm_queue claim expired signal_id=%s reason=%s",
+                    sid,
+                    stale,
+                )
+                return None
             nxt = dict(cur)
             nxt["status"] = "CLAIMED"
-            nxt["claimed_at"] = time.time()
+            nxt["claimed_at"] = now
             nxt["worker_id"] = str(worker or worker_id())
             if intent_id:
                 nxt["intent_id"] = str(intent_id)

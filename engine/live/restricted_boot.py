@@ -20,6 +20,7 @@ CONTRACT: tuple[tuple[str, str], ...] = (
     ("DISABLE_NEW_OPENS", "1"),
     ("V5_FAST_TREND_SEARCH_SHADOW", "1"),
     ("V5_FAST_TREND_ENTRY_ENABLE", "0"),
+    ("V5_REGIME_ROUTER_TREND_OPENS", "0"),
 )
 
 

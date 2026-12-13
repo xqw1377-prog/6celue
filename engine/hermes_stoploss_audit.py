@@ -294,25 +294,6 @@ def _rule_score(snapshot: dict[str, Any]) -> tuple[float, str]:
     return score, "|".join(tags) if tags else "OK"
 
 
-def _adverse_pressure(snapshot: dict[str, Any]) -> tuple[bool, bool]:
-    side = str(snapshot.get("side") or "").upper()
-    btc_bias = str(snapshot.get("btc_trend_bias") or "FLAT").upper()
-    sym_bias = str(snapshot.get("symbol_bias") or "FLAT").upper()
-
-    bullish = {"BULLISH", "STRONG_BULLISH"}
-    bearish = {"BEARISH", "STRONG_BEARISH"}
-
-    btc_adverse = False
-    sym_adverse = False
-    if side == "LONG":
-        btc_adverse = btc_bias in bearish
-        sym_adverse = sym_bias in bearish
-    elif side == "SHORT":
-        btc_adverse = btc_bias in bullish
-        sym_adverse = sym_bias in bullish
-    return bool(btc_adverse), bool(sym_adverse)
-
-
 def _decision_for_step(step_pct: float, score: float) -> tuple[DecisionType, float]:
     s = float(score)
     hard_exit = _absolute_exit_margin_loss_pct()  # 50%: Hermes forced EXIT
@@ -328,18 +309,16 @@ def _decision_for_step(step_pct: float, score: float) -> tuple[DecisionType, flo
     # 50%: Hermes hard exit (no KEEP)
     if step_pct >= float(hard_exit) - 1e-9:
         return "EXIT", 0.0
+    # 10% and 20% margin-loss only tighten. Exiting here closed winners
+    # after about a 1% price move at 16x, before the strategy stop.
     if step_pct >= 20.0:
         if s >= 65.0:
             return "KEEP", 0.0
-        if s >= 45.0:
-            return "TIGHTEN", 0.04
-        return "EXIT", 0.0
+        return "TIGHTEN", 0.04
     if step_pct >= 10.0:
         if s >= 50.0:
             return "KEEP", 0.0
-        if s >= 30.0:
-            return "TIGHTEN", 0.035
-        return "EXIT", 0.0
+        return "TIGHTEN", 0.035
     return "KEEP", 0.0
 
 
@@ -418,23 +397,7 @@ def maybe_stoploss_audit(
     indicators_trusted = bool(snapshot.get("indicators_trusted", True))
     adopt_exit_blocked = bool(snapshot.get("adopt_exit_blocked", False))
     live_exit_blocked = (not indicators_trusted) or adopt_exit_blocked
-    btc_adverse, sym_adverse = _adverse_pressure(snapshot)
     adverse_override_reason = ""
-    omega0 = _safe_float(snapshot.get("omega"), 0.0)
-    vol0 = _safe_float(snapshot.get("vol_ratio"), 0.0)
-    if not live_exit_blocked:
-        if step_pct >= 10.0 and btc_adverse:
-            decision = "EXIT"
-            tighten_pct = 0.0
-            adverse_override_reason = "BTC_ADVERSE_EXIT"
-        elif step_pct >= 10.0 and (omega0 > 0 and omega0 <= 0.8) and (vol0 > 0 and vol0 <= 0.8):
-            decision = "EXIT"
-            tighten_pct = 0.0
-            adverse_override_reason = "ENTRY_WEAK_EXIT"
-        elif step_pct >= 10.0 and btc_adverse and sym_adverse:
-            decision = "EXIT"
-            tighten_pct = 0.0
-            adverse_override_reason = "BTC_SYMBOL_ADVERSE_EXIT"
 
     if policy_llm_enabled:
         async_enable = _env_flag("V5_HERMES_AUDIT_ASYNC_ENABLE", "1")

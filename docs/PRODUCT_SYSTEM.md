@@ -1,9 +1,9 @@
-# 6celue 产品系统（现行实盘口径）
+# 6celue 产品系统（2026-09-12 结构稿）
 
-> 单一入口。以当前代码与 `scripts/start_live14.ps1` 为准，不以过期冻结稿或 6 月离场审计稿覆盖实盘。
-> 对齐日期：2026-09-12（代码审计修订）。  
-> 相关冻结稿：`spes_v6_regime_router.md`、`spes_v6_capital_layer.md`、`PORTFOLIO_REGIME_BASELINE_20260823.md`、`TREND_CHAIN_RULES_20260822.md`。与本文冲突时，以本文 + 启动脚本为准。
-> `STOP_LOSS_TAKE_PROFIT_AUDIT.md`（2026-06）行号与层序已过期，MR 离场以本文 §4.2 / `engine/trader.py::_manage_position` 为准。
+> **现行总入口已换到 [`STRATEGY_LIVE_20261030.md`](STRATEGY_LIVE_20261030.md)。**
+> 本文保留三格结构与代码锚点。趋势开仓、资金 0% Reserve、日损 20%、`TREND_OPENS=1` 等数字均已过时，以 10-30 稿 + `scripts/start_live14.ps1` 为准。
+> 相关冻结稿：`spes_v6_regime_router.md`、`spes_v6_capital_layer.md`、`PORTFOLIO_REGIME_BASELINE_20260823.md`、`TREND_CHAIN_RULES_20260822.md`。
+> `STOP_LOSS_TAKE_PROFIT_AUDIT.md`（2026-06）行号与层序已过期。
 
 ---
 
@@ -361,7 +361,8 @@ qty        = notional / entry   （再经交易所 minQty / step / minNotional�
 
 | 文档 | 用途 |
 |------|------|
-| **本文 `PRODUCT_SYSTEM.md`** | 产品总入口（现行口径） |
+| **`STRATEGY_LIVE_20261030.md`** | **现行策略总入口（2026-10-30）** |
+| 本文 `PRODUCT_SYSTEM.md` | 2026-09-12 结构稿，数字以 10-30 稿为准 |
 | `spes_v6_regime_router.md` | 四态权限矩阵（RANGE/STRONG/TRANSITION） |
 | `PORTFOLIO_REGIME_BASELINE_20260823.md` | 组合级只判断一次 |
 | `TREND_CHAIN_RULES_20260822.md` | 链 A 趋势检测与离场 |

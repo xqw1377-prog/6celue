@@ -337,7 +337,16 @@ def mr_entry_allowed(side: str, snap: HandoverSnapshot | None) -> bool:
         return False
     spine = str(snap.spine_state or "CHOP").upper()
     if spine not in {"", "CHOP"} and spine.startswith(("CLEAR_", "STRONG_")):
-        return False
+        # In a RANGE portfolio the spine is directional evidence, not TREND
+        # ownership.  Blocking both sides here creates a dead zone when P0
+        # allows aligned MR but no trend grant exists.  Keep vetoing only the
+        # counter-spine side; the downstream P0/permission gates remain
+        # authoritative for aligned entries.
+        sd = _norm_side(side)
+        if spine.endswith("_UP") and sd == "SHORT":
+            return False
+        if spine.endswith("_DOWN") and sd == "LONG":
+            return False
     if snap.state in {ST_TREND_HANDOVER, ST_TREND_ACTIVE, ST_TREND_DECAY, ST_MR_COUNTERSIDE_BLOCKED}:
         return False
     return True
@@ -363,6 +372,10 @@ def trend_entry_eligible(side: str, snap: HandoverSnapshot | None) -> bool:
             return False
         return bool(want) and sd == want
     if phase == "CONFIRMING":
+        # Early reversal is a trend only after the engine has already named
+        # that side. A confirming wiggle on a range book still opens nothing.
+        if trend_grade and want and sd == want:
+            return True
         return False
     return True
 

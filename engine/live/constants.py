@@ -61,6 +61,17 @@ MAX_CONCURRENT_POSITIONS = int(os.environ.get("V5_MAX_CONCURRENT_POSITIONS", "6"
 DAILY_LOSS_LIMIT_PCT = float(os.environ.get("V5_DAILY_LOSS_LIMIT_PCT", "3.0") or 3.0)
 _DAILY_LOSS_BREAKER_ACTIVATED_DATE: str = ""
 
+
+def get_daily_loss_breaker_date() -> str:
+    """CST date the daily-loss breaker latched. Shared across live modules."""
+    return str(_DAILY_LOSS_BREAKER_ACTIVATED_DATE or "")
+
+
+def set_daily_loss_breaker_date(value: str) -> None:
+    """Write the latch on this module so importers cannot each keep a stale copy."""
+    global _DAILY_LOSS_BREAKER_ACTIVATED_DATE
+    _DAILY_LOSS_BREAKER_ACTIVATED_DATE = str(value or "")
+
 _ACTIVE_SYMBOLS = str(os.environ.get("V5_ACTIVE_SYMBOLS", "") or "").strip().upper()
 _DISABLED_SYMBOLS = str(os.environ.get("V5_DISABLED_SYMBOLS", "") or "").strip().upper()
 

@@ -245,9 +245,9 @@ class TestKillSwitch:
 
 class TestDailyLossBreaker:
     def teardown_method(self):
-        import engine.live.helpers as h
+        from engine.live.constants import set_daily_loss_breaker_date
 
-        h._DAILY_LOSS_BREAKER_ACTIVATED_DATE = ""
+        set_daily_loss_breaker_date("")
 
     def test_disabled_by_default(self, monkeypatch):
         monkeypatch.delenv("V5_DAILY_LOSS_BREAKER_ENABLE", raising=False)

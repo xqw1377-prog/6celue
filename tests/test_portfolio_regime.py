@@ -964,3 +964,135 @@ def test_conservative_unknown_is_portfolio_unknown(monkeypatch):
     )
     assert raw == PR_UNKNOWN
     assert "conservative_data_unknown" in reasons
+
+
+def _m3_rows(closes: list[float], vols: list[float]) -> list[tuple]:
+    import time
+    bucket = (int(time.time() * 1000) // 180_000) * 180_000
+    start = bucket - len(closes) * 180_000
+    rows = []
+    prev = float(closes[0])
+    for i, (c, v) in enumerate(zip(closes, vols)):
+        c = float(c)
+        o = prev
+        rows.append((start + i * 180_000, o, max(o, c), min(o, c), c, float(v)))
+        prev = c
+    rows.append((bucket, prev, prev, prev, prev, 1.0))
+    return rows
+
+
+def _after_drop(tail: list[float]) -> list[tuple]:
+    head = [100.0 * (1.0 - 0.02 * i / 59) for i in range(60)]
+    closes = head + [head[-1] * (1.0 + x) for x in tail]
+    return _m3_rows(closes, [10.0] * len(closes))
+
+
+_HOLD_ABOVE_LOW = [0.001 * (i % 3) for i in range(20)]
+
+
+def _chop_3m_after_drop() -> list[tuple]:
+    return _after_drop(_HOLD_ABOVE_LOW)
+
+
+def _reversal_3m_up() -> list[tuple]:
+    return _m3_rows(
+        [100, 99.9, 99.8, 100.0, 100.25, 100.55],
+        [5, 5, 5, 10, 20, 40],
+    )
+
+
+def test_unresolved_drop_keeps_down_bias_against_breadth_up():
+    """A still-extending drop does not inherit a contrary WEAK_UP label."""
+    coins = _coins_counts(n_up=1, n_down=6, n_none=16)
+    clf = PortfolioRegimeClassifier()
+    br = _breadth(
+        state=BREADTH_MIXED,
+        confirmation_phase=PHASE_CONFIRMED,
+        n_votes=12,
+        n_up=8,
+        n_down=2,
+        n_neutral=2,
+        median_ret=0.01,
+    )
+    grinding = _after_drop([0.002] * 10 + [0.0, -0.001, -0.002] + [-0.001] * 7)
+    dec = None
+    for i in range(8):
+        dec = clf.update(
+            breadth=br, shock=_shock(), coins=coins, bar_ts_ms=9_000_000 + i,
+            deteriorating=False, last_btc_ts=9_000_000, btc_quality="READY",
+            coverage_ok=True,
+            btc_ret_24h=-0.024,
+            ohlcv_3m=grinding,
+        )
+    assert dec.portfolio_engine == ENGINE_MR
+    assert dec.directional_bias == BIAS_WEAK_DOWN
+    assert any("impulse_still_extending(DOWN)" in r for r in dec.reason_codes)
+    assert not any("post_impulse_4h_reversal" in r for r in dec.reason_codes)
+
+
+def test_paused_drop_does_not_keep_the_24h_short_book():
+    """An hour holding above the drop low is 4H reversal, not WEAK_DOWN from 24h."""
+    coins = _coins_counts(n_up=1, n_down=6, n_none=16)
+    clf = PortfolioRegimeClassifier()
+    br = _breadth(
+        state=BREADTH_MIXED,
+        confirmation_phase=PHASE_CONFIRMED,
+        n_votes=12,
+        n_up=8,
+        n_down=2,
+        n_neutral=2,
+        median_ret=0.01,
+    )
+    paused = _after_drop(_HOLD_ABOVE_LOW)
+    dec = None
+    for i in range(8):
+        dec = clf.update(
+            breadth=br, shock=_shock(), coins=coins, bar_ts_ms=9_100_000 + i,
+            deteriorating=False, last_btc_ts=9_100_000, btc_quality="READY",
+            coverage_ok=True,
+            btc_ret_24h=-0.024,
+            ohlcv_3m=paused,
+        )
+    assert dec.portfolio_engine == ENGINE_MR
+    assert dec.directional_bias == BIAS_NONE
+    assert any("post_impulse_4h_reversal(stalled=DOWN)" in r for r in dec.reason_codes)
+    assert not any("impulse_still_extending" in r for r in dec.reason_codes)
+
+
+def test_stalled_drop_forces_4h_reversal_engine():
+    """A finished 24h drop is MR with no directional bias, not the old trend."""
+    coins = _coins_counts(n_up=18, n_down=0, n_none=5)
+    clf = PortfolioRegimeClassifier()
+    br = _breadth(state=BREADTH_MIXED, confirmation_phase=PHASE_CONFIRMED, median_ret=-0.0046)
+    dec = None
+    for i in range(3):
+        dec = clf.update(
+            breadth=br, shock=_shock(), coins=coins, bar_ts_ms=9_000_000 + i,
+            deteriorating=False, last_btc_ts=9_000_000, btc_quality="READY",
+            coverage_ok=True,
+            btc_ret_24h=-0.024, btc_ret_4h=-0.012,
+            ohlcv_3m=_chop_3m_after_drop(),
+        )
+    assert dec.portfolio_engine == ENGINE_MR
+    assert dec.portfolio_regime == PR_RANGE
+    assert dec.portfolio_direction == "NONE" or dec.directional_bias == BIAS_NONE
+    assert dec.directional_bias == BIAS_NONE
+    assert any("post_impulse_4h_reversal" in r for r in dec.reason_codes)
+
+
+def test_real_reversal_becomes_the_new_trend_immediately():
+    coins = _coins_counts(n_up=0, n_down=18, n_none=5)
+    clf = PortfolioRegimeClassifier(PortfolioBridgeState(effective_engine=ENGINE_TREND, effective_regime=PR_TREND_DOWN, directional_bias=BIAS_WEAK_DOWN))
+    br = _breadth(state=BREADTH_RISK_OFF, confirmation_phase=PHASE_CONFIRMED, median_ret=-0.02)
+    dec = clf.update(
+        breadth=br, shock=_shock(), coins=coins, bar_ts_ms=9_100_000,
+        deteriorating=False, last_btc_ts=9_100_000, btc_quality="READY",
+        coverage_ok=True,
+        btc_ret_24h=-0.024, btc_ret_4h=-0.012,
+        ohlcv_3m=_reversal_3m_up(),
+    )
+    assert dec.portfolio_engine == ENGINE_TREND
+    assert dec.portfolio_regime == PR_TREND_UP
+    assert dec.directional_bias == "CLEAR_UP"
+    assert dec.bridge_remaining == 0
+    assert any("post_impulse_new_trend(UP)" in r for r in dec.reason_codes)

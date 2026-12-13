@@ -523,10 +523,10 @@ def position_exit_action(
 ) -> str:
     """none | tighten_be | reduce_50 | reduce_70 | full_close.
 
-    Only CONFIRMED unlocks flatten. Underwater may full-close (unlike shock CONFIRMED).
-    Scratch lots still wait min-hold bars.
-    A bar that has already turned back with the lot does not full-close.
-    A with-trend lot is not full-closed by a time-aged confirm that has no grade.
+    Only CONFIRMED unlocks an exit. Scratch lots still wait min-hold bars.
+    A confirmed adverse loser is closed. One bar back with the lot, or a
+    higher-timeframe lean that has not been graded, does not keep that loser
+    on the original hard stop. Winners still reduce or move the stop to entry.
     """
     if not enabled() or snap is None:
         return "none"
@@ -544,11 +544,6 @@ def position_exit_action(
         return "reduce_50"
     if r > 0.0:
         return "tighten_be"
-    if bar_with_position:
-        return "none"
-    grade = str(getattr(snap, "rev_grade", "") or "").upper()
-    if with_higher_tf and grade not in {"CLEAR", "STRONG"}:
-        return "none"
     return "full_close"
 
 

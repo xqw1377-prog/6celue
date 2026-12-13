@@ -201,8 +201,8 @@ def test_book_spine_chip_hides_chop(tmp_path):
     assert "↑" in html
 
 
-def test_stale_last_json_weak_up_header_follows_breadth_down(tmp_path):
-    """Live 2026-09-20: last.json stayed WEAK_UP while MIXED 0/6/10."""
+def test_stale_last_json_weak_up_header_keeps_portfolio_bias(tmp_path):
+    """Breadth must not repaint a WEAK_UP book as 震荡偏空."""
     import json
 
     from dashboard.engine_status import load_engine_status_view
@@ -240,12 +240,12 @@ def test_stale_last_json_weak_up_header_follows_breadth_down(tmp_path):
     )
     v = load_engine_status_view(tmp_path)
     assert v.engine == "MR"
-    assert v.engine_label == "震荡偏空"
+    assert v.engine_label == "震荡偏多"
     assert v.trend_active is False
 
 
-def test_stale_last_json_weak_down_header_follows_breadth_up(tmp_path):
-    """空转多: last.json stayed WEAK_DOWN while MIXED 6/0/10."""
+def test_stale_last_json_weak_down_header_keeps_portfolio_bias(tmp_path):
+    """Breadth must not repaint a WEAK_DOWN book as 震荡偏多."""
     import json
 
     from dashboard.engine_status import load_engine_status_view
@@ -283,7 +283,7 @@ def test_stale_last_json_weak_down_header_follows_breadth_up(tmp_path):
     )
     v = load_engine_status_view(tmp_path)
     assert v.engine == "MR"
-    assert v.engine_label == "震荡偏多"
+    assert v.engine_label == "震荡偏空"
     assert v.trend_active is False
 
 

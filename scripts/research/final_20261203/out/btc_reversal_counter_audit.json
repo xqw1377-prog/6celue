@@ -1,0 +1,804 @@
+{
+  "definitions": {
+    "lean_thr_4h": 0.01,
+    "reversal_recent_4h": 0.015,
+    "reversal_prior_min": 0.005,
+    "counter": "LONG when BTC lean DOWN; SHORT when BTC lean UP"
+  },
+  "period_A": {
+    "n": 118,
+    "net_usd": 54.8307,
+    "by_vs_btc": {
+      "COUNTER": {
+        "label": "COUNTER",
+        "n": 5,
+        "net_usd": -0.9258,
+        "n_loss": 1,
+        "loss_usd": -3.4692,
+        "n_win": 4,
+        "win_usd": 2.5434,
+        "avg_net": -0.1852,
+        "share_of_period_net": -0.0169,
+        "share_of_period_n": 0.0424
+      },
+      "WITH": {
+        "label": "WITH",
+        "n": 21,
+        "net_usd": -6.8376,
+        "n_loss": 8,
+        "loss_usd": -19.5243,
+        "n_win": 13,
+        "win_usd": 12.6867,
+        "avg_net": -0.3256,
+        "share_of_period_net": -0.1247,
+        "share_of_period_n": 0.178
+      },
+      "FLAT_BTC": {
+        "label": "FLAT_BTC",
+        "n": 92,
+        "net_usd": 62.5941,
+        "n_loss": 26,
+        "loss_usd": -34.3381,
+        "n_win": 66,
+        "win_usd": 96.9322,
+        "avg_net": 0.6804,
+        "share_of_period_net": 1.1416,
+        "share_of_period_n": 0.7797
+      },
+      "UNKNOWN": {
+        "label": "UNKNOWN",
+        "n": 0,
+        "net_usd": 0.0,
+        "share_of_parent_net": null,
+        "share_of_period_net": 0.0,
+        "share_of_period_n": 0.0
+      }
+    },
+    "by_reversal": {
+      "in_reversal": {
+        "label": "in_reversal",
+        "n": 5,
+        "net_usd": -0.5757,
+        "n_loss": 1,
+        "loss_usd": -3.2441,
+        "n_win": 4,
+        "win_usd": 2.6684,
+        "avg_net": -0.1151,
+        "share_of_period_net": -0.0105
+      },
+      "not_reversal": {
+        "label": "not_reversal",
+        "n": 113,
+        "net_usd": 55.4064,
+        "n_loss": 34,
+        "loss_usd": -54.0875,
+        "n_win": 79,
+        "win_usd": 109.4938,
+        "avg_net": 0.4903,
+        "share_of_period_net": 1.0105
+      },
+      "adverse_hold_btc": {
+        "label": "adverse_hold_btc",
+        "n": 8,
+        "net_usd": -13.1258,
+        "n_loss": 5,
+        "loss_usd": -15.0262,
+        "n_win": 3,
+        "win_usd": 1.9004,
+        "avg_net": -1.6407,
+        "share_of_period_net": -0.2394
+      },
+      "not_adverse_hold": {
+        "label": "not_adverse_hold",
+        "n": 110,
+        "net_usd": 67.9564,
+        "n_loss": 30,
+        "loss_usd": -42.3054,
+        "n_win": 80,
+        "win_usd": 110.2619,
+        "avg_net": 0.6178,
+        "share_of_period_net": 1.2394
+      }
+    },
+    "combo": {
+      "REV×COUNTER": {
+        "label": "REV×COUNTER",
+        "n": 1,
+        "net_usd": 0.2191,
+        "n_loss": 0,
+        "loss_usd": 0,
+        "n_win": 1,
+        "win_usd": 0.2191,
+        "avg_net": 0.2191,
+        "share_of_period_net": 0.004
+      },
+      "REV×WITH": {
+        "label": "REV×WITH",
+        "n": 4,
+        "net_usd": -0.7948,
+        "n_loss": 1,
+        "loss_usd": -3.2441,
+        "n_win": 3,
+        "win_usd": 2.4493,
+        "avg_net": -0.1987,
+        "share_of_period_net": -0.0145
+      },
+      "REV×FLAT_BTC": {
+        "label": "REV×FLAT_BTC",
+        "n": 0,
+        "net_usd": 0.0,
+        "share_of_parent_net": null,
+        "share_of_period_net": 0.0
+      },
+      "NO_REV×COUNTER": {
+        "label": "NO_REV×COUNTER",
+        "n": 4,
+        "net_usd": -1.1449,
+        "n_loss": 1,
+        "loss_usd": -3.4692,
+        "n_win": 3,
+        "win_usd": 2.3243,
+        "avg_net": -0.2862,
+        "share_of_period_net": -0.0209
+      },
+      "NO_REV×WITH": {
+        "label": "NO_REV×WITH",
+        "n": 17,
+        "net_usd": -6.0429,
+        "n_loss": 7,
+        "loss_usd": -16.2802,
+        "n_win": 10,
+        "win_usd": 10.2374,
+        "avg_net": -0.3555,
+        "share_of_period_net": -0.1102
+      },
+      "NO_REV×FLAT_BTC": {
+        "label": "NO_REV×FLAT_BTC",
+        "n": 92,
+        "net_usd": 62.5941,
+        "n_loss": 26,
+        "loss_usd": -34.3381,
+        "n_win": 66,
+        "win_usd": 96.9322,
+        "avg_net": 0.6804,
+        "share_of_period_net": 1.1416
+      }
+    },
+    "long_short_x_vs_btc": {
+      "LONG×COUNTER": {
+        "label": "LONG×COUNTER",
+        "n": 3,
+        "net_usd": -1.8134,
+        "n_loss": 1,
+        "loss_usd": -3.4692,
+        "n_win": 2,
+        "win_usd": 1.6558,
+        "avg_net": -0.6045
+      },
+      "LONG×WITH": {
+        "label": "LONG×WITH",
+        "n": 10,
+        "net_usd": -4.754,
+        "n_loss": 4,
+        "loss_usd": -11.059,
+        "n_win": 6,
+        "win_usd": 6.3049,
+        "avg_net": -0.4754
+      },
+      "LONG×FLAT_BTC": {
+        "label": "LONG×FLAT_BTC",
+        "n": 29,
+        "net_usd": -13.4798,
+        "n_loss": 13,
+        "loss_usd": -24.9534,
+        "n_win": 16,
+        "win_usd": 11.4736,
+        "avg_net": -0.4648
+      },
+      "SHORT×COUNTER": {
+        "label": "SHORT×COUNTER",
+        "n": 2,
+        "net_usd": 0.8876,
+        "n_loss": 0,
+        "loss_usd": 0,
+        "n_win": 2,
+        "win_usd": 0.8876,
+        "avg_net": 0.4438
+      },
+      "SHORT×WITH": {
+        "label": "SHORT×WITH",
+        "n": 11,
+        "net_usd": -2.0836,
+        "n_loss": 4,
+        "loss_usd": -8.4654,
+        "n_win": 7,
+        "win_usd": 6.3818,
+        "avg_net": -0.1894
+      },
+      "SHORT×FLAT_BTC": {
+        "label": "SHORT×FLAT_BTC",
+        "n": 63,
+        "net_usd": 76.0739,
+        "n_loss": 13,
+        "loss_usd": -9.3846,
+        "n_win": 50,
+        "win_usd": 85.4585,
+        "avg_net": 1.2075
+      }
+    }
+  },
+  "period_B": {
+    "n": 172,
+    "net_usd": -62.1553,
+    "by_vs_btc": {
+      "COUNTER": {
+        "label": "COUNTER",
+        "n": 19,
+        "net_usd": -19.0668,
+        "n_loss": 12,
+        "loss_usd": -29.8127,
+        "n_win": 7,
+        "win_usd": 10.7458,
+        "avg_net": -1.0035,
+        "share_of_period_net": 0.3068,
+        "share_of_period_n": 0.1105
+      },
+      "WITH": {
+        "label": "WITH",
+        "n": 30,
+        "net_usd": -18.7073,
+        "n_loss": 15,
+        "loss_usd": -34.968,
+        "n_win": 15,
+        "win_usd": 16.2606,
+        "avg_net": -0.6236,
+        "share_of_period_net": 0.301,
+        "share_of_period_n": 0.1744
+      },
+      "FLAT_BTC": {
+        "label": "FLAT_BTC",
+        "n": 123,
+        "net_usd": -24.3811,
+        "n_loss": 48,
+        "loss_usd": -83.1972,
+        "n_win": 75,
+        "win_usd": 58.8161,
+        "avg_net": -0.1982,
+        "share_of_period_net": 0.3923,
+        "share_of_period_n": 0.7151
+      },
+      "UNKNOWN": {
+        "label": "UNKNOWN",
+        "n": 0,
+        "net_usd": 0.0,
+        "share_of_parent_net": null,
+        "share_of_period_net": -0.0,
+        "share_of_period_n": 0.0
+      }
+    },
+    "by_reversal": {
+      "in_reversal": {
+        "label": "in_reversal",
+        "n": 18,
+        "net_usd": -16.9276,
+        "n_loss": 9,
+        "loss_usd": -24.2079,
+        "n_win": 9,
+        "win_usd": 7.2802,
+        "avg_net": -0.9404,
+        "share_of_period_net": 0.2723
+      },
+      "not_reversal": {
+        "label": "not_reversal",
+        "n": 154,
+        "net_usd": -45.2277,
+        "n_loss": 66,
+        "loss_usd": -123.77,
+        "n_win": 88,
+        "win_usd": 78.5424,
+        "avg_net": -0.2937,
+        "share_of_period_net": 0.7277
+      },
+      "adverse_hold_btc": {
+        "label": "adverse_hold_btc",
+        "n": 17,
+        "net_usd": -28.1532,
+        "n_loss": 15,
+        "loss_usd": -35.4835,
+        "n_win": 2,
+        "win_usd": 7.3303,
+        "avg_net": -1.6561,
+        "share_of_period_net": 0.4529
+      },
+      "not_adverse_hold": {
+        "label": "not_adverse_hold",
+        "n": 155,
+        "net_usd": -34.0021,
+        "n_loss": 60,
+        "loss_usd": -112.4944,
+        "n_win": 95,
+        "win_usd": 78.4923,
+        "avg_net": -0.2194,
+        "share_of_period_net": 0.5471
+      }
+    },
+    "combo": {
+      "REV×COUNTER": {
+        "label": "REV×COUNTER",
+        "n": 10,
+        "net_usd": -16.2056,
+        "n_loss": 7,
+        "loss_usd": -16.7343,
+        "n_win": 3,
+        "win_usd": 0.5287,
+        "avg_net": -1.6206,
+        "share_of_period_net": 0.2607
+      },
+      "REV×WITH": {
+        "label": "REV×WITH",
+        "n": 8,
+        "net_usd": -0.722,
+        "n_loss": 2,
+        "loss_usd": -7.4736,
+        "n_win": 6,
+        "win_usd": 6.7516,
+        "avg_net": -0.0903,
+        "share_of_period_net": 0.0116
+      },
+      "REV×FLAT_BTC": {
+        "label": "REV×FLAT_BTC",
+        "n": 0,
+        "net_usd": 0.0,
+        "share_of_parent_net": null,
+        "share_of_period_net": -0.0
+      },
+      "NO_REV×COUNTER": {
+        "label": "NO_REV×COUNTER",
+        "n": 9,
+        "net_usd": -2.8613,
+        "n_loss": 5,
+        "loss_usd": -13.0784,
+        "n_win": 4,
+        "win_usd": 10.2171,
+        "avg_net": -0.3179,
+        "share_of_period_net": 0.046
+      },
+      "NO_REV×WITH": {
+        "label": "NO_REV×WITH",
+        "n": 22,
+        "net_usd": -17.9853,
+        "n_loss": 13,
+        "loss_usd": -27.4944,
+        "n_win": 9,
+        "win_usd": 9.5091,
+        "avg_net": -0.8175,
+        "share_of_period_net": 0.2894
+      },
+      "NO_REV×FLAT_BTC": {
+        "label": "NO_REV×FLAT_BTC",
+        "n": 123,
+        "net_usd": -24.3811,
+        "n_loss": 48,
+        "loss_usd": -83.1972,
+        "n_win": 75,
+        "win_usd": 58.8161,
+        "avg_net": -0.1982,
+        "share_of_period_net": 0.3923
+      }
+    },
+    "long_short_x_vs_btc": {
+      "LONG×COUNTER": {
+        "label": "LONG×COUNTER",
+        "n": 9,
+        "net_usd": -13.6733,
+        "n_loss": 7,
+        "loss_usd": -21.3534,
+        "n_win": 2,
+        "win_usd": 7.6801,
+        "avg_net": -1.5193
+      },
+      "LONG×WITH": {
+        "label": "LONG×WITH",
+        "n": 14,
+        "net_usd": -18.4339,
+        "n_loss": 8,
+        "loss_usd": -26.5676,
+        "n_win": 6,
+        "win_usd": 8.1337,
+        "avg_net": -1.3167
+      },
+      "LONG×FLAT_BTC": {
+        "label": "LONG×FLAT_BTC",
+        "n": 55,
+        "net_usd": -38.9384,
+        "n_loss": 28,
+        "loss_usd": -56.0539,
+        "n_win": 27,
+        "win_usd": 17.1156,
+        "avg_net": -0.708
+      },
+      "SHORT×COUNTER": {
+        "label": "SHORT×COUNTER",
+        "n": 10,
+        "net_usd": -5.3935,
+        "n_loss": 5,
+        "loss_usd": -8.4593,
+        "n_win": 5,
+        "win_usd": 3.0657,
+        "avg_net": -0.5394
+      },
+      "SHORT×WITH": {
+        "label": "SHORT×WITH",
+        "n": 16,
+        "net_usd": -0.2735,
+        "n_loss": 7,
+        "loss_usd": -8.4004,
+        "n_win": 9,
+        "win_usd": 8.127,
+        "avg_net": -0.0171
+      },
+      "SHORT×FLAT_BTC": {
+        "label": "SHORT×FLAT_BTC",
+        "n": 68,
+        "net_usd": 14.5573,
+        "n_loss": 20,
+        "loss_usd": -27.1433,
+        "n_win": 48,
+        "win_usd": 41.7006,
+        "avg_net": 0.2141
+      }
+    }
+  },
+  "B_loss_decomposition": {
+    "all_losses_usd": -147.9779,
+    "counter_losses_usd": -29.8127,
+    "with_losses_usd": -34.968,
+    "flat_losses_usd": -83.1972,
+    "reversal_window_losses_usd": -24.2079,
+    "counter_or_reversal_losses_usd": -37.2863
+  },
+  "verdict": {
+    "counter_is_majority_of_B_losses": false,
+    "reversal_is_majority_of_B_losses": false,
+    "either_is_majority_of_B_losses": false,
+    "counter_loss_share_of_B_losses": 0.2015,
+    "reversal_loss_share_of_B_losses": 0.1636,
+    "either_loss_share_of_B_losses": 0.252,
+    "note": "COUNTER = open against BTC 4h lean (|ret|>=1%). Reversal = 4h sign-flip with |recent|>=1.5% and |prior|>=0.5%, or 1h move >=1.5% against prior 4h lean. Shares are of sum of losing trades' net (not of period net)."
+  },
+  "B_days": [
+    {
+      "day": "2026-11-18",
+      "n": 6,
+      "net": -16.12,
+      "counter_n": 1,
+      "counter_net": -5.65,
+      "rev_n": 1,
+      "rev_net": -2.34
+    },
+    {
+      "day": "2026-11-19",
+      "n": 15,
+      "net": 0.9,
+      "counter_n": 1,
+      "counter_net": 0.38,
+      "rev_n": 0,
+      "rev_net": 0.0
+    },
+    {
+      "day": "2026-11-20",
+      "n": 15,
+      "net": -10.45,
+      "counter_n": 0,
+      "counter_net": 0.0,
+      "rev_n": 0,
+      "rev_net": 0.0
+    },
+    {
+      "day": "2026-11-21",
+      "n": 9,
+      "net": -18.72,
+      "counter_n": 2,
+      "counter_net": -7.09,
+      "rev_n": 3,
+      "rev_net": -12.22
+    },
+    {
+      "day": "2026-11-22",
+      "n": 9,
+      "net": 2.43,
+      "counter_n": 5,
+      "counter_net": -0.78,
+      "rev_n": 5,
+      "rev_net": 0.87
+    },
+    {
+      "day": "2026-11-23",
+      "n": 12,
+      "net": 2.95,
+      "counter_n": 1,
+      "counter_net": -0.13,
+      "rev_n": 1,
+      "rev_net": -0.13
+    },
+    {
+      "day": "2026-11-24",
+      "n": 22,
+      "net": -12.4,
+      "counter_n": 7,
+      "counter_net": -13.45,
+      "rev_n": 5,
+      "rev_net": -6.6
+    },
+    {
+      "day": "2026-11-25",
+      "n": 6,
+      "net": -0.21,
+      "counter_n": 0,
+      "counter_net": 0.0,
+      "rev_n": 0,
+      "rev_net": 0.0
+    },
+    {
+      "day": "2026-11-26",
+      "n": 11,
+      "net": 6.73,
+      "counter_n": 0,
+      "counter_net": 0.0,
+      "rev_n": 2,
+      "rev_net": 3.15
+    },
+    {
+      "day": "2026-11-27",
+      "n": 1,
+      "net": 7.3,
+      "counter_n": 1,
+      "counter_net": 7.3,
+      "rev_n": 0,
+      "rev_net": 0.0
+    },
+    {
+      "day": "2026-11-28",
+      "n": 20,
+      "net": -6.39,
+      "counter_n": 1,
+      "counter_net": 0.34,
+      "rev_n": 1,
+      "rev_net": 0.34
+    },
+    {
+      "day": "2026-11-29",
+      "n": 19,
+      "net": -4.46,
+      "counter_n": 0,
+      "counter_net": 0.0,
+      "rev_n": 0,
+      "rev_net": 0.0
+    },
+    {
+      "day": "2026-12-01",
+      "n": 10,
+      "net": -9.49,
+      "counter_n": 0,
+      "counter_net": 0.0,
+      "rev_n": 0,
+      "rev_net": 0.0
+    },
+    {
+      "day": "2026-12-02",
+      "n": 14,
+      "net": -6.48,
+      "counter_n": 0,
+      "counter_net": 0.0,
+      "rev_n": 0,
+      "rev_net": 0.0
+    },
+    {
+      "day": "2026-12-03",
+      "n": 3,
+      "net": 2.25,
+      "counter_n": 0,
+      "counter_net": 0.0,
+      "rev_n": 0,
+      "rev_net": 0.0
+    }
+  ],
+  "B_worst_15": [
+    {
+      "when": "2026-11-18 08:18:42",
+      "symbol": "SOLUSDT",
+      "side": "LONG",
+      "net": -5.75,
+      "btc_lean": "UP",
+      "btc_ret_4h": 0.01441,
+      "vs_btc": "WITH",
+      "rev": false,
+      "rev_kind": null,
+      "adverse_hold": false,
+      "entry_source": "UNKNOWN"
+    },
+    {
+      "when": "2026-11-18 11:14:06",
+      "symbol": "TAOUSDT",
+      "side": "LONG",
+      "net": -5.65,
+      "btc_lean": "DOWN",
+      "btc_ret_4h": -0.01028,
+      "vs_btc": "COUNTER",
+      "rev": false,
+      "rev_kind": null,
+      "adverse_hold": false,
+      "entry_source": "UNKNOWN"
+    },
+    {
+      "when": "2026-11-20 14:27:58",
+      "symbol": "BCHUSDT",
+      "side": "LONG",
+      "net": -5.57,
+      "btc_lean": "FLAT",
+      "btc_ret_4h": 0.00576,
+      "vs_btc": "FLAT_BTC",
+      "rev": false,
+      "rev_kind": null,
+      "adverse_hold": false,
+      "entry_source": "UNKNOWN"
+    },
+    {
+      "when": "2026-11-20 16:39:49",
+      "symbol": "XRPUSDT",
+      "side": "LONG",
+      "net": -5.44,
+      "btc_lean": "FLAT",
+      "btc_ret_4h": 0.0058,
+      "vs_btc": "FLAT_BTC",
+      "rev": false,
+      "rev_kind": null,
+      "adverse_hold": false,
+      "entry_source": "UNKNOWN"
+    },
+    {
+      "when": "2026-11-21 07:21:47",
+      "symbol": "SOLUSDT",
+      "side": "LONG",
+      "net": -5.13,
+      "btc_lean": "UP",
+      "btc_ret_4h": 0.01689,
+      "vs_btc": "WITH",
+      "rev": true,
+      "rev_kind": "4h_sign_flip",
+      "adverse_hold": false,
+      "entry_source": "UNKNOWN"
+    },
+    {
+      "when": "2026-11-20 17:18:25",
+      "symbol": "AAVEUSDT",
+      "side": "LONG",
+      "net": -5.1,
+      "btc_lean": "FLAT",
+      "btc_ret_4h": 0.00263,
+      "vs_btc": "FLAT_BTC",
+      "rev": false,
+      "rev_kind": null,
+      "adverse_hold": false,
+      "entry_source": "UNKNOWN"
+    },
+    {
+      "when": "2026-11-21 16:15:55",
+      "symbol": "SOLUSDT",
+      "side": "SHORT",
+      "net": -4.96,
+      "btc_lean": "UP",
+      "btc_ret_4h": 0.03606,
+      "vs_btc": "COUNTER",
+      "rev": true,
+      "rev_kind": "4h_sign_flip",
+      "adverse_hold": false,
+      "entry_source": "UNKNOWN"
+    },
+    {
+      "when": "2026-11-24 18:18:39",
+      "symbol": "TAOUSDT",
+      "side": "LONG",
+      "net": -4.64,
+      "btc_lean": "DOWN",
+      "btc_ret_4h": -0.01004,
+      "vs_btc": "COUNTER",
+      "rev": false,
+      "rev_kind": null,
+      "adverse_hold": false,
+      "entry_source": "UNKNOWN"
+    },
+    {
+      "when": "2026-11-24 22:24:55",
+      "symbol": "SOLUSDT",
+      "side": "LONG",
+      "net": -4.63,
+      "btc_lean": "FLAT",
+      "btc_ret_4h": 0.00773,
+      "vs_btc": "FLAT_BTC",
+      "rev": false,
+      "rev_kind": null,
+      "adverse_hold": true,
+      "entry_source": "UNKNOWN"
+    },
+    {
+      "when": "2026-11-21 09:58:03",
+      "symbol": "FETUSDT",
+      "side": "LONG",
+      "net": -4.58,
+      "btc_lean": "FLAT",
+      "btc_ret_4h": 0.00015,
+      "vs_btc": "FLAT_BTC",
+      "rev": false,
+      "rev_kind": null,
+      "adverse_hold": true,
+      "entry_source": "UNKNOWN"
+    },
+    {
+      "when": "2026-11-28 13:57:24",
+      "symbol": "XMRUSDT",
+      "side": "SHORT",
+      "net": -4.44,
+      "btc_lean": "FLAT",
+      "btc_ret_4h": -0.00741,
+      "vs_btc": "FLAT_BTC",
+      "rev": false,
+      "rev_kind": null,
+      "adverse_hold": false,
+      "entry_source": "P0_ALIGNED_MR"
+    },
+    {
+      "when": "2026-11-19 15:03:44",
+      "symbol": "ENAUSDT",
+      "side": "LONG",
+      "net": -4.35,
+      "btc_lean": "UP",
+      "btc_ret_4h": 0.01961,
+      "vs_btc": "WITH",
+      "rev": false,
+      "rev_kind": null,
+      "adverse_hold": false,
+      "entry_source": "UNKNOWN"
+    },
+    {
+      "when": "2026-11-29 20:42:40",
+      "symbol": "SOLUSDT",
+      "side": "SHORT",
+      "net": -4.26,
+      "btc_lean": "FLAT",
+      "btc_ret_4h": 0.00073,
+      "vs_btc": "FLAT_BTC",
+      "rev": false,
+      "rev_kind": null,
+      "adverse_hold": true,
+      "entry_source": "MR_EDGE"
+    },
+    {
+      "when": "2026-11-29 20:30:28",
+      "symbol": "NEARUSDT",
+      "side": "SHORT",
+      "net": -4.25,
+      "btc_lean": "FLAT",
+      "btc_ret_4h": -0.00246,
+      "vs_btc": "FLAT_BTC",
+      "rev": false,
+      "rev_kind": null,
+      "adverse_hold": true,
+      "entry_source": "MR_EDGE"
+    },
+    {
+      "when": "2026-12-01 21:39:39",
+      "symbol": "XMRUSDT",
+      "side": "SHORT",
+      "net": -4.19,
+      "btc_lean": "FLAT",
+      "btc_ret_4h": -0.00671,
+      "vs_btc": "FLAT_BTC",
+      "rev": false,
+      "rev_kind": null,
+      "adverse_hold": false,
+      "entry_source": "P0_ALIGNED_MR"
+    }
+  ],
+  "plain": "B段亏损单合计 -147.98U：逆向(COUNTER)占其中 20.1%（-29.81U），反转窗占 16.4%（-24.21U），二者并集 25.2%。 COUNTER 笔数占比 11.1%，净额 -19.07U；WITH 净额 -18.71U；反转窗净额 -16.93U，非反转窗 -45.23U。 反转∪逆向未占到亏损单金额过半，不能把后半段亏损主要归到这两类。 顺 BTC 的亏损单仍有 -34.97U，说明不全是逆向问题。"
+}

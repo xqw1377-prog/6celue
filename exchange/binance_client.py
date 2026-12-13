@@ -18,6 +18,7 @@ import json
 import logging
 import os
 import random
+import re
 import time
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_DOWN
@@ -86,6 +87,14 @@ def compensated_offset_ms(*, t0_ms: float, t1_ms: float, server_ms: float) -> tu
     return int(round(float(server_ms) - mid)), rtt
 
 
+def _close_only_side_params(position_side: str) -> dict[str, str]:
+    """Hedge closes by positionSide. One-way (BOTH) must set reduceOnly or a stop can open the other way."""
+    side = str(position_side or "BOTH").upper()
+    if side in {"LONG", "SHORT"}:
+        return {"positionSide": side}
+    return {"positionSide": "BOTH", "reduceOnly": "true"}
+
+
 class BinanceClient:
     """
     Async Binance USDM Futures REST client.
@@ -102,6 +111,8 @@ class BinanceClient:
     _shared_last_rtt_ms: float = 0.0
     _shared_time_sync_ok: bool = False
     _clock_skew_blocks_open: bool = False
+    _shared_rate_limit_until_s: float = 0.0
+    _shared_rate_limit_reason: str = ""
 
     def __init__(
         self,
@@ -256,6 +267,47 @@ class BinanceClient:
         jitter = 0.75 + (random.random() * 0.5)
         return max(0.0, min(cap, s * jitter))
 
+    @classmethod
+    def rate_limit_cooldown_remaining_s(cls, *, now: float | None = None) -> float:
+        ts = float(time.time() if now is None else now)
+        return max(0.0, float(cls._shared_rate_limit_until_s or 0.0) - ts)
+
+    @classmethod
+    def _note_rate_limit(
+        cls,
+        status: int,
+        data: Any,
+        *,
+        retry_after_s: float | None = None,
+        now: float | None = None,
+    ) -> float:
+        ts = float(time.time() if now is None else now)
+        text = str(data or "")
+        until_s = 0.0
+        match = re.search(r"banned until\s+(\d{10,16})", text, flags=re.IGNORECASE)
+        if match:
+            raw = float(match.group(1))
+            until_s = raw / 1000.0 if raw >= 10**12 else raw
+        if until_s <= ts:
+            if retry_after_s is not None and float(retry_after_s) > 0:
+                until_s = ts + float(retry_after_s)
+            else:
+                until_s = ts + (60.0 if int(status) == 418 else 10.0)
+        cls._shared_rate_limit_until_s = max(
+            float(cls._shared_rate_limit_until_s or 0.0), until_s,
+        )
+        cls._shared_rate_limit_reason = f"HTTP_{int(status)}"
+        return cls.rate_limit_cooldown_remaining_s(now=ts)
+
+    @classmethod
+    def _raise_if_rate_limited(cls) -> None:
+        remaining = cls.rate_limit_cooldown_remaining_s()
+        if remaining > 0:
+            raise BinanceRequestError(
+                f"RATE_LIMIT_COOLDOWN({cls._shared_rate_limit_reason or 'BINANCE'},"
+                f"remaining_s={remaining:.1f})"
+            )
+
     async def __aenter__(self) -> BinanceClient:
         def _t(name: str, default: int) -> int:
             try:
@@ -393,6 +445,7 @@ class BinanceClient:
     async def _select_reachable_base_url(self) -> None:
         if self._session is None:
             return
+        self._raise_if_rate_limited()
         raw = str(os.environ.get("BINANCE_FUTURES_BASE_URLS", "") or "").strip()
         if raw:
             candidates = [s.strip() for s in raw.split(",") if s.strip()]
@@ -420,6 +473,15 @@ class BinanceClient:
                 async def _probe_one() -> dict | None:
                     async with self._session.get(url, timeout=host_timeout) as resp:
                         status = int(resp.status)
+                        if status in {418, 429}:
+                            try:
+                                payload = await resp.json(content_type=None)
+                            except Exception:
+                                payload = await resp.text()
+                            self._note_rate_limit(status, payload)
+                            raise BinanceRequestError(
+                                f"Connectivity probe HTTP {status} - {payload}"
+                            )
                         if status < 200 or status >= 300:
                             return None
                         try:
@@ -439,6 +501,8 @@ class BinanceClient:
                 self._base_url = str(base).rstrip("/")
                 return
             except Exception:
+                if self.rate_limit_cooldown_remaining_s() > 0:
+                    raise
                 continue
 
     async def __aexit__(self, *args: Any) -> None:
@@ -480,6 +544,7 @@ class BinanceClient:
         """
         if self._session is None:
             raise RuntimeError("Client not initialized. Use 'async with' context.")
+        self._raise_if_rate_limited()
 
         try:
             samples = max(1, min(5, int(float(os.environ.get("BINANCE_TIME_SYNC_SAMPLES", "3") or 3))))
@@ -502,6 +567,8 @@ class BinanceClient:
                         )
                 t1 = time.time() * 1000.0
                 if status >= 400:
+                    if status in {418, 429}:
+                        self._note_rate_limit(status, data)
                     raise BinanceRequestError(f"Time sync failed: HTTP {status} - {data}")
                 if not isinstance(data, dict) or "serverTime" not in data:
                     raise BinanceRequestError(f"Time sync failed: unexpected response: {data}")
@@ -512,6 +579,8 @@ class BinanceClient:
                     best = (rtt_ms, offset_ms)
             except Exception as e:
                 last_err = e
+                if self.rate_limit_cooldown_remaining_s() > 0:
+                    break
         if best is None:
             age = self._sync_age_s()
             try:
@@ -644,6 +713,7 @@ class BinanceClient:
         """Make an API request."""
         if self._session is None:
             raise RuntimeError("Client not initialized. Use 'async with' context.")
+        self._raise_if_rate_limited()
 
         pool_name = self._pool_for(path, pool)
         p = dict(params or {})
@@ -685,17 +755,18 @@ class BinanceClient:
                         data: Any = await resp.json()
                     except json.JSONDecodeError:
                         text = await resp.text()
-                        if status in {418, 429} and attempt < int(self._retry_max):
-                            await asyncio.sleep(self._compute_backoff_s(attempt, retry_after_s))
-                            continue
+                        if status in {418, 429}:
+                            self._note_rate_limit(
+                                status, text, retry_after_s=retry_after_s,
+                            )
                         raise BinanceRequestError(
                             f"Request failed: {method} {path} HTTP {status} - Non-JSON response: {text[:300]}"
                         )
 
                 if status in {418, 429}:
-                    if attempt < int(self._retry_max):
-                        await asyncio.sleep(self._compute_backoff_s(attempt, retry_after_s))
-                        continue
+                    self._note_rate_limit(
+                        status, data, retry_after_s=retry_after_s,
+                    )
                     raise BinanceRequestError(f"Request failed: {method} {path} HTTP {status} - {data}")
 
                 if isinstance(data, dict) and isinstance(data.get("code"), int) and int(data["code"]) < 0:
@@ -968,12 +1039,54 @@ class BinanceClient:
             raise TypeError(f"MALFORMED_RESPONSE:openAlgoOrders:{type(resp).__name__}")
         return resp
 
-    async def get_all_orders(self, symbol: str, limit: int = 20) -> list[dict[str, Any]]:
+    async def query_order(
+        self,
+        symbol: str,
+        *,
+        order_id: int | None = None,
+        client_order_id: str = "",
+    ) -> dict[str, Any]:
+        """One order's status. Raises BinanceApiError (-2013 = not found)."""
+        params: dict[str, Any] = {"symbol": symbol}
+        if order_id:
+            params["orderId"] = int(order_id)
+        elif str(client_order_id or "").strip():
+            params["origClientOrderId"] = str(client_order_id).strip()
+        else:
+            raise ValueError("order_id or client_order_id required")
+        resp = await self._request("GET", "/fapi/v1/order", params=params, signed=True)
+        if not isinstance(resp, dict):
+            raise TypeError(f"MALFORMED_RESPONSE:order:{type(resp).__name__}")
+        return resp
+
+    async def query_algo_order(
+        self,
+        *,
+        algo_id: int | None = None,
+        client_algo_id: str = "",
+    ) -> dict[str, Any]:
+        """One conditional order's status (algoStatus, actualOrderId, ...)."""
+        params: dict[str, Any] = {}
+        if algo_id:
+            params["algoId"] = int(algo_id)
+        elif str(client_algo_id or "").strip():
+            params["clientAlgoId"] = str(client_algo_id).strip()
+        else:
+            raise ValueError("algo_id or client_algo_id required")
+        resp = await self._request("GET", "/fapi/v1/algoOrder", params=params, signed=True)
+        if not isinstance(resp, dict):
+            raise TypeError(f"MALFORMED_RESPONSE:algoOrder:{type(resp).__name__}")
+        return resp
+
+    async def get_all_orders(self, symbol: str, limit: int = 20, *, start_time_ms: int | None = None) -> list[dict[str, Any]]:
         """Get recent order history for a specific symbol."""
+        params: dict[str, Any] = {"symbol": symbol, "limit": limit}
+        if start_time_ms is not None and int(start_time_ms) > 0:
+            params["startTime"] = int(start_time_ms)
         resp = await self._request(
             "GET",
             "/fapi/v1/allOrders",
-            params={"symbol": symbol, "limit": limit},
+            params=params,
             signed=True,
         )
         return resp if isinstance(resp, list) else []
@@ -1181,8 +1294,8 @@ class BinanceClient:
             "type": "STOP_MARKET",
             "quantity": qty_s,
             "stopPrice": stop_s,
-            "positionSide": position_side.upper(),
         }
+        params.update(_close_only_side_params(position_side))
         if str(client_order_id or "").strip():
             params["newClientOrderId"] = str(client_order_id).strip()
         try:
@@ -1461,8 +1574,8 @@ class BinanceClient:
             "type": "TAKE_PROFIT_MARKET",
             "quantity": qty_s,
             "stopPrice": stop_s,
-            "positionSide": position_side.upper(),
         }
+        params.update(_close_only_side_params(position_side))
         if str(client_order_id or "").strip():
             params["newClientOrderId"] = str(client_order_id).strip()
 
@@ -1561,10 +1674,10 @@ class BinanceClient:
             "timeInForce": "GTC",
             "quantity": qty_s,
             "triggerPrice": trig_s,
-            "positionSide": position_side.upper(),
             "workingType": "CONTRACT_PRICE",
             "priceProtect": "FALSE",
         }
+        params.update(_close_only_side_params(position_side))
         if str(client_algo_id or "").strip():
             params["clientAlgoId"] = str(client_algo_id).strip()
         try:
@@ -1653,9 +1766,47 @@ class BinanceClient:
                 )
         return resp if isinstance(resp, dict) else {}
 
-    async def close_position(self, symbol: str, *, client_order_id: str = "") -> OrderResult | None:
-        """Close an open position by placing opposite market order."""
-        pos = await self.get_position(symbol)
+    async def _position_leg(self, symbol: str, position_side: str = "") -> dict[str, Any] | None:
+        """The one non-zero leg to close. In hedge mode two live legs need an explicit side."""
+        want = str(position_side or "").upper().strip()
+        want = {"BUY": "LONG", "SELL": "SHORT"}.get(want, want)
+        sym = str(symbol or "").upper().strip()
+        rows = [
+            p for p in await self.get_positions([sym])
+            if str(p.get("symbol") or "").upper() == sym and float(p.get("positionAmt", 0) or 0) != 0
+        ]
+
+        def _leg(p: dict[str, Any]) -> str:
+            ps = str(p.get("positionSide", "BOTH") or "BOTH").upper()
+            if ps in {"LONG", "SHORT"}:
+                return ps
+            return "LONG" if float(p.get("positionAmt", 0) or 0) > 0 else "SHORT"
+
+        if want in {"LONG", "SHORT"}:
+            rows = [p for p in rows if _leg(p) == want]
+        elif len(rows) > 1:
+            raise BinanceClientError(f"AMBIGUOUS_HEDGE_LEG:{sym}:{','.join(_leg(p) for p in rows)}")
+        return rows[0] if rows else None
+
+    async def close_position(
+        self,
+        symbol: str,
+        *,
+        client_order_id: str = "",
+        position_side: str = "",
+        quantity: float | None = None,
+    ) -> OrderResult | None:
+        """Close the ``position_side`` leg (or the only live leg) with an opposite market order.
+
+        ``quantity`` caps the size (partial close); None means the whole leg.
+        Returns None when there is nothing to close — no order was sent.
+        """
+        try:
+            pos = await self._position_leg(symbol, position_side)
+        except BinanceClientError as e:
+            if str(e).startswith("AMBIGUOUS_HEDGE_LEG"):
+                return OrderResult(symbol=str(symbol), order_type="MARKET", error=str(e))
+            raise
         if not pos:
             return None
 
@@ -1665,6 +1816,10 @@ class BinanceClient:
 
         side = "SELL" if amount > 0 else "BUY"
         qty = abs(amount)
+        if quantity is not None:
+            qty = min(qty, abs(float(quantity or 0.0)))
+            if qty <= 0:
+                return None
         # Get position side from the position info
         position_side = pos.get("positionSide", "BOTH")
         qty_s, _, _ = await self._format_qty_price(symbol, quantity=qty)
@@ -1688,9 +1843,16 @@ class BinanceClient:
         except BinanceClientError as e:
             return OrderResult(symbol=str(symbol), side=str(side), order_type="MARKET", error=str(e))
 
-    async def reduce_position(self, symbol: str, reduce_ratio: float, *, client_order_id: str = "") -> OrderResult | None:
+    async def reduce_position(
+        self,
+        symbol: str,
+        reduce_ratio: float,
+        *,
+        client_order_id: str = "",
+        position_side: str = "",
+    ) -> OrderResult | None:
         try:
-            pos = await self.get_position(symbol)
+            pos = await self._position_leg(symbol, position_side)
             if not pos:
                 return None
             amount = float(pos.get("positionAmt", 0) or 0.0)

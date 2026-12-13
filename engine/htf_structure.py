@@ -57,6 +57,8 @@ class HtfSnapshot:
     last_4h_low: float = 0.0
     last_4h_close: float = 0.0
     n_4h: int = 0
+    ema200_ready: bool = False
+    native_4h_seeded: int = 0
     n_3m: int = 0
     last_3m_ts: int = 0
     max_gap_bars_4h: int = 0
@@ -120,6 +122,8 @@ class HtfStructureTracker:
         self._atr_4h = 0.0
         self._prev_4h_c = 0.0
         self._n_4h = 0
+        self._native_4h_seeded = 0
+        self._latest_seeded_4h_key: int | None = None
 
     def on_bar(
         self,
@@ -160,7 +164,13 @@ class HtfStructureTracker:
             self._cur_4h = [o, h, lo, c]
             self._cur_4h_opens = [ts] if ts > 0 else []
         elif key != self._cur_4h_key:
-            if self._bucket_4h_valid(self._cur_4h_key, self._cur_4h_opens):
+            already_seeded = (
+                self._latest_seeded_4h_key is not None
+                and int(self._cur_4h_key) <= int(self._latest_seeded_4h_key)
+            )
+            if (not already_seeded) and self._bucket_4h_valid(
+                self._cur_4h_key, self._cur_4h_opens
+            ):
                 self._finalize_4h(self._cur_4h)
             self._cur_4h_key = key
             self._cur_4h = [o, h, lo, c]
@@ -189,6 +199,42 @@ class HtfStructureTracker:
                 close=(k or {}).get("close", 0.0),
                 volume=(k or {}).get("volume", 0.0),
             )
+
+    def seed_from_native_4h(
+        self,
+        klines: list,
+        *,
+        completed_through_ms: int = 0,
+    ) -> int:
+        """Seed long-horizon indicators from completed exchange 4H candles.
+
+        This must run before overlapping 3m warmup. Seeded bucket keys are
+        remembered so the later 3m replay cannot count the same 4H candle twice.
+        """
+        if self._n_3m or self._n_4h:
+            raise RuntimeError("native_4h_seed_requires_fresh_tracker")
+        rows: list[tuple[int, list[float]]] = []
+        for raw in klines or []:
+            k = raw or {}
+            try:
+                ts = int(k.get("timestamp", k.get("t", 0)) or 0)
+                o = _safe(k.get("open", k.get("o", 0.0)))
+                h = _safe(k.get("high", k.get("h", 0.0)))
+                lo = _safe(k.get("low", k.get("l", 0.0)))
+                c = _safe(k.get("close", k.get("c", 0.0)))
+            except (AttributeError, TypeError, ValueError):
+                continue
+            if ts <= 0 or min(o, h, lo, c) <= 0:
+                continue
+            # REST normally includes the currently forming candle.
+            if completed_through_ms > 0 and ts + TF_4H_MS > int(completed_through_ms):
+                continue
+            rows.append((ts, [o, h, lo, c]))
+        for ts, bar in sorted(rows, key=lambda item: item[0]):
+            self._finalize_4h(bar)
+            self._latest_seeded_4h_key = ts // TF_4H_MS
+        self._native_4h_seeded = len(rows)
+        return self._native_4h_seeded
 
     def _bucket_4h_valid(self, key: int | None, opens: list[int]) -> bool:
         """A synthesized 4h bar is invalid if any 3m hole exists in its interval."""
@@ -303,7 +349,8 @@ class HtfStructureTracker:
         last_h = last_l = last_c = 0.0
         if self._bars_4h:
             _o, last_h, last_l, last_c = self._bars_4h[-1]
-        ready = bool(ready_72h and self._n_4h >= 3)
+        ema200_ready = bool(self._n_4h >= 200)
+        ready = bool(ready_72h and ema200_ready)
         contig, last_ts, max_gap = near_window_contiguous(self._closes)
         contig = bool(contig and getattr(rep4, "ok", False))
         return HtfSnapshot(
@@ -325,6 +372,8 @@ class HtfStructureTracker:
             last_4h_low=last_l,
             last_4h_close=last_c,
             n_4h=self._n_4h,
+            ema200_ready=ema200_ready,
+            native_4h_seeded=self._native_4h_seeded,
             n_3m=self._n_3m,
             last_3m_ts=int(last_ts or 0),
             max_gap_bars_4h=int(max(max_gap or 0, getattr(rep4, "largest_gap", 0) or 0)),

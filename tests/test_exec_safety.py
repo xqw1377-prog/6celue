@@ -93,7 +93,7 @@ def test_worker_close_none_stays_unknown(tmp_path: Path):
     )
 
     class _Cli:
-        async def close_position(self, symbol, client_order_id=""):
+        async def close_position(self, symbol, client_order_id="", **_kw):
             return None
 
     flattened = {"n": 0}

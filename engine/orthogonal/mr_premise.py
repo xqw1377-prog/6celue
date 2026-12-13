@@ -8,6 +8,7 @@ The closed MP program stays disconnected from live.
 """
 from __future__ import annotations
 
+import time
 from dataclasses import asdict, dataclass
 
 from engine.orthogonal.constants import env_float, env_int, env_truthy
@@ -193,22 +194,31 @@ def _m15_grind(
     return ""
 
 
-def _lean_from(witnesses: list[str]) -> str:
+def _hour_side(rows: list | None) -> str:
+    net = _window_net(rows, env_int("V5_ENGINE_HOUR_BARS", 20))
+    if net is None:
+        return "NONE"
+    return _ret_side(net, env_float("V5_P0_MR_M15_NET", 0.004))
+
+
+def _lean_from(witnesses: list[str], btc4: str = "", hour: str = "") -> str:
+    """Last hour of closed 3m first, then 3m/15m witnesses, then BTC 4h.
+
+    BOUNDARY_WALK compares two 4h boxes, so it lags a reversal by hours.
+    The 24h tape never picks the side.
+    """
+    if hour in {"UP", "DOWN"}:
+        return hour
     names = [str(w or "") for w in (witnesses or [])]
-    has_24_up = any(w.startswith("PROPAGATION_24H_UP") for w in names)
-    has_24_down = any(w.startswith("PROPAGATION_24H_DOWN") for w in names)
-    # 24h book is the lean. A single 3m reclaim/walk of the other color
-    # must not cancel a one-sided breadth tape into lean NONE.
-    if has_24_down and not has_24_up:
-        return "DOWN"
-    if has_24_up and not has_24_down:
-        return "UP"
-    up = sum(1 for w in names if w.endswith("_UP"))
-    down = sum(1 for w in names if w.endswith("_DOWN"))
+    short = [w for w in names if not w.startswith("PROPAGATION_")]
+    up = sum(1 for w in short if w.endswith("_UP"))
+    down = sum(1 for w in short if w.endswith("_DOWN"))
     if up > down:
         return "UP"
     if down > up:
         return "DOWN"
+    if btc4 in {"UP", "DOWN"}:
+        return btc4
     return "NONE"
 
 
@@ -255,8 +265,7 @@ def classify_mr_premise(
     hourly = str(h1_major or "NONE")
     if hourly not in {"UP", "DOWN"}:
         hourly = str(h1_small or "NONE")
-    # 24h breadth is the lean. An hourly-small bounce must not suppress
-    # PROPAGATION_24H on a one-sided tape (21/24 red + h1_small UP).
+    # A one-sided 24h tape weakens the MR premise. It is a witness, not the lean.
     prop_24 = (
         bool(chop_4h)
         and side in {"UP", "DOWN"}
@@ -271,7 +280,7 @@ def classify_mr_premise(
             windows.append(WINDOW_BTC_4H)
             strong = True
 
-    rows = list(ohlcv_3m or [])
+    rows = _contiguous_tail(list(ohlcv_3m or []))
     walk = _boundary_walk(rows, move_min=walk_min)
     if walk:
         witnesses.append(walk)
@@ -296,7 +305,7 @@ def classify_mr_premise(
     if along and reclaim:
         strong = True
 
-    lean = _lean_from(witnesses)
+    lean = _lean_from(witnesses, btc4, _hour_side(rows))
     n = len(witnesses)
     uniq_win = tuple(dict.fromkeys(windows))
     if strong or n >= 2:
@@ -329,6 +338,236 @@ def classify_mr_premise(
     )
 
 
+def stalled_impulse_side(btc_ret_24h: float, btc_ret_4h: float) -> str:
+    """DOWN or UP when that 24h impulse is no longer extending on 4h.
+
+    A flat or opposite 4h bar after a large 24h move is not permission to
+    keep opening the old side. Empty means the impulse is still running,
+    or there was no impulse.
+    """
+    impulse = env_float("V5_P0_IMPULSE_24H_MIN", 0.015)
+    extend = env_float("V5_P0_MR_4H_RET_MIN", 0.004)
+    r24 = float(btc_ret_24h or 0.0)
+    r4 = float(btc_ret_4h or 0.0)
+    if r24 <= -impulse and r4 > -extend:
+        return "DOWN"
+    if r24 >= impulse and r4 < extend:
+        return "UP"
+    return ""
+
+
+@dataclass(frozen=True)
+class ImpulseEngine:
+    """Post-impulse engine judgment.
+
+    4H_REVERSAL: the move has stopped. There is no trend. The book is the
+    4H reversal engine, and the old side must not keep opening.
+    NEW_TREND: the move has already turned, or a real reversal is underway.
+    That new side is the trend. A 0.15% wiggle is not this.
+    """
+
+    mode: str = ""
+    stalled_side: str = ""
+    trend_side: str = ""
+
+
+def _impulse_side_24h(btc_ret_24h: float) -> str:
+    """Which fast move is on the board. Not the stop or reversal clock."""
+    impulse = env_float("V5_P0_IMPULSE_24H_MIN", 0.015)
+    r24 = float(btc_ret_24h or 0.0)
+    if r24 <= -impulse:
+        return "DOWN"
+    if r24 >= impulse:
+        return "UP"
+    return ""
+
+
+def _contiguous_tail(rows: list | None) -> list[tuple]:
+    """Trailing run of 3m bars with no time gap.
+
+    A REST timeout can leave a stale parquet history glued to fresh live bars.
+    Bars before the gap are another session and must not form 4h rails.
+    Rows without epoch-ms timestamps are returned as-is.
+    """
+    bars = list(rows or [])
+    if len(bars) < 2:
+        return bars
+    try:
+        ts = [int(r[0] or 0) for r in bars]
+    except (TypeError, ValueError, IndexError):
+        return bars
+    if ts[-1] < 10**12:
+        return bars
+    start = len(bars) - 1
+    while start > 0 and 0 < ts[start] - ts[start - 1] <= 3 * 180_000:
+        start -= 1
+    return bars[start:]
+
+
+def _completed_3m(rows: list | None) -> list[tuple]:
+    """Closed 3m bars only. The live series is already closed; drop a bar only
+    when its open time is still the current 3-minute bucket.
+    """
+    bars = [r for r in _contiguous_tail(rows) if r and float(r[4] or 0.0) > 0.0]
+    if not bars:
+        return bars
+    bucket = (int(time.time() * 1000) // 180_000) * 180_000
+    try:
+        last_ts = int(bars[-1][0] or 0)
+    except (TypeError, ValueError):
+        last_ts = 0
+    if last_ts >= bucket:
+        bars = bars[:-1]
+    return bars
+
+
+def sharp_3m_reversal_side(rows: list | None) -> str:
+    """UP or DOWN when 2 or 3 consecutive 3m bars move 0.5% with rising volume.
+
+    The move is from the first bar's open to the last bar's close. Volume must
+    rise on every bar in that run. One bar, or a 0.5% move without expanding
+    volume, is not a reversal.
+    """
+    bars = _completed_3m(rows)
+    need = env_float("V5_ENGINE_REVERSAL_3M_RET", 0.005)
+    for n in (3, 2):
+        if len(bars) < n:
+            continue
+        window = bars[-n:]
+        start = float(window[0][1] or 0.0)
+        end = float(window[-1][4] or 0.0)
+        if start <= 0.0 or end <= 0.0:
+            continue
+        ret = end / start - 1.0
+        closes = [float(b[4]) for b in window]
+        vols = [float(b[5] or 0.0) for b in window]
+        rising = all(closes[i] > closes[i - 1] for i in range(1, n))
+        falling = all(closes[i] < closes[i - 1] for i in range(1, n))
+        vol_up = all(vols[i] > vols[i - 1] > 0.0 for i in range(1, n))
+        if not vol_up:
+            continue
+        if rising and ret + 1e-12 >= need:
+            return "UP"
+        if falling and ret - 1e-12 <= -need:
+            return "DOWN"
+    return ""
+
+
+def _window_net(rows: list | None, n: int) -> float | None:
+    bars = _completed_3m(rows)
+    if n <= 1 or len(bars) < n:
+        return None
+    closes = [float(b[4] or 0.0) for b in bars[-n:]]
+    if closes[0] <= 0.0 or closes[-1] <= 0.0:
+        return None
+    return closes[-1] / closes[0] - 1.0
+
+
+def _stop_windows(rows: list | None) -> tuple[list, list] | None:
+    bars = _completed_3m(rows)
+    stop_n = max(2, env_int("V5_ENGINE_STOP_BARS", 20))
+    look_n = max(stop_n + 2, env_int("V5_ENGINE_STOP_LOOKBACK", BARS_3M_4H))
+    if len(bars) < stop_n + 2:
+        return None
+    recent = bars[-stop_n:]
+    prior = bars[-look_n:-stop_n]
+    if not prior:
+        return None
+    return prior, recent
+
+
+def impulse_still_printing(rows: list | None, side: str) -> bool:
+    """The fast move is still extending on closed 3m bars.
+
+    It is still printing while the last hour makes a new extreme beyond the
+    prior 4h of bars, or the hour net is still the old way by the 15m-grind
+    threshold. A pause between new lows is not a stop. The 24h return names
+    which fast move existed; it does not keep that side alive.
+    """
+    if side not in {"UP", "DOWN"}:
+        return False
+    win = _stop_windows(rows)
+    if win is None:
+        return False
+    prior, recent = win
+    need = env_float("V5_P0_MR_M15_NET", 0.004)
+    c0 = float(recent[0][4] or 0.0)
+    c1 = float(recent[-1][4] or 0.0)
+    net = (c1 / c0 - 1.0) if c0 > 0.0 and c1 > 0.0 else 0.0
+    if side == "DOWN":
+        lo_prior = min(float(b[3] or 0.0) for b in prior)
+        lo_recent = min(float(b[3] or 0.0) for b in recent)
+        return lo_recent < lo_prior or net <= -need
+    hi_prior = max(float(b[2] or 0.0) for b in prior)
+    hi_recent = max(float(b[2] or 0.0) for b in recent)
+    return hi_recent > hi_prior or net >= need
+
+
+def stabilized_after_impulse(rows: list | None, side: str) -> bool:
+    """The last hour of 3m bars made no new extreme and is not still grinding.
+
+    That is the stop (止稳). The 4h candle and the 24h return are not inputs.
+    """
+    if side not in {"UP", "DOWN"}:
+        return False
+    if _stop_windows(rows) is None:
+        return False
+    return not impulse_still_printing(rows, side)
+
+
+def hour_against_impulse(rows: list | None, side: str) -> bool:
+    """The last hour of closed 3m bars has moved against the fast move.
+
+    Bucket signs are not required. A choppy rally still counts once the hour
+    net clears the same threshold as a clean 15m grind. This is not the 4h
+    candle and not the 24h return.
+    """
+    if side not in {"UP", "DOWN"}:
+        return False
+    net = _window_net(rows, env_int("V5_ENGINE_HOUR_BARS", 20))
+    if net is None:
+        return False
+    need = env_float("V5_P0_MR_M15_NET", 0.004)
+    if side == "DOWN":
+        return net >= need
+    return net <= -need
+
+
+def judge_impulse_engine(
+    btc_ret_24h: float,
+    btc_ret_4h: float = 0.0,
+    *,
+    ohlcv_3m: list | None = None,
+    **_ignored: object,
+) -> ImpulseEngine:
+    """Engine after a fast move. The 4h candle is not an input.
+
+    Stabilized chop becomes 4H reversal with no directional bias.
+    Two or three 3m bars moving 0.5% the other way, with volume expanding
+    on each bar, become the new trend immediately.
+    """
+    del btc_ret_4h, _ignored
+    side = _impulse_side_24h(btc_ret_24h)
+    if not side:
+        return ImpulseEngine()
+    new_side = "UP" if side == "DOWN" else "DOWN"
+    if sharp_3m_reversal_side(ohlcv_3m) == new_side:
+        return ImpulseEngine(mode="NEW_TREND", stalled_side=side, trend_side=new_side)
+    if stabilized_after_impulse(ohlcv_3m, side):
+        return ImpulseEngine(mode="4H_REVERSAL", stalled_side=side, trend_side="")
+    # The hour can already have turned while the last few bars give a little back.
+    # That giveback must not restore the old side from the 24h sign.
+    if hour_against_impulse(ohlcv_3m, side):
+        return ImpulseEngine(mode="4H_REVERSAL", stalled_side=side, trend_side="")
+    # A full hour of 15m prints against the fast move is the same stop.
+    grind = _m15_grind(list(ohlcv_3m or []), net_min=env_float("V5_P0_MR_M15_NET", 0.004))
+    if side == "DOWN" and grind == "M15_GRIND_UP":
+        return ImpulseEngine(mode="4H_REVERSAL", stalled_side="DOWN", trend_side="")
+    if side == "UP" and grind == "M15_GRIND_DOWN":
+        return ImpulseEngine(mode="4H_REVERSAL", stalled_side="UP", trend_side="")
+    return ImpulseEngine()
+
+
 def mr_permissions(
     *,
     guard_state: str,
@@ -358,8 +597,8 @@ def mr_permissions(
         return PERM_ALLOW, PERM_DENY, trend_l, trend_s
     if st == "DIRECTIONAL_DOWN":
         return PERM_DENY, PERM_ALLOW, trend_l, trend_s
-    # OFF + WEAK is not true-range. A 24h lean is enough to deny the
-    # counter-lean MR side (the ORDI short-into-a-24-green-book hole).
+    # OFF + WEAK is not true-range. A 3m/15m or BTC 4h lean denies the
+    # counter-lean MR side. A 24h-only witness has lean NONE and denies neither.
     if prem == STATUS_WEAK:
         if lean == "UP":
             return PERM_ALLOW, PERM_DENY, trend_l, trend_s

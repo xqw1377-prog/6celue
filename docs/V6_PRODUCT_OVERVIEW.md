@@ -1,6 +1,7 @@
 # V6 产品文档（Code-Aligned Overview）
 
-> **产品叙事请先读 [`PRODUCT_SYSTEM.md`](PRODUCT_SYSTEM.md)**（三格引擎、资金、止盈止损、现行 start_live14 口径）。
+> **产品叙事请先读 [`STRATEGY_LIVE_20261030.md`](STRATEGY_LIVE_20261030.md)**。
+> [`PRODUCT_SYSTEM.md`](PRODUCT_SYSTEM.md) 是 2026-09-12 结构稿，数字以 10-30 稿为准。
 > 本文件只对齐工程分层、parity 与状态产物，不再承担产品总入口。
 
 ## 1. 产品定义

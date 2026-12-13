@@ -78,13 +78,15 @@ def test_reset_on_boot_flag_does_not_write_normal(tmp_path, monkeypatch):
     assert read_event_state(state_dir=tmp_path).mode == "PANIC_EXIT"
 
 
-def test_p0a_hold_boot_refuses_trend_opens(monkeypatch):
+def test_trend_boot_requires_paired_cutover_flags(monkeypatch):
     monkeypatch.setenv("V5_FAST_TREND_ENTRY_ENABLE", "0")
     monkeypatch.setenv("V5_REGIME_ROUTER_TREND_OPENS", "0")
     assert_p0a_trend_hold_on_boot()
     monkeypatch.setenv("V5_FAST_TREND_ENTRY_ENABLE", "1")
-    with pytest.raises(BootEventStateError, match="P0-A TREND HOLD"):
+    with pytest.raises(BootEventStateError, match="TREND flag mismatch"):
         assert_p0a_trend_hold_on_boot()
+    monkeypatch.setenv("V5_REGIME_ROUTER_TREND_OPENS", "1")
+    assert_p0a_trend_hold_on_boot()
 
 
 def test_unknown_event_mode_blocks_opens():
@@ -211,7 +213,8 @@ def test_restart_script_must_not_delete_event_state():
     assert 'DASHBOARD_STATE_DIR / "event_state.json"' not in cli
     start = Path("scripts/start_live14.ps1").read_text(encoding="utf-8")
     assert "UNKNOWN != NORMAL" in start
-    assert "P0-A TREND HOLD" in start
+    assert "TREND flag mismatch" in start
+    assert "directional permission remains mandatory" in start
 
 
 def test_unknown_factory_is_not_normal():

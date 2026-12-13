@@ -7,6 +7,7 @@ emergency-closed and pollute strategy PnL.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import time
@@ -30,6 +31,9 @@ _RESTORE_PENDING: dict[str, dict[str, Any]] = {}
 # Unresolved protection occupies risk budget without implying flatten.
 # QUERY_UNKNOWN / CONFIRMED_MISSING / ORDER_REJECT must not substitute.
 _LIABILITY: dict[str, dict[str, Any]] = {}
+# symbol -> consecutive heartbeat failures, and the beat id already counted.
+_BOOK_UNKNOWN_FAILS: dict[str, int] = {}
+_BOOK_UNKNOWN_BEAT: dict[str, float] = {}
 
 STATUS_QUERY_UNKNOWN = "QUERY_UNKNOWN"
 STATUS_CONFIRMED_MISSING = "CONFIRMED_MISSING"
@@ -82,6 +86,8 @@ def reset_for_tests() -> None:
     _UNPROTECTED.clear()
     _RESTORE_PENDING.clear()
     _LIABILITY.clear()
+    _BOOK_UNKNOWN_FAILS.clear()
+    _BOOK_UNKNOWN_BEAT.clear()
 
 
 def mark_exchange_algo_count(n: int, *, now: float | None = None) -> None:
@@ -100,6 +106,29 @@ def mark_algo_unknown(reason: str = "algo_fetch_failed") -> None:
     global _BOOK_STATUS, _BOOK_REASON
     _BOOK_STATUS = STATUS_UNKNOWN
     _BOOK_REASON = str(reason or "algo_fetch_failed")
+
+
+async def refresh_exchange_algo_count(client: Any, *, timeout_s: float = 4.0) -> tuple[bool, str]:
+    """Refresh the algo book without letting a network stall cancel the open bar.
+
+    A failed refresh leaves the last count intact. Its existing staleness TTL
+    decides whether reservation may continue; an old/unknown count still
+    fails closed in can_reserve_protection().
+    """
+    try:
+        timeout = min(8.0, max(0.1, float(timeout_s or 4.0)))
+    except (TypeError, ValueError):
+        timeout = 4.0
+    try:
+        algos = await asyncio.wait_for(client.get_open_algo_orders(), timeout=timeout)
+    except asyncio.TimeoutError:
+        return False, f"timeout>{timeout:.1f}s"
+    except Exception as exc:
+        return False, f"{type(exc).__name__}:{exc}"
+    if not isinstance(algos, list):
+        return False, "malformed_response"
+    mark_exchange_algo_count(len(algos))
+    return True, "OK"
 
 
 def algo_book_unknown(*, now: float | None = None) -> bool:
@@ -347,9 +376,156 @@ def has_recent_local_stop(placed_ts: float, *, now: float | None = None) -> bool
     return (ts - float(placed_ts)) <= grace
 
 
+def protection_unknown_fail_limit() -> int:
+    try:
+        n = int(os.environ.get("V5_PROTECTION_UNKNOWN_FAILS", "3") or 3)
+    except (TypeError, ValueError):
+        n = 3
+    return max(1, min(n, 20))
+
+
+def note_protection_book_unknown(symbol: str, *, now: float | None = None) -> int:
+    """Count one failed heartbeat. The same beat is not counted twice."""
+    sym = str(symbol or "").upper().strip()
+    ts = float(now if now is not None else time.time())
+    if not sym:
+        return 0
+    prev = _BOOK_UNKNOWN_BEAT.get(sym)
+    if prev is not None and abs(float(prev) - ts) <= 1e-9:
+        return int(_BOOK_UNKNOWN_FAILS.get(sym, 0))
+    _BOOK_UNKNOWN_BEAT[sym] = ts
+    n = int(_BOOK_UNKNOWN_FAILS.get(sym, 0)) + 1
+    _BOOK_UNKNOWN_FAILS[sym] = n
+    return n
+
+
+def clear_protection_book_unknown(symbol: str, *, state_dir: Any = None) -> None:
+    sym = str(symbol or "").upper().strip()
+    _BOOK_UNKNOWN_FAILS.pop(sym, None)
+    _BOOK_UNKNOWN_BEAT.pop(sym, None)
+    if state_dir is not None and not any_protection_unknown_due():
+        try:
+            from engine.live.risk_guards import release_protection_unknown_event_state
+            release_protection_unknown_event_state(state_dir=state_dir)
+        except Exception:
+            logger.exception("[PROTECTION] failed to release REDUCE_ONLY after %s recovered", sym)
+
+
+def any_protection_unknown_due() -> bool:
+    limit = protection_unknown_fail_limit()
+    return any(int(n) >= limit for n in _BOOK_UNKNOWN_FAILS.values())
+
+
+def escalate_unconfirmed_protection(
+    symbol: str,
+    *,
+    now: float | None = None,
+    state_dir: Any = None,
+    force: bool = False,
+) -> int:
+    """After several failed heartbeats, REDUCE_ONLY. Does not flatten."""
+    fails = note_protection_book_unknown(symbol, now=now)
+    sym = str(symbol or "").upper().strip()
+    if not force and not protection_unknown_reduce_only_due(symbol):
+        return fails
+    logger.critical(
+        "[%s] PROTECTION_BOOK_UNKNOWN fails=%s — REDUCE_ONLY, no flatten",
+        sym,
+        fails,
+    )
+    if state_dir:
+        try:
+            from engine.live.risk_guards import apply_protection_unknown_event_state
+            apply_protection_unknown_event_state(state_dir=state_dir, symbol=symbol)
+        except Exception:
+            logger.exception("[%s] PROTECTION_BOOK_UNKNOWN reduce-only write failed", sym)
+    return fails
+
+
+def protection_unknown_reduce_only_due(symbol: str, *, now: float | None = None) -> bool:
+    """True after consecutive failed heartbeats. Does not flatten."""
+    _ = now
+    sym = str(symbol or "").upper().strip()
+    return int(_BOOK_UNKNOWN_FAILS.get(sym, 0)) >= protection_unknown_fail_limit()
+
+
+def orders_for_symbol(rows: Any, symbol: str) -> Any:
+    """Keep None as unknown. A list is filtered to one symbol."""
+    if not isinstance(rows, list):
+        return None
+    sym = str(symbol or "").upper().strip()
+    out = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("symbol") or "").upper().strip() == sym:
+            out.append(row)
+    return out
+
+
 def protection_book_known(open_orders: Any, open_algo_orders: Any) -> bool:
     """Both regular and algo books must return lists. None/timeout is UNKNOWN."""
     return isinstance(open_orders, list) and isinstance(open_algo_orders, list)
+
+
+def open_in_progress_blocks_unprotected_flatten(*, inflight_open: bool, reserved: bool) -> bool:
+    """An opening fill is not a naked position. Do not market-flatten it."""
+    return bool(inflight_open or reserved)
+
+
+def protection_fill_ts_for_deadline(
+    *,
+    cached_open_fill_ts: float,
+    exchange_update_ts: float = 0.0,
+    locally_closed_overridden: bool = False,
+    now: float | None = None,
+) -> float:
+    """Local-close overridden by a live exchange position must not reuse the stale open stamp."""
+    if locally_closed_overridden:
+        upd = float(exchange_update_ts or 0.0)
+        if upd > 1_000_000_000_000:
+            upd = upd / 1000.0
+        if upd > 1_000_000_000:
+            return upd
+        return float(now if now is not None else time.time())
+    return float(cached_open_fill_ts or 0.0)
+
+
+def unprotected_emergency_flatten(
+    *,
+    symbol: str,
+    position_open: bool,
+    has_protective: bool,
+    book_known: bool,
+    cached_open_fill_ts: float,
+    now: float,
+    local_stop_ts: float = 0.0,
+    inflight_open: bool = False,
+    reserved: bool = False,
+    locally_closed_overridden: bool = False,
+    exchange_update_ts: float = 0.0,
+    close_unconfirmed: bool = False,
+) -> tuple[bool, str]:
+    """Heartbeat naked-stop flatten. Opening, or a fresh exchange fill, does not qualify."""
+    if close_unconfirmed:
+        return False, "CLOSE_UNCONFIRMED"
+    if open_in_progress_blocks_unprotected_flatten(inflight_open=inflight_open, reserved=reserved):
+        return False, "OPEN_IN_PROGRESS"
+    fill_ts = protection_fill_ts_for_deadline(
+        cached_open_fill_ts=cached_open_fill_ts,
+        exchange_update_ts=exchange_update_ts,
+        locally_closed_overridden=locally_closed_overridden,
+        now=now,
+    )
+    return should_flatten_unprotected(
+        symbol=symbol,
+        position_open=position_open,
+        has_protective=has_protective,
+        fill_ts=fill_ts,
+        now=now,
+        book_known=book_known,
+        local_stop_ts=local_stop_ts,
+    )
 
 
 def should_flatten_unprotected(

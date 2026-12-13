@@ -491,7 +491,7 @@ def test_should_refresh_positions_bulk_when_unknown():
 def test_positions_bulk_query_symbols_unknown_recovery():
     uni = ["DOGEUSDT", "ETHUSDT", "BTCUSDT"]
     assert caps.positions_bulk_query_symbols(uni, book_unknown=True, local_open_syms=["DOGEUSDT"]) == ["DOGEUSDT"]
-    assert caps.positions_bulk_query_symbols(uni, book_unknown=True, local_open_syms=[]) == uni
+    assert caps.positions_bulk_query_symbols(uni, book_unknown=True, local_open_syms=[]) == []
     assert caps.positions_bulk_query_symbols(uni, book_unknown=False, local_open_syms=["DOGEUSDT"]) == uni
 
 

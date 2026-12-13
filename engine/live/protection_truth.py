@@ -165,6 +165,37 @@ def snapshot_from_payloads(
         )
     reason = malformed_reason(open_orders, open_algo_orders)
     if reason:
+        # A timeout on one endpoint does not invalidate positive evidence from
+        # the other one.  Only accept it when the caller can strictly match the
+        # stop to this position; an empty partial book remains UNKNOWN.
+        protective: list[dict[str, Any]] = []
+        for src in (open_orders, open_algo_orders):
+            if not isinstance(src, list):
+                continue
+            for o in src:
+                if isinstance(o, dict) and (protective_filter is None or protective_filter(o)):
+                    protective.append(o)
+        if protective and has_matching is not None:
+            state = classify_orders(
+                protective,
+                symbol=symbol,
+                side=side,
+                position_side=position_side,
+                quantity=quantity,
+                stop_price=stop_price,
+                has_matching=has_matching,
+            )
+            if state == KNOWN_PROTECTED:
+                snap = ProtectionSnapshot(
+                    state=state,
+                    orders=protective,
+                    error=reason,
+                    book_known=False,
+                    symbol=str(symbol or ""),
+                    checked_at=now,
+                )
+                remember_known(symbol, snap)
+                return snap
         return ProtectionSnapshot(
             state=UNKNOWN,
             orders=[],

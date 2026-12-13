@@ -196,7 +196,7 @@ def test_dotenv_drift_skips_pinned_when_config_pin_on():
     keys = {d["key"] for d in drift}
     assert "OPEN_ALLOW_TIERS" not in keys
     assert "HISTORY_KLINES_LIMIT" not in keys
-    assert "V5_LIVE_RISK_PCT" in keys
+    assert "V5_LIVE_RISK_PCT" not in keys
 
 
 def test_dotenv_drift_allows_pinned_only_mismatch_without_flag():
@@ -251,6 +251,43 @@ def test_check_signal_rejects_spike_when_coin_uncapped_900(monkeypatch):
     t._last_exit_bar = -999
     t._bar_idx = 100
     assert t._check_signal(Bar("1", 100.0, 101.0, 99.0, 100.0, 10.0)) is None
+
+
+def test_dual_edge_overlap_is_ambiguous_not_short():
+    t = _trader(edge_thr=0.002)
+    t._cur_omega = 2.0
+    t._cur_vol_ratio = 0.5
+    t._cur_is_event = False
+    t._cur_h_max_4h = 100.1
+    t._cur_l_min_4h = 99.9
+    bar = Bar("1", 100.0, 100.2, 99.8, 100.0, 10.0)
+    assert t._check_signal(bar) is None
+
+
+def test_resume_burst_has_distinct_signal_and_entry_labels(monkeypatch):
+    monkeypatch.setattr(
+        "engine.orthogonal.resume_burst.resume_side",
+        lambda *_args, **_kwargs: "LONG",
+    )
+    monkeypatch.setattr(
+        "engine.trader.check_alpha_override",
+        lambda *_args, **_kwargs: {"allowed": True, "triggered": False},
+    )
+    t = _trader(edge_thr=0.002)
+    t._cur_omega = 2.0
+    t._cur_vol_ratio = 2.0
+    t._cur_is_event = False
+    t._cur_h_max_4h = 110.0
+    t._cur_l_min_4h = 100.0
+    bar = Bar("1713600000000", 100.2, 100.3, 99.8, 100.1, 10.0)
+    assert t._check_signal(bar) == Side.LONG
+    assert t._signal_entry_mode == "MR_RESUME_BURST"
+    assert t._make_pending_signal_id(Side.LONG).endswith("mr-resume-burst-v1")
+    t._pending_entry_mode = t._signal_entry_mode
+    t._pending_omega = 2.0
+    evt = t._try_open(bar, Side.LONG)
+    assert evt is not None
+    assert evt.entry_mode == "MR_RESUME_BURST"
 
 
 def test_effective_confirm_bars_caps_golden_eight(monkeypatch):

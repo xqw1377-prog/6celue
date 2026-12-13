@@ -120,8 +120,10 @@ def existing_position_action(
     """Apply directive to existing positions only. UNKNOWN does not flatten.
 
     With-lean lots (opened along the active up/down tape) do not take
-    MIXED/FAST flicker EXIT. BTC confirmed reverse against the lot still
-    flattens through the reversal managers, not this overlay.
+    MIXED/FAST flicker EXIT. Breadth and RANGE do not flatten either side.
+    A failed fast probe still exits. Hard stops and trails are not this path.
+    BTC confirmed reverse against the lot still flattens through the reversal
+    managers, not this overlay.
     """
     if not has_position or perm is None:
         return None
@@ -145,6 +147,16 @@ def existing_position_action(
     if d == "REDUCE":
         return {"directive": "REDUCE", "close_ratio": 0.5, "flatten": False, "reason": "reduce"}
     if d == "EXIT":
+        # Breadth, RANGE, and a latched fast-reverse EXIT must not flatten.
+        # Those bars carry mr/range/breadth reasons and no probe-fail code.
+        # Long and short use the same gate. A rejected fast probe still exits.
+        if "fast_probe_rejected_exit" not in reasons:
+            return {
+                "directive": "PROTECT",
+                "close_ratio": 0.0,
+                "flatten": False,
+                "reason": "breadth_range_no_flatten",
+            }
         return {"directive": "EXIT", "close_ratio": 1.0, "flatten": True, "reason": "exit"}
     return None
 

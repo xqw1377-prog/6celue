@@ -437,8 +437,47 @@ def test_with_trend_short_does_not_logic_kill(monkeypatch):
     assert existing_position_action(perm, has_position=True, side="SHORT") is None
     act = existing_position_action(perm, has_position=True, side="LONG")
     assert act is not None
-    assert act["flatten"] is True
-    assert act["directive"] == "EXIT"
+    assert act["flatten"] is False
+    assert act["reason"] == "breadth_range_no_flatten"
+
+
+def test_range_breadth_exit_does_not_flatten_either_side(monkeypatch):
+    from engine.orthogonal.live_gate import existing_position_action
+    from engine.orthogonal.permission import OrthogonalPermission
+
+    monkeypatch.setattr("engine.orthogonal.live_gate.hold_with_trend", lambda side, **kw: False)
+    perm = OrthogonalPermission(
+        allowed_engine="MR", allowed_direction="NONE", entry_mode="MR_EDGE",
+        max_position_multiplier=1.0, allow_add=True, position_directive="EXIT",
+        reason_codes=(
+            "mr_candidate", "mixed_range_confirmed", "range_bias_from_breadth",
+            "breadth_bias=WEAK_DOWN", "portfolio_regime=RANGE", "portfolio_engine=MR",
+        ),
+        state_snapshot_version="x",
+    )
+    for side in ("LONG", "SHORT"):
+        act = existing_position_action(perm, has_position=True, side=side)
+        assert act is not None
+        assert act["flatten"] is False
+        assert act["directive"] == "PROTECT"
+
+
+def test_rejected_fast_probe_still_flattens_either_side(monkeypatch):
+    from engine.orthogonal.live_gate import existing_position_action
+    from engine.orthogonal.permission import OrthogonalPermission
+
+    monkeypatch.setattr("engine.orthogonal.live_gate.hold_with_trend", lambda side, **kw: False)
+    perm = OrthogonalPermission(
+        allowed_engine="NONE", allowed_direction="NONE", entry_mode="BLOCKED",
+        max_position_multiplier=0.0, allow_add=False, position_directive="EXIT",
+        reason_codes=("fast_probe_rejected_exit", "portfolio_regime=RANGE", "mr_candidate"),
+        state_snapshot_version="x",
+    )
+    for side in ("LONG", "SHORT"):
+        act = existing_position_action(perm, has_position=True, side=side)
+        assert act is not None
+        assert act["flatten"] is True
+        assert act["directive"] == "EXIT"
 
 
 def test_enforce_fail_closed_and_fallback(monkeypatch):

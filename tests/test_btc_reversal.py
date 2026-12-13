@@ -8,6 +8,7 @@ from engine.btc_reversal import (
     REL_ADVERSE,
     ST_CAND_DOWN,
     ST_CFD_DOWN,
+    ST_CFD_UP,
     ST_CFM_DOWN,
     ST_CFM_UP,
     ST_NONE,
@@ -69,24 +70,24 @@ def test_confirming_tiny_bounce_does_not_block():
     assert blocks_new_open("LONG", snap) is False
 
 
-def test_recovery_bar_and_ungraded_with_trend_do_not_full_close():
+def test_confirmed_underwater_closes_through_recovery_bar_and_higher_tf():
     snap = BtcReversalSnapshot(
         state=ST_CFD_DOWN, direction=DIR_DOWN, event="REVERSAL_DOWN", rev_grade="NONE",
     )
     assert position_exit_action(
         side="LONG", current_r=-0.32, hold_bars=16, snap=snap, bar_with_position=True,
-    ) == "none"
-    assert position_exit_action(
-        side="LONG", current_r=-0.32, hold_bars=16, snap=snap, with_higher_tf=True,
-    ) == "none"
-    graded = BtcReversalSnapshot(
-        state=ST_CFD_DOWN, direction=DIR_DOWN, event="REVERSAL_DOWN", rev_grade="CLEAR",
-    )
-    assert position_exit_action(
-        side="LONG", current_r=-0.32, hold_bars=16, snap=graded, with_higher_tf=True,
     ) == "full_close"
     assert position_exit_action(
-        side="LONG", current_r=-0.32, hold_bars=16, snap=graded, bar_with_position=True,
+        side="LONG", current_r=-0.32, hold_bars=16, snap=snap, with_higher_tf=True,
+    ) == "full_close"
+    up = BtcReversalSnapshot(
+        state=ST_CFD_UP, direction=DIR_UP, event="REVERSAL_UP", rev_grade="NONE",
+    )
+    assert position_exit_action(
+        side="SHORT", current_r=-0.32, hold_bars=16, snap=up, bar_with_position=True,
+    ) == "full_close"
+    assert position_exit_action(
+        side="LONG", current_r=-0.32, hold_bars=16, snap=up, with_higher_tf=True,
     ) == "none"
 
 

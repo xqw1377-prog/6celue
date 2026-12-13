@@ -1,0 +1,118 @@
+{
+  "doc_status": "natural_exit_verify_one",
+  "note": "文档口径已结案；策略盈利未验收。本文件只验一笔退出。",
+  "candidate_id": "RENDERUSDT|MR|1796241600000|SHORT|mr-4h-edge-v5",
+  "candidate_bound": true,
+  "position_lifecycle_id": "V5Oc641cfd6e798ebf704a514b2474e82b",
+  "symbol": "RENDERUSDT",
+  "side": "SHORT",
+  "timeline": {
+    "opened_at": "2026-12-03 05:58:49+0800",
+    "closed_at": "2026-12-03 08:33:58+0800",
+    "hold_hours": 2.5857,
+    "exec_first_visible_open": {
+      "ts_fmt": "2026-12-03 05:58:37+0800",
+      "event": "ORDER_FILLED",
+      "order_id": 4405205818,
+      "reason": "market_open",
+      "fill_price": 1.281,
+      "fill_qty": 75.0
+    },
+    "exec_first_visible_exit": {
+      "ts_fmt": "2026-12-03 08:33:57+0800",
+      "event": "POSITION_CLOSED",
+      "order_id": 4405300282,
+      "client_order_id": "V5C_RENDER_1796257800000_0004",
+      "reason": "CLOSE_TRAIL"
+    }
+  },
+  "trigger": {
+    "book_label": "系统平仓",
+    "position_closed_reason": "CLOSE_TRAIL",
+    "actual_trigger_party": "protect_or_trail_path",
+    "binding": "hard: POSITION_CLOSED.life + order_id == trades.order_id; no local CLOSE_REQUEST",
+    "module_language": "同类退出标签 CLOSE_TRAIL（按保护/追踪成交归因；不坐实为某一内部同模块）"
+  },
+  "protect_order_path": true,
+  "effective_stop_and_trail": {
+    "intent_stop_loss": 1.32255221,
+    "intent_exit_rules_snapshot": "UNKNOWN_GAP",
+    "protection_submit": true,
+    "STOP_PLACED": {
+      "ts_fmt": "2026-12-03 05:58:43+0800",
+      "order_id": 4000002236176432,
+      "client_order_id": "V5S_RENDER_1796248440000_0002",
+      "stop_px": 1.32608701,
+      "reason": "stop=1.32608701"
+    },
+    "PROTECTION_VERIFY_UNKNOWN": false,
+    "UNPROTECTED": false,
+    "config_trailing_step": 0.22,
+    "config_atr_sl_multiplier": 22.0,
+    "config_note": "config 默认；非成交瞬间内存态证明"
+  },
+  "exchange_ids": {
+    "open_order_id": 4405205818,
+    "open_client_order_id": "V5Oc641cfd6e798ebf704a514b2474e82b",
+    "protect_stop_order_id": 4000002236176432,
+    "protect_client_order_id": "V5S_RENDER_1796248440000_0002",
+    "close_order_id": "4405300282",
+    "close_client_order_id": "V5C_RENDER_1796257800000_0004",
+    "income_tran": {
+      "tran_id": 97251196978657,
+      "trade_id": "196978657",
+      "ts_fmt": "2026-12-03 08:33:58+0800",
+      "amount": 1.275
+    }
+  },
+  "fills": {
+    "open_avg_price": 1.281,
+    "open_qty": 75.0,
+    "close_avg_price": 1.264,
+    "close_qty": 75.0,
+    "close_price_source": "trades.exit_price (no close ORDER_FILLED); qty from open fill"
+  },
+  "costs": {
+    "bilateral_commission_usd": -0.0954375,
+    "commission_source": "wallet_day_ledger.by_symbol_fee[RENDERUSDT] (sole closed that day)",
+    "trades_fee_usd_field": 0.0474,
+    "n_symbol_closes_that_day": 1,
+    "day_fee_map": -0.0954375,
+    "day_funding_map": 0.00342322,
+    "attributable_funding_usd": 0.00342322,
+    "funding_note": "hold crossed funding tick(s); sole-symbol day map",
+    "funding_ticks_crossed": [
+      "2026-12-03 08:00:00+0800"
+    ]
+  },
+  "independent_net": {
+    "fill_price_gross_usd": 1.2749999999999928,
+    "exchange_realized_pnl_usd": 1.275,
+    "gross_fill_minus_exchange": -0.0,
+    "net_from_fill_prices_plus_costs": 1.1829857199999927,
+    "net_from_exchange_realized_plus_costs": 1.1829857199999998,
+    "book_pnl_minus_fee_field": 1.2275999999999998
+  },
+  "gaps_left_explicit": [
+    "no_close_ORDER_FILLED_event_with_avg_price",
+    "close_avg_price_from_trades_not_fill_event",
+    "trailing_step_not_in_intent_snapshot"
+  ],
+  "local_close_requests": [],
+  "acceptance": {
+    "exit_traceable": true,
+    "net_recomputable": true,
+    "pass": true,
+    "signed_if_pass": "该笔退出可追溯、净额可复算",
+    "not_signed": [
+      "策略盈利能力已验收",
+      "为验收开单",
+      "恢复 trail×2 实验",
+      "改变生产闸门",
+      "恢复趋势新开",
+      "因本验证加资或重启",
+      "CLOSE_TRAIL 等于已证明同模块"
+    ]
+  },
+  "production_unchanged": true
+}

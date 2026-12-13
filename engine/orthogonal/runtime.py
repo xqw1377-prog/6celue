@@ -129,6 +129,8 @@ class OrthogonalRuntime:
         return m
 
     def to_persist(self) -> dict[str, Any]:
+        from engine.orthogonal.relative_strength import to_persist as relative_strength_to_persist
+
         return {
             "rule_version": RULE_VERSION,
             "coins": {k: v.state.to_dict() for k, v in self.coins.items()},
@@ -146,9 +148,12 @@ class OrthogonalRuntime:
             "probe_open": {k: True for k, v in _PROBE_OPEN.items() if v},
             "stage": dict(_STAGE),
             "stage_bars": dict(_STAGE_BARS),
+            "relative_strength": relative_strength_to_persist(),
         }
 
     def load_persist(self, d: dict[str, Any] | None) -> None:
+        from engine.orthogonal.relative_strength import load_persist as load_relative_strength
+
         d = d or {}
         self.coins = {}
         for k, v in (d.get("coins") or {}).items():
@@ -200,6 +205,7 @@ class OrthogonalRuntime:
         _STAGE.update({str(k).upper(): str(v) for k, v in (d.get("stage") or {}).items()})
         _STAGE_BARS.clear()
         _STAGE_BARS.update({str(k).upper(): int(v or 0) for k, v in (d.get("stage_bars") or {}).items()})
+        load_relative_strength(d.get("relative_strength"))
 
     def persist_path(self, state_dir: Path) -> Path:
         return Path(state_dir) / "orthogonal_state.json"
@@ -251,6 +257,11 @@ def reset_runtime_for_tests() -> None:
         try:
             from engine.orthogonal.directional_guard import DirectionalGuardManager
             DirectionalGuardManager.reset()
+        except Exception:
+            pass
+        try:
+            from engine.orthogonal.relative_strength import reset_for_tests
+            reset_for_tests()
         except Exception:
             pass
         try:
@@ -416,6 +427,61 @@ def last_decision_v2():
         return None
 
 
+def _btc_3m_rows() -> list:
+    try:
+        from engine.live.btc_observer import recent_ohlcv
+
+        return list(recent_ohlcv(16) or [])
+    except Exception:
+        return []
+
+
+def _post_impulse_kwargs(rt: OrthogonalRuntime) -> dict[str, Any]:
+    """BTC impulse and reversal facts for the portfolio engine judgment."""
+    phase = ""
+    direction = ""
+    state = ""
+    disp = 0.0
+    h1_last = 0.0
+    h1_known = False
+    try:
+        from engine.btc_reversal import BtcReversalManager
+
+        rv = BtcReversalManager.get().snapshot()
+        state = str(getattr(rv, "state", "") or "")
+        direction = str(getattr(rv, "direction", "") or "")
+        disp = float(getattr(rv, "disp_mag", 0.0) or 0.0)
+        if state.startswith("CONFIRMED_"):
+            phase = "CONFIRMED"
+        elif state.startswith("CONFIRMING_"):
+            phase = "CONFIRMING"
+        elif state.startswith("CANDIDATE_"):
+            phase = "CANDIDATE"
+    except Exception:
+        phase = direction = state = ""
+        disp = 0.0
+    try:
+        from engine.orthogonal.btc_h1_clock import snapshot_from_observer
+
+        clock = snapshot_from_observer()
+        h1_last = float(getattr(clock, "last_ret", 0.0) or 0.0)
+        h1_known = int(getattr(clock, "n_h1", 0) or 0) >= 2
+    except Exception:
+        h1_last = 0.0
+        h1_known = False
+    return {
+        "btc_ret_24h": float(getattr(rt, "btc_ret_24h", 0.0) or 0.0),
+        "btc_ret_4h": float(getattr(rt, "btc_ret_4h", 0.0) or 0.0),
+        "reversal_phase": phase,
+        "reversal_direction": direction,
+        "reversal_state": state,
+        "reversal_disp_pct": disp,
+        "h1_last_ret": h1_last,
+        "h1_known": h1_known,
+        "ohlcv_3m": _btc_3m_rows(),
+    }
+
+
 def apply_major_trend_tick(
     *,
     as_of_ms: int,
@@ -481,6 +547,7 @@ def apply_major_trend_tick(
         conservative=cons_ev,
         major_trend=snap,
         decision_v2=dec_v2,
+        **_post_impulse_kwargs(rt),
     )
     _LAST_PORTFOLIO_DECISION = portfolio_dec
     _refresh_major_trend_permissions(rt, portfolio_dec, symbols=symbols)
@@ -599,6 +666,16 @@ def maybe_record_orthogonal_shadow(
     old_decision: Any = None,
 ) -> OrthogonalPermission | None:
     """Shadow hook. Fail-open: any exception returns None and does not raise."""
+    try:
+        get_runtime().load(Path(state_dir))
+        from engine.orthogonal.relative_strength import note_completed_bar
+
+        px = float(getattr(bar, "close", 0.0) or 0.0) if bar is not None else 0.0
+        if px <= 0:
+            px = float(price or 0.0)
+        note_completed_bar(str(symbol or ""), int(bar_ts_ms or 0), px, state_dir=state_dir)
+    except Exception:
+        pass
     try:
         if not shadow_enabled() and not enforce_enabled():
             return None
@@ -941,6 +1018,7 @@ def _record_impl(
             conservative=cons_ev,
             major_trend=getattr(rt.major_trend, "last", None),
             decision_v2=getattr(getattr(rt, "decision", None), "last", None),
+            **_post_impulse_kwargs(rt),
         )
         global _LAST_PORTFOLIO_DECISION, _LAST_PORTFOLIO_KEY
         _LAST_PORTFOLIO_DECISION = portfolio_dec

@@ -194,6 +194,31 @@ def check_omega_gate(omega: float, *, side: str = "") -> tuple[bool, str]:
     return True, "OK"
 
 
+def reversal_open_side() -> str:
+    """Side that follows a stopped fast move. That side is not counter-trend.
+
+    stalled=DOWN means the drop has stopped, so longs use the normal floor.
+    stalled=UP means the rally has stopped, so shorts use the normal floor.
+    The opposite side stays the hard side. Empty when no 4H reversal is on.
+    """
+    try:
+        from engine.orthogonal.directional_guard import last_directional_guard
+
+        why = str(getattr(last_directional_guard(), "block_reason", "") or "")
+    except Exception:
+        return ""
+    if not (
+        why.startswith("IMPULSE_4H_REVERSAL")
+        or why.startswith("ENGINE_4H_REVERSAL")
+    ):
+        return ""
+    if "stalled=DOWN" in why:
+        return "LONG"
+    if "stalled=UP" in why:
+        return "SHORT"
+    return ""
+
+
 def _p0_counter_side() -> str:
     """P0 lean / DIRECTIONAL counter side. Empty when the guard is off or has no lean."""
     try:
@@ -375,14 +400,15 @@ def confirmed_counter_side() -> str:
         from engine.orthogonal.directional_guard import counter_to_lean_side
 
         side = counter_to_lean_side()
-        if side:
+        if side and side != reversal_open_side():
             return side
     except Exception:
         pass
+    opened = reversal_open_side()
     bias = _live_directional_bias()
-    if bias in {BIAS_WEAK_DOWN, BIAS_CLEAR_DOWN, BIAS_STRONG_DOWN}:
+    if bias in {BIAS_WEAK_DOWN, BIAS_CLEAR_DOWN, BIAS_STRONG_DOWN} and opened != "LONG":
         return "LONG"
-    if bias in {BIAS_WEAK_UP, BIAS_CLEAR_UP, BIAS_STRONG_UP}:
+    if bias in {BIAS_WEAK_UP, BIAS_CLEAR_UP, BIAS_STRONG_UP} and opened != "SHORT":
         return "SHORT"
     return ""
 
@@ -395,13 +421,15 @@ def counter_cull_enabled() -> bool:
 
 def check_weak_bias_counter_cap(side: str, *, counter_open_n: int) -> tuple[bool, str]:
     """At most one reverse position while direction is confirmed (P0 or bias)."""
+    sd = _norm_side(side)
+    if sd == reversal_open_side():
+        return True, "OK"
     ok_ot, why_ot = check_oscillating_trend_counter_open(side)
     if not ok_ot:
         return False, why_ot
     counter = confirmed_counter_side()
     if not counter:
         return True, "OK"
-    sd = _norm_side(side)
     if sd != counter:
         return True, "OK"
     cap = max_weak_bias_counter_positions()
@@ -448,6 +476,8 @@ def check_directional_bias_omega_gate(omega: float, *, side: str = "") -> tuple[
 
     sd = _norm_side(side)
     if sd not in {"LONG", "SHORT"}:
+        return True, "OK"
+    if sd == reversal_open_side():
         return True, "OK"
     om = coerce_omega(omega)
     if not math.isfinite(om) or om <= 0.0:
@@ -606,7 +636,12 @@ def check_regime_gate(
         elif sym != sd:
             return False, f"SymbolBiasMismatch(side={sd},bias={sym})"
 
-    if btc in {"LONG", "SHORT"} and sd in {"LONG", "SHORT"} and btc != sd:
+    if (
+        btc in {"LONG", "SHORT"}
+        and sd in {"LONG", "SHORT"}
+        and btc != sd
+        and sd != reversal_open_side()
+    ):
         from engine.orthogonal.constants import BIAS_TREND_GRADE, BIAS_WEAK
         bias = _live_directional_bias()
         if bias in BIAS_WEAK:
@@ -677,7 +712,12 @@ def _cn_reverse_omega_floor(
         floors.append(trend_min_omega())
     btc = _norm_bias(btc_bias)
     sd = _norm_side(side)
-    if btc in {"LONG", "SHORT"} and sd in {"LONG", "SHORT"} and btc != sd:
+    if (
+        btc in {"LONG", "SHORT"}
+        and sd in {"LONG", "SHORT"}
+        and btc != sd
+        and sd != reversal_open_side()
+    ):
         flat_min = max(open_min_omega(), _env_float("V5_OPEN_MIN_OMEGA_FLAT", 2.5))
         floors.append(max(flat_min, _env_float("V5_OPEN_MIN_OMEGA_COUNTER_TREND", 3.0)))
     return max(floors) * mult

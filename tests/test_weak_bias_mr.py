@@ -206,8 +206,11 @@ def test_weak_align_omega_discount_reaches_evaluate_open_quality(monkeypatch):
     BookSpineManager.reset()
 
 
-def test_dashboard_weak_down_is_range_mr_not_trend_short():
+def test_dashboard_weak_down_is_range_mr_not_trend_short(monkeypatch):
+    import dashboard.engine_status as es
     from dashboard.engine_status import build_engine_status_view, header_engine_chip_html
+
+    monkeypatch.setattr(es, "load_p0_directional_guard", lambda: {})
 
     v = build_engine_status_view(
         {},
@@ -223,8 +226,11 @@ def test_dashboard_weak_down_is_range_mr_not_trend_short():
     assert "震荡偏空" in header_engine_chip_html(v)
 
 
-def test_dashboard_prefers_portfolio_weak_down_over_stale_decision():
+def test_dashboard_prefers_portfolio_weak_down_over_stale_decision(monkeypatch):
+    import dashboard.engine_status as es
     from dashboard.engine_status import build_engine_status_view, header_engine_chip_html
+
+    monkeypatch.setattr(es, "load_p0_directional_guard", lambda: {})
 
     v = build_engine_status_view(
         {"state": "MR_ACTIVE", "engine": "MR", "directional_bias": "WEAK_UP"},
@@ -239,8 +245,11 @@ def test_dashboard_prefers_portfolio_weak_down_over_stale_decision():
     assert "震荡偏空" in header_engine_chip_html(v)
 
 
-def test_dashboard_prefers_portfolio_weak_up_over_stale_decision():
+def test_dashboard_prefers_portfolio_weak_up_over_stale_decision(monkeypatch):
+    import dashboard.engine_status as es
     from dashboard.engine_status import build_engine_status_view, header_engine_chip_html
+
+    monkeypatch.setattr(es, "load_p0_directional_guard", lambda: {})
 
     v = build_engine_status_view(
         {"state": "MR_ACTIVE", "engine": "MR", "directional_bias": "WEAK_DOWN"},

@@ -6,8 +6,9 @@ import asyncio
 import logging
 import os
 import time
+from pathlib import Path
 
-from dashboard.state import EventState, StateWriter
+from dashboard.state import EventState, SignalRecord, StateWriter
 from engine.exception_tracker import EXCEPTION_LOG
 from exchange.binance_client import BinanceClient
 
@@ -22,6 +23,135 @@ from engine.live.constants import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _event_stop(price: float, position_side: str) -> float:
+    if position_side == "LONG":
+        return float(price) * (1.0 - EVENT_STOP_BUFFER_PCT)
+    return float(price) * (1.0 + EVENT_STOP_BUFFER_PCT)
+
+
+async def _event_entry_plan(
+    client: BinanceClient,
+    state_writer: StateWriter | None,
+    state_dir: Path | None,
+    *,
+    symbol: str,
+    position_side: str,
+    last_price: float,
+    open_coid: str,
+) -> dict:
+    """Panel entry under the same contract as the agent: size, floor, reserve, persist."""
+    from engine.live.helpers import live_position_risk_pct
+    from engine.live.portfolio_risk_budget import (
+        ST_SUBMITTED,
+        admit_new_risk,
+        compute_headroom,
+        headroom_gates_size,
+        mark_reservation,
+        max_qty_for_risk,
+        planned_risk_usd,
+        release_reservation,
+    )
+
+    stop_est = _event_stop(last_price, position_side)
+    view = compute_headroom(state_writer, state_dir)
+    block = view.block_reason()
+    if block:
+        return {"ok": False, "why": block}
+    allowed = view.equity * live_position_risk_pct(0.01)
+    if headroom_gates_size():
+        allowed = min(allowed, view.headroom)
+    if allowed <= 0:
+        return {"ok": False, "why": f"PortfolioHeadroom({view.summary()})"}
+    qty = min(EVENT_ENTRY_NOTIONAL_USD / last_price, max_qty_for_risk(last_price, stop_est, allowed))
+    info = await client.get_exchange_info(symbol)
+    step = min_qty = min_notional = 0.0
+    for f in (info or {}).get("filters", []) or []:
+        if not isinstance(f, dict):
+            continue
+        if f.get("filterType") == "LOT_SIZE":
+            step = float(f.get("stepSize", 0.0) or 0.0)
+            min_qty = float(f.get("minQty", 0.0) or 0.0)
+        elif f.get("filterType") == "MIN_NOTIONAL":
+            min_notional = float(f.get("notional", f.get("minNotional", 0.0)) or 0.0)
+    if step <= 0:
+        return {"ok": False, "why": "LotSizeUnknown"}
+    qty = int(qty / step + 1e-9) * step
+    if qty <= 0 or qty + 1e-12 < min_qty:
+        return {"ok": False, "why": f"BelowMinQty:{qty:.8f}<{min_qty:.8f}"}
+    if min_notional > 0 and qty * last_price + 1e-12 < min_notional:
+        return {"ok": False, "why": f"BelowMinNotional:{qty * last_price:.4f}<{min_notional:.4f}"}
+    planned = planned_risk_usd(last_price, stop_est, qty)
+    if planned > allowed + 1e-9:
+        return {"ok": False, "why": f"StopRiskCapExceeded:{planned:.4f}>{allowed:.4f}"}
+    ok, why, _ = admit_new_risk(
+        key=open_coid,
+        symbol=symbol,
+        side=position_side,
+        engine="EVENT",
+        planned_risk=planned,
+        state_writer=state_writer,
+        state_dir=state_dir,
+        qty=qty,
+        entry=last_price,
+        stop=stop_est,
+        allowed=allowed,
+    )
+    if not ok:
+        return {"ok": False, "why": why}
+    if not mark_reservation(state_dir, open_coid, ST_SUBMITTED):
+        release_reservation(state_dir, open_coid, why="NEVER_SUBMITTED")
+        return {"ok": False, "why": "RiskBudget:LEDGER_WRITE_FAILED"}
+    return {"ok": True, "qty": qty, "planned": planned, "allowed": allowed, "stop_est": stop_est}
+
+
+def _event_entry_after_submit(
+    state_dir: Path | None,
+    open_coid: str,
+    order,
+    *,
+    last_price: float,
+    position_side: str,
+) -> dict:
+    """Reported fill → book. Ambiguous error keeps the hold; a reject ACK frees it."""
+    from engine.live.portfolio_risk_budget import (
+        ORDER_TERMINAL,
+        ST_UNKNOWN,
+        mark_reservation,
+        release_reservation,
+        transfer_fill,
+    )
+
+    if order.error:
+        try:
+            from engine.order_reconcile import order_error_is_ambiguous
+
+            ambiguous = bool(order_error_is_ambiguous(str(order.error)))
+        except Exception:
+            ambiguous = True
+        if ambiguous:
+            mark_reservation(state_dir, open_coid, ST_UNKNOWN)
+            return {"why": "SUBMIT_UNKNOWN_HOLD_KEPT"}
+        release_reservation(state_dir, open_coid, why="ORDER_REJECTED")
+        return {"why": "ORDER_REJECTED"}
+    fill = float(order.avg_price) if order.avg_price and order.avg_price > 0 else float(last_price)
+    stop = _event_stop(fill, position_side)
+    status = str(getattr(order, "status", "") or "").upper()
+    qty = float(getattr(order, "executed_qty", 0.0) or 0.0) if status else 0.0
+    if qty <= 0:
+        return {"why": "ACK_WITHOUT_FILL_RECONCILE_LATER", "stop": stop}
+    res = transfer_fill(
+        state_dir,
+        open_coid,
+        filled_qty=qty,
+        avg_price=fill,
+        done=status in ORDER_TERMINAL,
+        stop=stop,
+    )
+    res["stop"] = stop
+    return res
+
 
 async def apply_event_state(
     event_state: EventState,
@@ -166,16 +296,27 @@ async def apply_event_state(
                     EXCEPTION_LOG.record("main.apply_event_close_flatten", _e)
                 agent.state.position_open = False
                 continue
-            await agent._cancel_orders(context=f"EVENT_CLOSE:{current.mode}", scope="all")
             close_coid = ""
             try:
                 close_coid = agent._make_client_order_id("C")
             except Exception:
                 close_coid = ""
-            result = await client.close_position(sym, client_order_id=close_coid)
-            if result and result.error:
-                logger.error("[%s] Event close failed under %s: %s", sym, current.mode, result.error)
-                actions.append(f"{sym}:close_failed")
+            from engine.live.protection_sm import guarded_close
+
+            # Resting stops stay until the exchange shows the leg flat.
+            sent = await guarded_close(
+                client,
+                Path(getattr(state_writer, "_dir", "") or "") if state_writer else None,
+                sym,
+                position_side,
+                reason=f"EVENT_CLOSE:{current.mode}",
+                coid=close_coid,
+            )
+            close_coid = sent.coid
+            result = sent.result
+            if not sent.sent:
+                logger.error("[%s] Event close not sent under %s: %s %s", sym, current.mode, sent.status, sent.why)
+                actions.append(f"{sym}:close_{sent.status.lower()}")
             else:
                 logger.warning("[%s] Event close executed under %s", sym, current.mode)
                 try:
@@ -188,6 +329,8 @@ async def apply_event_state(
                     lookback_s = float(os.environ.get("TRADE_SYNC_LOOKBACK_SEC", "3600") or 3600)
                     now_ts = time.time()
                     start_ts = max(float(state_writer._state.system_start_time or 0.0), now_ts - lookback_s)
+                    from engine.live.helpers import _backfill_trade_history_from_exchange
+
                     added = await _backfill_trade_history_from_exchange(state_writer, client, [sym], start_ts)
                     if added > 0:
                         for t in reversed(state_writer._state.trades):
@@ -215,11 +358,15 @@ async def apply_event_state(
                         reject_reason=f"close:{position_side}",
                     ))
                 try:
-                    agent.trader.force_flatten()
-                    agent.trader.confirm_flatten_complete()
+                    from engine.live.exec_safety import flatten_if_exchange_flat
+
+                    flat, flat_why = await flatten_if_exchange_flat(client, agent, sym)
+                    if flat:
+                        await agent._cancel_orders(context=f"EVENT_CLOSE:{current.mode}", scope="all")
+                    else:
+                        logger.warning("[%s] Event close not yet flat under %s: %s", sym, current.mode, flat_why)
                 except Exception as _e:
                     EXCEPTION_LOG.record("main.apply_event_close_flatten_2", _e)
-                agent.state.position_open = False
         except Exception as e:
             logger.error("[%s] Event action failed under %s: %s", sym, current.mode, e)
 
@@ -246,21 +393,28 @@ async def apply_event_state(
                     last_price = float(state_writer._state.agents.get(sym).price if state_writer._state.agents.get(sym) else 0.0)
                 if last_price <= 0:
                     continue
-                quantity = EVENT_ENTRY_NOTIONAL_USD / last_price
-                exchange_info = await client.get_exchange_info(sym)
-                if exchange_info:
-                    for filter_item in exchange_info.get("filters", []):
-                        if filter_item.get("filterType") == "LOT_SIZE":
-                            step_size = float(filter_item.get("stepSize", 0.00001) or 0.00001)
-                            quantity = round(quantity / step_size) * step_size
-                            break
-                if quantity <= 0:
-                    continue
+                state_dir = Path(getattr(state_writer, "_dir", "") or "") if state_writer else None
                 open_coid = ""
                 try:
                     open_coid = agent._make_client_order_id("O")
                 except Exception:
                     open_coid = ""
+                if not open_coid:
+                    continue
+                plan = await _event_entry_plan(
+                    client,
+                    state_writer,
+                    state_dir,
+                    symbol=sym,
+                    position_side=position_side,
+                    last_price=last_price,
+                    open_coid=open_coid,
+                )
+                if not plan.get("ok"):
+                    logger.warning("[%s] Event entry blocked: %s", sym, plan.get("why"))
+                    actions.append(f"{sym}:risk_blocked")
+                    continue
+                quantity = float(plan["qty"])
                 order = await client.place_market_order(
                     sym,
                     open_side,
@@ -268,9 +422,13 @@ async def apply_event_state(
                     position_side=position_side,
                     client_order_id=open_coid,
                 )
+                post = _event_entry_after_submit(state_dir, open_coid, order, last_price=last_price, position_side=position_side)
                 if order.error:
-                    logger.error("[%s] Event entry failed under %s: %s", sym, current.mode, order.error)
+                    logger.error("[%s] Event entry failed under %s: %s (%s)", sym, current.mode, order.error, post.get("why"))
                     continue
+                if post.get("over_budget"):
+                    logger.error("[%s] Event entry over budget: %s", sym, post)
+                    actions.append(f"{sym}:risk_breach")
                 try:
                     if open_coid:
                         setattr(agent, "_last_open_client_order_id", open_coid)
@@ -278,7 +436,7 @@ async def apply_event_state(
                     EXCEPTION_LOG.record("main.apply_event_open_result", _e)
                 executed_qty = float(order.executed_qty) if order.executed_qty > 0 else float(quantity)
                 entry_price = float(order.avg_price) if order.avg_price and order.avg_price > 0 else last_price
-                stop_price = entry_price * (1.0 - EVENT_STOP_BUFFER_PCT) if position_side == "LONG" else entry_price * (1.0 + EVENT_STOP_BUFFER_PCT)
+                stop_price = float(post.get("stop") or 0.0)
                 sl_side = "SELL" if position_side == "LONG" else "BUY"
                 sl_coid = ""
                 try:

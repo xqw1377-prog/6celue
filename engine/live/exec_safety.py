@@ -209,6 +209,10 @@ async def query_position_amt(cli: Any, symbol: str) -> tuple[bool, float]:
         pos = await get_pos(symbol)
     except Exception:
         return False, 0.0
+    # get_position returns None after a successful book with no open quantity.
+    # That is flat. An exception above is the unknown case.
+    if pos is None:
+        return True, 0.0
     if not isinstance(pos, dict) or not pos:
         return False, 0.0
     try:
@@ -247,6 +251,87 @@ def flatten_local_position(agent: Any) -> None:
             state.position_open = False
         except Exception:
             pass
+    clear_mark = getattr(agent, "_clear_open_fill_mark", None)
+    if callable(clear_mark):
+        try:
+            clear_mark()
+        except Exception:
+            pass
+
+
+def tightest_resting_stop(orders: list[dict] | None, side: str) -> float:
+    """Best resting stop trigger protecting ``side`` (LONG: highest, SHORT: lowest); 0 = none."""
+    sd = str(side or "").upper()
+    close_side = "SELL" if sd == "LONG" else "BUY"
+    best = 0.0
+    for o in orders or []:
+        if not isinstance(o, dict):
+            continue
+        typ = " ".join(str(o.get(k) or "").upper() for k in ("type", "orderType", "origType", "strategyType"))
+        if "STOP" not in typ or "TAKE_PROFIT" in typ or "TRAILING" in typ:
+            continue
+        ps = str(o.get("positionSide") or "BOTH").upper()
+        if ps in {"LONG", "SHORT"} and ps != sd:
+            continue
+        if ps == "BOTH" and str(o.get("side") or "").upper() != close_side:
+            continue
+        try:
+            trig = float(o.get("triggerPrice") or o.get("stopPrice") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if trig <= 0:
+            continue
+        if best <= 0 or (trig > best if sd == "LONG" else trig < best):
+            best = trig
+    return best
+
+
+def stop_would_loosen(side: str, new_stop: float, orders: list[dict] | None) -> float:
+    """The resting trigger a replacement at ``new_stop`` would loosen, else 0."""
+    cur = tightest_resting_stop(orders, side)
+    new = float(new_stop or 0.0)
+    if cur <= 0 or new <= 0:
+        return 0.0
+    if str(side or "").upper() == "LONG":
+        return cur if new < cur * (1.0 - 1e-9) else 0.0
+    return cur if new > cur * (1.0 + 1e-9) else 0.0
+
+
+def stops_to_retire_after_ack(
+    previous: list[dict] | None,
+    *,
+    new_order_id: int = 0,
+    new_client_id: str = "",
+    keep_take_profit: bool = False,
+) -> list[dict]:
+    """Stops that were already resting before a replacement ack.
+
+    The new order is never in this list. A rejected replacement must not call
+    this with a cancel-all: the caller keeps ``previous`` on the book.
+    ``keep_take_profit``: a stop-only replacement leaves take-profit orders alone.
+    """
+    new_id = int(new_order_id or 0)
+    new_coid = str(new_client_id or "").strip()
+    out: list[dict] = []
+    for order in previous or []:
+        if not isinstance(order, dict):
+            continue
+        if keep_take_profit and any(
+            "TAKE_PROFIT" in str(order.get(k) or "").upper()
+            for k in ("type", "orderType", "origType", "strategyType")
+        ):
+            continue
+        algo_id = int(order.get("algoId", 0) or 0)
+        client_algo = str(order.get("clientAlgoId", "") or "").strip()
+        order_id = int(order.get("orderId", 0) or 0)
+        coid = str(order.get("clientOrderId", "") or "").strip()
+        if new_id and new_id in {algo_id, order_id}:
+            continue
+        if new_coid and new_coid in {client_algo, coid}:
+            continue
+        if algo_id or client_algo or order_id or coid:
+            out.append(order)
+    return out
 
 
 async def flatten_if_exchange_flat(cli: Any, agent: Any, symbol: str) -> tuple[bool, str]:

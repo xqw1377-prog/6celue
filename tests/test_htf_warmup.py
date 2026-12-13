@@ -18,7 +18,7 @@ def test_history_kline_limit_respects_htf_warmup(monkeypatch):
     assert history_klines_limit(800) == 1500
 
 
-def test_htf_ready_after_1500_warmup_bars():
+def test_1500_3m_bars_do_not_claim_ema200_ready():
     htf = HtfStructureTracker()
     base_ts = 1_700_000_000_000
     for i in range(1500):
@@ -35,7 +35,76 @@ def test_htf_ready_after_1500_warmup_bars():
     assert snap.n_3m >= 1440
     assert snap.ready_72h is True
     assert snap.n_4h >= 3
-    assert snap.ready is True
+    assert snap.ema200_ready is False
+    assert snap.ready is False
+
+
+def test_native_4h_seed_matures_ema200_without_double_counting_overlap():
+    htf = HtfStructureTracker()
+    boundary = 1_713_600_000_000  # aligned 4H boundary
+    native = []
+    for i in range(500):
+        ts = boundary - (500 - i) * 14_400_000
+        c = 80.0 + i * 0.05
+        native.append(
+            {"timestamp": ts, "open": c - 0.1, "high": c + 0.2,
+             "low": c - 0.2, "close": c, "volume": 1.0}
+        )
+    assert htf.seed_from_native_4h(native, completed_through_ms=boundary) == 500
+    ema_seeded = htf.snapshot().ema200_4h
+
+    for i in range(1440):
+        ts = boundary - 1440 * 180_000 + i * 180_000
+        c = 104.0 + i * 0.001
+        htf.on_bar(
+            timestamp=ts, open_=c, high=c + 0.02, low=c - 0.02,
+            close=c, volume=1.0,
+        )
+    snap = htf.snapshot()
+    assert snap.native_4h_seeded == 500
+    assert snap.n_4h == 500
+    assert snap.ema200_ready is True
+    assert snap.ready_72h is False  # exactly 1440 closes need one earlier anchor
+    assert snap.ready is False
+    assert snap.ema200_4h == ema_seeded
+
+    c = 106.0
+    htf.on_bar(
+        timestamp=boundary, open_=c, high=c + 0.02, low=c - 0.02,
+        close=c, volume=1.0,
+    )
+    assert htf.snapshot().n_4h == 500
+
+
+def test_native_4h_seed_plus_72h_window_is_restart_stable():
+    boundary = 1_713_600_000_000
+    native = []
+    for i in range(300):
+        ts = boundary - (300 - i) * 14_400_000
+        c = 90.0 + i * 0.03
+        native.append(
+            {"timestamp": ts, "open": c - 0.1, "high": c + 0.2,
+             "low": c - 0.2, "close": c, "volume": 1.0}
+        )
+    bars = []
+    for i in range(BARS_3M_72H + 1):
+        ts = boundary - BARS_3M_72H * 180_000 + i * 180_000
+        c = 98.0 + i * 0.001
+        bars.append((ts, c))
+
+    snapshots = []
+    for _ in range(2):
+        htf = HtfStructureTracker()
+        htf.seed_from_native_4h(native, completed_through_ms=boundary)
+        for ts, c in bars:
+            htf.on_bar(
+                timestamp=ts, open_=c, high=c + 0.02, low=c - 0.02,
+                close=c, volume=1.0,
+            )
+        snapshots.append(htf.snapshot())
+    assert snapshots[0].ready is True
+    assert snapshots[0].direction == snapshots[1].direction
+    assert snapshots[0].ema200_4h == snapshots[1].ema200_4h
 
 
 def test_warmup_feed_indicator_bar_updates_htf():

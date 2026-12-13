@@ -143,7 +143,7 @@ def test_slot_sized_mr_passes_window_cap(monkeypatch):
         leverage=lev,
         cap_to_unit=True,
     )
-    assert planned > cluster.unit_risk_usd(wallet)
+    assert planned <= cluster.unit_risk_usd(wallet)
     ok, reason = cluster.evaluate_mr_cluster(
         symbol="ETHUSDT",
         side="LONG",
@@ -226,12 +226,11 @@ def test_pre_sizing_risk_and_final_notional_share_slot_budget(monkeypatch):
         leverage=8,
         decision=decision,
     )
-    slot_margin = wallet * 0.5 / 7.0
-    slot_notional = slot_margin * 8.0
-    expected_risk = abs(100.0 - 92.5) * (slot_notional / 100.0)
+    expected_risk = wallet * 0.01
+    risk_capped_notional = expected_risk * 100.0 / abs(100.0 - 92.5)
 
     assert abs(planned - expected_risk) < 1e-6
-    assert abs(capped_notional - slot_notional) < 1e-6
+    assert abs(capped_notional - risk_capped_notional) < 1e-6
 
 
 def test_aligned_mr_multiplier_reduces_slot_notional(monkeypatch):

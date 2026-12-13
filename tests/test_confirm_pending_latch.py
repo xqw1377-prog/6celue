@@ -70,19 +70,20 @@ def test_unique_pending_survives_confirm_bars_and_confirms(monkeypatch):
         assert t._pending_stage == "WAITING"
 
     t.on_bar(_bar(4))
-    assert t._pending_stage == "CONFIRMED"
-    assert t._pending_signal_bar == created
+    assert t._pending_stage == "EXPIRED"
+    assert t._pending_signal_bar < 0
+    assert t._last_open_block_reason == "TryOpenFailed"
     assert t._pending_signal_id == sid
 
-    # Same unique id still present next bar must not reset wait / re-arm.
+    # The failed confirm is void on its due bar. The next bar may arm a fresh
+    # candidate because this fixture still emits LONG.
     t.on_bar(_bar(5))
-    assert t._pending_stage == "CONFIRMED"
-    assert t._pending_signal_bar == created
-    assert t._pending_signal_id == sid
+    assert t._pending_stage == "CREATED"
+    assert t._pending_signal_bar == 5
 
     snap = t.get_state()
-    assert snap["pending"]["stage"] == "CONFIRMED"
-    assert snap["pending"]["signal_id"] == sid
+    assert snap["pending"]["stage"] == "CREATED"
+    assert snap["pending"]["bar"] == 5
     assert snap["pending"]["need"] == 4
 
 
@@ -217,8 +218,9 @@ def test_confirmed_expires_on_portfolio_none(monkeypatch):
     from engine.orthogonal.constants import ENGINE_MR as _EMR, PR_RANGE as _PRR
     monkeypatch.setattr(rt, "last_portfolio_decision", lambda: _pd(engine=_EMR, regime=_PRR))
     t.on_bar(_bar(5))
-    assert t._pending_stage == "CONFIRMED"
-    assert opened["n"] == 1  # 恢复后重新走最终权限并尝试下单
+    assert t._pending_stage == "EXPIRED"
+    assert t._last_open_block_reason == "TryOpenFailed"
+    assert opened["n"] == 1  # 恢复后重新走最终权限并尝试下单，失败则当根作废
 
     # --- 连续窗口确认离开 RANGE（bridge bars=1 → 两根挂起即过期）---
     t2 = _tiny_trader(confirm_bars=1)
@@ -303,7 +305,8 @@ def test_with_trend_confirm_handover_does_not_expire_on_trend(monkeypatch):
         ),
     )
     t.on_bar(_bar(4))
-    assert t._pending_stage != "EXPIRED"
+    assert t._last_open_block_reason == "TryOpenFailed"
+    assert t._pending_stage == "EXPIRED"
     assert opened["n"] == 1
     assert t._pending_origin_engine == "TREND"
 
@@ -377,7 +380,8 @@ def test_startup_warmup_suspends_confirmed_without_hard_expire(monkeypatch):
         lambda: _pd(engine=ENGINE_MR, regime=PR_RANGE, reasons=("mixed_range_confirmed",)),
     )
     t.on_bar(_bar(12))
-    assert t._pending_stage == "CONFIRMED"
+    assert t._pending_stage == "EXPIRED"
+    assert t._last_open_block_reason == "TryOpenFailed"
     assert opened["n"] == 1
 
     t2 = _tiny_trader(confirm_bars=1)

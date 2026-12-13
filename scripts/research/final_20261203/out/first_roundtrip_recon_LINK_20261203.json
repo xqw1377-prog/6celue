@@ -1,0 +1,81 @@
+{
+  "candidate_id": "LINKUSDT|MR|1796227200000|SHORT|mr-4h-edge-v5",
+  "position_lifecycle_id": "V5O2322b94bd5badfb588d5a29c7d48be3",
+  "symbol": "LINKUSDT",
+  "side": "SHORT",
+  "entry_source": "MR_EDGE",
+  "entry_mode": "MR_EDGE",
+  "sizing_source": "UNKNOWN",
+  "final_permission_pre_submit": {
+    "event": "PERMISSION_GRANTED",
+    "reason": "OK",
+    "ts": 1796241992.691039,
+    "ts_str": "2026-12-03 04:06:32+0800",
+    "log_corroboration": "open permit OK reserved (total_before=6 same_before=2 cap=7/4) @ 2026-12-03 04:06:32",
+    "permission_snapshot_version": "portfolio-regime-20260823|1796241780000|RANGE|MR|NONE|MIXED|NORMAL|NORMAL"
+  },
+  "frozen_initial_risk_usd": 4.1922438248,
+  "initial_stop_from_intent": 9.28747147,
+  "opens": {
+    "exchange_order_id": 54214308279,
+    "client_order_id": "V5O2322b94bd5badfb588d5a29c7d48be3",
+    "avg_price": 8.996,
+    "qty": 13.144263456379942,
+    "ts": 1796242089.545249,
+    "ts_str": "2026-12-03 04:08:09+0800"
+  },
+  "closes": {
+    "exchange_order_id": 54216891757,
+    "client_order_id": "UNKNOWN",
+    "avg_price": 8.949,
+    "qty": 13.14,
+    "ts": 1796249845.5784585,
+    "ts_str": "2026-12-03 06:17:25+0800",
+    "exit_reason": "CLOSE_TRAIL",
+    "income_realized": {
+      "amount": 0.51246,
+      "tran": {
+        "tran_id": 902011647791632,
+        "trade_id": "1647791632",
+        "ts": 1796249806.49
+      }
+    }
+  },
+  "costs": {
+    "bilateral_commission_usd": -0.11784609,
+    "commission_source": "wallet_day_ledger.by_symbol_fee[LINKUSDT] (sole LINK trade on day)",
+    "trades_fee_usd_field": 0.05879493,
+    "attributable_funding_usd": 0.0,
+    "funding_note": "no 8h funding settlement crossed during hold; day by_symbol_funding LINK=absent",
+    "funding_ticks_crossed": []
+  },
+  "pnl": {
+    "fill_price_gross_usd": 0.6175800000000079,
+    "exchange_realized_pnl_usd": 0.51246,
+    "gross_fill_minus_exchange": 0.10512000000000787,
+    "net_from_fill_prices_plus_costs": 0.4997339100000079,
+    "net_from_exchange_realized_plus_costs": 0.39461391,
+    "trades_jsonl_pnl_usd": 0.51246,
+    "trades_jsonl_pnl_minus_fee_field": 0.45366507
+  },
+  "timeline": {
+    "candidate_created_at": "2026-12-03 03:57:49+0800",
+    "confirmed_at": "2026-12-03 04:06:22+0800",
+    "permission_granted_at": "2026-12-03 04:06:32+0800",
+    "opened_at": "2026-12-03 04:08:09+0800",
+    "closed_at": "2026-12-03 06:16:46+0800",
+    "hold_hours": 2.1436
+  },
+  "acceptance": {
+    "chase_candidate_to_exit": true,
+    "independent_net_recomputable": true,
+    "fill_vs_exchange_gross_match": false,
+    "pass_criterion": true,
+    "notes": "Natural LINK SHORT round-trip. Chain uses confirm_queue.entry_source (not entry_mode). Fill-price gross vs exchange REALIZED_PNL may disagree; both nets reported. Not evidence of strategy profitability."
+  },
+  "not_claimed": [
+    "strategy_edge",
+    "full_wallet_net_without_qualification",
+    "entry_source_from_entry_mode"
+  ]
+}

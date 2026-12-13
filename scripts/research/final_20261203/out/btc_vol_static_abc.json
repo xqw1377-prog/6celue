@@ -1,0 +1,90 @@
+{
+  "spec": {
+    "rv_bars": 80,
+    "pct_window_bars": 14400,
+    "throttle_percentile": 75.0,
+    "ann_scale": "std(3m logret)*sqrt(20*24*365)"
+  },
+  "coverage": {
+    "n": 290,
+    "missing_pct": 0,
+    "throttled_candidates": 141
+  },
+  "A": {
+    "label": "A_baseline",
+    "n": 290,
+    "net_usd": -7.3246,
+    "win_net_usd": 197.9849,
+    "worst_day_net": -18.7187,
+    "n_aligned": 27,
+    "n_edge": 35,
+    "aligned_net": -18.0414,
+    "edge_net": -1.1631
+  },
+  "B": {
+    "label": "B_vol_throttle_75",
+    "n": 149,
+    "net_usd": -3.1343,
+    "win_net_usd": 111.2804,
+    "worst_day_net": -9.7431,
+    "n_aligned": 18,
+    "n_edge": 29,
+    "aligned_net": -20.3605,
+    "edge_net": -6.2169
+  },
+  "C_matched_n": {
+    "n": 149,
+    "mean_net": -5.8476,
+    "mean_win_net": 98.9266,
+    "mean_worst_day": -13.9244,
+    "seeds": 20
+  },
+  "split": {
+    "pre_1118_A": {
+      "label": "A_pre",
+      "n": 118,
+      "net_usd": 54.8307,
+      "win_net_usd": 112.1623,
+      "worst_day_net": -11.9527,
+      "n_aligned": 0,
+      "n_edge": 0,
+      "aligned_net": 0,
+      "edge_net": 0
+    },
+    "pre_1118_B": {
+      "label": "B_pre",
+      "n": 56,
+      "net_usd": 37.2154,
+      "win_net_usd": 62.7632,
+      "worst_day_net": -3.8856,
+      "n_aligned": 0,
+      "n_edge": 0,
+      "aligned_net": 0,
+      "edge_net": 0
+    },
+    "post_1118_A": {
+      "label": "A_post",
+      "n": 172,
+      "net_usd": -62.1553,
+      "win_net_usd": 85.8226,
+      "worst_day_net": -18.7187,
+      "n_aligned": 27,
+      "n_edge": 35,
+      "aligned_net": -18.0414,
+      "edge_net": -1.1631
+    },
+    "post_1118_B": {
+      "label": "B_post",
+      "n": 93,
+      "net_usd": -40.3497,
+      "win_net_usd": 48.5172,
+      "worst_day_net": -9.7431,
+      "n_aligned": 18,
+      "n_edge": 29,
+      "aligned_net": -20.3605,
+      "edge_net": -6.2169
+    }
+  },
+  "verdict": "EXPOSURE_ONLY_DEV_SAMPLE",
+  "verdict_text": "全样本 B(-3.1343) 优于 A(-7.3246) 与等敞口 C(-5.8476)，但未见窗 pre-11-18 的 B 净额 37.2154 低于 A 54.8307；优势集中在提出假设的后半段 post B -40.3497 vs A -62.1553。只支持降低敞口叙事，不支持上波动率闸；暂不上生产。"
+}

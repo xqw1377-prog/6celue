@@ -1,0 +1,173 @@
+{
+  "focus_days": [
+    {
+      "day": "2026-10-30",
+      "run_env_snapshots_n": 1,
+      "daily_loss_pct_values": [
+        "10.0"
+      ],
+      "opens_n": 6,
+      "opens_net_usd": -13.0009,
+      "equity_first": null,
+      "equity_last": null,
+      "equity_day_chg_pct": null,
+      "would_trip_3pct": false,
+      "would_trip_4pct": false,
+      "would_trip_10pct": false,
+      "snapshot_files": [
+        "run_env_20261030_161951.json"
+      ]
+    },
+    {
+      "day": "2026-11-14",
+      "run_env_snapshots_n": 2,
+      "daily_loss_pct_values": [
+        "10.0"
+      ],
+      "opens_n": 0,
+      "opens_net_usd": 0.0,
+      "equity_first": 278.93271677,
+      "equity_last": 278.93271677,
+      "equity_day_chg_pct": 0.0,
+      "would_trip_3pct": false,
+      "would_trip_4pct": false,
+      "would_trip_10pct": false,
+      "snapshot_files": [
+        "run_env_20261114_090300.json",
+        "run_env_20261114_143326.json"
+      ]
+    },
+    {
+      "day": "2026-11-15",
+      "run_env_snapshots_n": 3,
+      "daily_loss_pct_values": [
+        "10.0"
+      ],
+      "opens_n": 0,
+      "opens_net_usd": 0.0,
+      "equity_first": 278.93271677,
+      "equity_last": 279.77368999,
+      "equity_day_chg_pct": 0.301,
+      "would_trip_3pct": false,
+      "would_trip_4pct": false,
+      "would_trip_10pct": false,
+      "snapshot_files": [
+        "run_env_20261115_005504.json",
+        "run_env_20261115_114831.json",
+        "run_env_20261115_114832.json"
+      ]
+    },
+    {
+      "day": "2026-11-18",
+      "run_env_snapshots_n": 0,
+      "daily_loss_pct_values": [],
+      "opens_n": 6,
+      "opens_net_usd": -16.1245,
+      "equity_first": 287.00049895,
+      "equity_last": 277.10201784,
+      "equity_day_chg_pct": -3.449,
+      "would_trip_3pct": true,
+      "would_trip_4pct": false,
+      "would_trip_10pct": false,
+      "snapshot_files": []
+    },
+    {
+      "day": "2026-11-20",
+      "run_env_snapshots_n": 0,
+      "daily_loss_pct_values": [],
+      "opens_n": 15,
+      "opens_net_usd": -10.4494,
+      "equity_first": 274.64600122,
+      "equity_last": 259.86223279,
+      "equity_day_chg_pct": -5.383,
+      "would_trip_3pct": true,
+      "would_trip_4pct": true,
+      "would_trip_10pct": false,
+      "snapshot_files": []
+    },
+    {
+      "day": "2026-11-21",
+      "run_env_snapshots_n": 0,
+      "daily_loss_pct_values": [],
+      "opens_n": 9,
+      "opens_net_usd": -18.7187,
+      "equity_first": 259.86223279,
+      "equity_last": 241.61071147,
+      "equity_day_chg_pct": -7.024,
+      "would_trip_3pct": true,
+      "would_trip_4pct": true,
+      "would_trip_10pct": false,
+      "snapshot_files": []
+    },
+    {
+      "day": "2026-12-01",
+      "run_env_snapshots_n": 1,
+      "daily_loss_pct_values": [
+        "10.0"
+      ],
+      "opens_n": 10,
+      "opens_net_usd": -9.4899,
+      "equity_first": 224.94045702000003,
+      "equity_last": 216.19920254,
+      "equity_day_chg_pct": -3.886,
+      "would_trip_3pct": true,
+      "would_trip_4pct": false,
+      "would_trip_10pct": false,
+      "snapshot_files": [
+        "run_env_20261201_112550.json"
+      ]
+    }
+  ],
+  "zero_trade_days": [
+    {
+      "day": "2026-11-14",
+      "process_evidence": "run_env_archive snapshot present",
+      "daily_loss_pct": "10.0",
+      "wallet_flat": true,
+      "opens": 0,
+      "note": "Equity/wallet flat and run_env snapshots exist → process likely alive; zero opens not explained by missing 3% breaker (limit was already 10%). Rotated live logs for these days are absent; DailyLossBreaker reject lines unknown."
+    },
+    {
+      "day": "2026-11-15",
+      "process_evidence": "run_env_archive snapshot present",
+      "daily_loss_pct": "10.0",
+      "wallet_flat": false,
+      "opens": 0,
+      "note": "Equity/wallet flat and run_env snapshots exist → process likely alive; zero opens not explained by missing 3% breaker (limit was already 10%). Rotated live logs for these days are absent; DailyLossBreaker reject lines unknown."
+    }
+  ],
+  "claims_vs_evidence": {
+    "LOSS_ROOTCAUSE_claim": "11-18前后从3%放宽至10%",
+    "archive_verdict": "FALSE as stated. run_env_archive shows 10.0 continuously from 2026-10-02 through Nov 14/15/16 and Dec 1. No archive row with 3.0 exists. Oct 17 git commit a2ece2b changed start_live14.ps1 20.0→10.0. STRATEGY_LIVE_20261030 already documents 10%.",
+    "code_default": "engine/live/constants.py defaults V5_DAILY_LOSS_LIMIT_PCT to 3.0 if env unset",
+    "live_pin": "scripts/start_live14.ps1 pins 10.0 (present in HEAD and working tree)",
+    "archive_transitions": [
+      {
+        "at": "2026-09-05T05:38:16+08:00",
+        "from": null,
+        "to": "5.0",
+        "file": "run_env_20260905_053816.json"
+      },
+      {
+        "at": "2026-09-21T09:45:30+08:00",
+        "from": "5.0",
+        "to": "20.0",
+        "file": "run_env_20260921_094530.json"
+      },
+      {
+        "at": "2026-10-01T14:15:54+08:00",
+        "from": "20.0",
+        "to": "5.0",
+        "file": "run_env_20261001_141554.json"
+      },
+      {
+        "at": "2026-10-02T12:15:52+08:00",
+        "from": "5.0",
+        "to": "10.0",
+        "file": "run_env_20261002_121552.json"
+      }
+    ],
+    "log_DailyLossBreaker_hits_nov": "0 in retained state_live/logs (only live_20261128+ retained; earlier rotated)"
+  },
+  "n_archive_rows": 220
+}

@@ -157,7 +157,8 @@ def test_decision_bar_is_not_fill_bar(monkeypatch):
     assert t._pending_signal_bar == 0
     assert fills == []
     t.on_bar(fill)
-    assert t._pending_stage == "CONFIRMED"
+    assert t._pending_stage == "EXPIRED"
+    assert t._last_open_block_reason == "TryOpenFailed"
     assert fills, "fill must happen on the bar after the close decision"
     bar_idx, entry_open, _close = fills[0]
     assert bar_idx == 1

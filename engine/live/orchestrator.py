@@ -9,6 +9,7 @@ import logging
 import os
 import threading
 import time
+import urllib.error
 import urllib.request
 from dataclasses import replace
 from datetime import datetime
@@ -111,6 +112,9 @@ def _fetch_public_klines_sync(
     end_ms: int | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch public klines via stdlib HTTP to avoid long-running aiohttp poll stalls."""
+    remaining = BinanceClient.rate_limit_cooldown_remaining_s()
+    if remaining > 0:
+        raise RuntimeError(f"RATE_LIMIT_COOLDOWN(remaining_s={remaining:.1f})")
     base_url = "https://testnet.binancefuture.com" if bool(testnet) else "https://fapi.binance.com"
     q: dict[str, Any] = {
         "symbol": str(symbol).upper().strip(),
@@ -126,8 +130,17 @@ def _fetch_public_klines_sync(
     # Force direct access for market-data polling so a broken local proxy cannot freeze live bars.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with opener.open(req, timeout=max(2.0, float(timeout_s))) as resp:
-        raw = resp.read().decode("utf-8")
+    try:
+        with opener.open(req, timeout=max(2.0, float(timeout_s))) as resp:
+            raw = resp.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        if int(getattr(exc, "code", 0) or 0) in {418, 429}:
+            try:
+                body = exc.read().decode("utf-8", errors="replace")
+            except Exception:
+                body = str(exc)
+            BinanceClient._note_rate_limit(int(exc.code), body)
+        raise
     data = json.loads(raw)
     if not isinstance(data, list):
         return []
@@ -545,6 +558,8 @@ async def run_v5_trading_system(
                     state_writer.flush()
                 except Exception as _e:
                     EXCEPTION_LOG.record("main.run_v5_startup_balance_fail_mark", _e)
+        _startup_position_book_known = False
+        _startup_position_rows: dict[str, dict[str, Any]] = {}
         try:
             auto_adopt = str(os.environ.get("V5_AUTO_ADOPT_EXCHANGE_POSITIONS", "1") or "1").strip().lower() not in {"0", "false", "no", "off"}
             if auto_adopt and (not dry_run) and bool(api_key and api_secret):
@@ -584,6 +599,14 @@ async def run_v5_trading_system(
                     logger.warning("[StartupAdopt] account snapshot skipped: %s", type(_e_acct).__name__)
                 if poss is None:
                     poss = await asyncio.wait_for(client.get_positions(symbols=_adopt_syms), timeout=tmo)
+                if isinstance(poss, list):
+                    _startup_position_book_known = True
+                    for raw in poss:
+                        if not isinstance(raw, dict):
+                            continue
+                        sym0 = str(raw.get("symbol") or "").upper().strip()
+                        if sym0:
+                            _startup_position_rows[sym0] = raw
                 try:
                     from engine.live.position_caps import normalize_exchange_position_row
                     mapped: dict[str, ExchangePosition] = {}
@@ -938,7 +961,17 @@ async def run_v5_trading_system(
                 _orphan_syms = live_universe_symbols(symbols)
                 if not _orphan_syms:
                     raise RuntimeError("startup_orphan_empty_universe")
-                positions = await asyncio.wait_for(client.get_positions(symbols=_orphan_syms), timeout=orphan_startup_timeout_s)
+                if _startup_position_book_known:
+                    positions = list(_startup_position_rows.values())
+                    logger.info(
+                        "[ORPHAN] Reusing authoritative startup position book n=%d",
+                        len(positions),
+                    )
+                else:
+                    positions = await asyncio.wait_for(
+                        client.get_positions(symbols=_orphan_syms),
+                        timeout=orphan_startup_timeout_s,
+                    )
                 open_syms: set[str] = set()
                 for p in (positions or []):
                     try:
@@ -1052,14 +1085,16 @@ async def run_v5_trading_system(
 
         # Set leverage for all symbols (skip symbols with open positions to preserve GRM leverage)
         if (not dry_run) and (not skip_exchange_setup):
-            for sym in symbols:
+            if not _startup_position_book_known:
+                logger.warning(
+                    "Exchange setup skipped: startup position book UNKNOWN; "
+                    "per-symbol setup would amplify account API failures"
+                )
+            for sym in symbols if _startup_position_book_known else []:
                 try:
                     # Check if symbol has an open position — don't override leverage if so
-                    try:
-                        pos_info = await asyncio.wait_for(client.get_position(sym), timeout=exchange_setup_timeout_s)
-                        pos_amt = float(pos_info.get("positionAmt", 0) or 0) if pos_info else 0
-                    except Exception:
-                        pos_amt = 0
+                    pos_info = _startup_position_rows.get(str(sym or "").upper().strip())
+                    pos_amt = float(pos_info.get("positionAmt", 0) or 0) if pos_info else 0
                     if abs(pos_amt) > 0:
                         current_lev = int(pos_info.get("leverage", leverage)) if pos_info else leverage
                         logger.info("[%s] Open position detected (amt=%.4f), keeping current leverage=%dx", sym, pos_amt, current_lev)
@@ -1158,6 +1193,24 @@ async def run_v5_trading_system(
             except Exception:
                 return [], []
 
+        # The cross-sectional 1m matrix is independent of slow 3m indicator
+        # warmup, so start it before initializing all agents. The latest frame
+        # then remains available on the dashboard throughout a restart.
+        relative_btc_matrix_task: asyncio.Task | None = None
+        try:
+            from engine.orthogonal.relative_btc_matrix import run_research_loop
+
+            relative_btc_matrix_task = asyncio.create_task(
+                run_research_loop(
+                    state_dir=getattr(state_writer, "_dir", state_dir),
+                    fetcher=_fetch_public_klines_sync,
+                    testnet=bool(testnet),
+                ),
+                name="v5-relative-btc-matrix-1m",
+            )
+        except Exception as _e:
+            EXCEPTION_LOG.record("main.start_relative_btc_matrix", _e)
+
         try:
             init_conc = int(float(os.environ.get("V5_STARTUP_INIT_CONCURRENCY", "6") or 6))
         except Exception:
@@ -1165,6 +1218,9 @@ async def run_v5_trading_system(
         if init_conc <= 0:
             init_conc = 1
         sem = asyncio.Semaphore(init_conc)
+        # Long 4H pages are startup-only and must not compete in a six-way burst
+        # with 3m/1h repair traffic on the same public kline pool.
+        htf_sem = asyncio.Semaphore(2)
 
         async def _init_one(sym: str, agent: V5TradingAgent) -> tuple[str, bool, str]:
             async with sem:
@@ -1172,6 +1228,7 @@ async def run_v5_trading_system(
                     use_local = False
                     klines: list[dict] = []
                     trend_klines_1h: list[dict] = []
+                    htf_klines_4h: list[dict] = []
                     hist_lim = history_klines_limit(1500)
                     try:
                         prefer_local = str(os.environ.get("V5_STARTUP_PREFER_LOCAL_HISTORY", "1") or "1").strip().lower() not in {"0", "false", "no", "off"}
@@ -1216,7 +1273,32 @@ async def run_v5_trading_system(
                             )
                             if rest_used:
                                 use_local = False
-                    await agent.initialize(klines, trend_klines_1h if trend_klines_1h else None)
+                    htf_error: Exception | None = None
+                    for attempt in range(2):
+                        try:
+                            async with htf_sem:
+                                htf_klines_4h = await asyncio.wait_for(
+                                    client.get_klines(sym, interval="4h", limit=500),
+                                    timeout=max(25.0, startup_kline_timeout_s),
+                                )
+                            if htf_klines_4h:
+                                break
+                        except Exception as e:
+                            htf_error = e
+                            htf_klines_4h = []
+                        if attempt == 0:
+                            await asyncio.sleep(0.5)
+                    if not htf_klines_4h:
+                        logger.warning(
+                            "[%s] Native 4H EMA200 warmup unavailable after retry; HTF stays not-ready: %r",
+                            sym,
+                            htf_error,
+                        )
+                    await agent.initialize(
+                        klines,
+                        trend_klines_1h if trend_klines_1h else None,
+                        htf_klines_4h if htf_klines_4h else None,
+                    )
                     try:
                         setattr(agent.trader, "_history_from_parquet", bool(use_local))
                         setattr(agent.trader, "_live_closed_bars", 0)
@@ -2310,6 +2392,12 @@ async def run_v5_trading_system(
                 coverage_repair_task.cancel()
                 try:
                     await coverage_repair_task
+                except asyncio.CancelledError:
+                    pass
+            if relative_btc_matrix_task:
+                relative_btc_matrix_task.cancel()
+                try:
+                    await relative_btc_matrix_task
                 except asyncio.CancelledError:
                     pass
             if snapshot_task:

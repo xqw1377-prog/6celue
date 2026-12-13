@@ -187,8 +187,12 @@ class BTCShockMachine:
         index_ret = 0.0
         if idx > 0 and prev_idx > 0:
             index_ret = idx / prev_idx - 1.0
-        elif idx > 0:
-            index_ret = ret
+        elif idx > 0 and _safe(open_) > 0:
+            # After a restart/backfill gap the index baseline is unavailable.
+            # Compare the index print with this completed bar's open; copying
+            # the venue return here hides exactly the venue/index divergence
+            # that identifies a bad wick.
+            index_ret = idx / _safe(open_) - 1.0
         venue_ret = 0.0
         if _safe(open_) > 0 and c > 0:
             venue_ret = c / _safe(open_) - 1.0

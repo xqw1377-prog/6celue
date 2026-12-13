@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from dashboard.state import AccountBalance, TradeRecord, read_event_state
+from dashboard.state import AccountBalance, SignalRecord, StateWriter, TradeRecord, read_event_state
 from engine.exception_tracker import EXCEPTION_LOG
 from engine.trader import TradeEvent
 from exchange.binance_client import BinanceClient
@@ -18,7 +18,8 @@ from engine.live.constants import (
     DAILY_LOSS_LIMIT_PCT,
     DEFAULT_SYMBOLS,
     STRATEGY_PARITY_MODE,
-    _DAILY_LOSS_BREAKER_ACTIVATED_DATE,
+    get_daily_loss_breaker_date,
+    set_daily_loss_breaker_date,
     _OPEN_ALLOW_CACHE_MTIME,
     _OPEN_ALLOW_CACHE_PATH,
     _OPEN_ALLOW_CACHE_SYMBOLS,
@@ -181,6 +182,25 @@ def _maybe_trigger_sync_cooldown(*, state_dir: Path, symbol: str, signal_type: s
     cooldown_sec = float(os.environ.get("V5_SYNC_COOLDOWN_SEC", "1800") or 1800)
     if cooldown_sec <= 0:
         return False
+    now_ts = time.time()
+    until_ts = now_ts + cooldown_sec
+    try:
+        from dashboard.state import write_event_state
+        es = read_event_state(state_dir=state_dir)
+        if es.mode == "PANIC_EXIT":
+            return False
+        if es.mode == "REDUCE_ONLY" and "DailyLossBreaker" in str(es.reason or ""):
+            return False
+        es.mode = "REDUCE_ONLY"
+        es.requested_by = "sync_cooldown"
+        es.reason = f"SyncCooldown:{str(symbol or '').upper().strip()}:{st}"
+        es.auto_cooldown_until = max(float(getattr(es, "auto_cooldown_until", 0.0) or 0.0), float(until_ts))
+        es.updated_at = now_ts
+        write_event_state(es, state_dir=state_dir)
+        return True
+    except Exception as e:
+        logger.warning("[SYNC_COOLDOWN] Failed to write event_state: %s", e)
+        return False
 
 
 def _maybe_trigger_position_reconcile_cooldown(*, state_dir: Path, reason: str) -> bool:
@@ -209,25 +229,6 @@ def _maybe_trigger_position_reconcile_cooldown(*, state_dir: Path, reason: str) 
         return True
     except Exception as e:
         logger.warning("[POSITION_RECONCILE] Failed to write event_state: %s", e)
-        return False
-    now_ts = time.time()
-    until_ts = now_ts + cooldown_sec
-    try:
-        from dashboard.state import write_event_state
-        es = read_event_state(state_dir=state_dir)
-        if es.mode == "PANIC_EXIT":
-            return False
-        if es.mode == "REDUCE_ONLY" and "DailyLossBreaker" in str(es.reason or ""):
-            return False
-        es.mode = "REDUCE_ONLY"
-        es.requested_by = "sync_cooldown"
-        es.reason = f"SyncCooldown:{str(symbol or '').upper().strip()}:{st}"
-        es.auto_cooldown_until = max(float(getattr(es, "auto_cooldown_until", 0.0) or 0.0), float(until_ts))
-        es.updated_at = now_ts
-        write_event_state(es, state_dir=state_dir)
-        return True
-    except Exception as e:
-        logger.warning("[SYNC_COOLDOWN] Failed to write event_state: %s", e)
         return False
 
 
@@ -332,6 +333,28 @@ def _has_any_profitable_position(state_writer, exclude_symbol: str = "") -> bool
         return False
 
 
+def _restore_daily_loss_event_state(state_writer, *, reason: str) -> None:
+    """Clear a daily-loss REDUCE_ONLY latch. Other freeze reasons stay put."""
+    try:
+        from dashboard.state import write_event_state
+
+        state_dir = Path(
+            getattr(state_writer, "_dir", "")
+            or os.environ.get("V5_STATE_DIR", "")
+            or (Path(__file__).resolve().parents[2] / "state_live")
+        )
+        es = read_event_state(state_dir=state_dir)
+        if es.mode == "REDUCE_ONLY" and "DailyLossBreaker" in str(es.reason or ""):
+            es.mode = "NORMAL"
+            es.reason = str(reason or "DailyLossBreaker:auto_reset")
+            es.requested_by = "circuit_breaker"
+            es.updated_at = time.time()
+            write_event_state(es, state_dir=state_dir)
+            logger.info("[CIRCUIT_BREAKER] Restored event_state to NORMAL.")
+    except Exception as _e_es:
+        EXCEPTION_LOG.record("main.daily_loss_breaker_auto_reset", _e_es)
+
+
 def _check_daily_loss_breaker(state_writer) -> tuple[bool, float]:
     """Check if daily loss exceeds limit (trades + equity drop).
 
@@ -340,12 +363,11 @@ def _check_daily_loss_breaker(state_writer) -> tuple[bool, float]:
 
     默认关闭：V5_DAILY_LOSS_BREAKER_ENABLE=0（熔断易误锁 REDUCE_ONLY，阻碍正常交易）。
     """
-    global _DAILY_LOSS_BREAKER_ACTIVATED_DATE
     from datetime import datetime, timedelta, timezone
     try:
         if not _env_truthy("V5_DAILY_LOSS_BREAKER_ENABLE", "0"):
-            if _DAILY_LOSS_BREAKER_ACTIVATED_DATE:
-                _DAILY_LOSS_BREAKER_ACTIVATED_DATE = ""
+            if get_daily_loss_breaker_date():
+                set_daily_loss_breaker_date("")
             return False, 0.0
 
         # 按东八区自然日熔断（与实盘用户时区一致）
@@ -383,8 +405,8 @@ def _check_daily_loss_breaker(state_writer) -> tuple[bool, float]:
                 obj = json.loads(resume_path.read_text(encoding="utf-8"))
                 if str(obj.get("date") or "").strip() != today_str:
                     continue
-                if _DAILY_LOSS_BREAKER_ACTIVATED_DATE == today_str:
-                    _DAILY_LOSS_BREAKER_ACTIVATED_DATE = ""
+                if get_daily_loss_breaker_date() == today_str:
+                    set_daily_loss_breaker_date("")
                 # 放行时同步清掉 REDUCE_ONLY，避免看板/门控继续显示熔断
                 try:
                     from dashboard.state import write_event_state
@@ -401,7 +423,12 @@ def _check_daily_loss_breaker(state_writer) -> tuple[bool, float]:
         except Exception as _e:
             EXCEPTION_LOG.record("main.daily_loss_breaker_resume", _e)
 
-        if _DAILY_LOSS_BREAKER_ACTIVATED_DATE == today_str:
+        latched = get_daily_loss_breaker_date()
+        if latched and latched != today_str:
+            set_daily_loss_breaker_date("")
+            _restore_daily_loss_event_state(state_writer, reason="DailyLossBreaker:auto_reset")
+            latched = ""
+        if latched == today_str:
             return True, 0.0
 
         balance = 0.0
@@ -460,7 +487,7 @@ def _check_daily_loss_breaker(state_writer) -> tuple[bool, float]:
         base = max(balance, abs(equity_now), 1.0)
         daily_pnl_pct = (daily_pnl / base) * 100.0
         if daily_pnl_pct <= -float(DAILY_LOSS_LIMIT_PCT):
-            _DAILY_LOSS_BREAKER_ACTIVATED_DATE = today_str
+            set_daily_loss_breaker_date(today_str)
             logger.warning(
                 "[CIRCUIT_BREAKER] Daily loss %.2f%% (trade=%.2f equity=%.2f) exceeds -%.1f%%. REDUCE_ONLY.",
                 daily_pnl_pct, daily_trade_pnl, equity_pnl, DAILY_LOSS_LIMIT_PCT,
@@ -1368,6 +1395,16 @@ async def _backfill_trade_history_from_exchange(
 
             outcome = "tp" if total_pnl > 0 else "sl"
             opened_at = matched_ts if matched_ts > 0 else max(closed_at - 60.0, 0.0)
+            strategy_linked = str(mapped_coid or "").upper().startswith("V5") or str(sig_open_coid or "").upper().startswith("V5")
+            if strategy_linked:
+                exec_source, _, _ = _exit_execution_source(order_id, mapped_coid)
+                from engine.live.protection_sm import exit_reason_cn_from_link
+
+                exit_reason_cn = exit_reason_cn_from_link(exec_source, mapped_coid)
+                signal_type = "V5"
+            else:
+                exit_reason_cn = "历史补账"
+                signal_type = "V5_HIST_SYNC"
 
             logger.info("[%s] Trade backfill: id=%s %s entry=%.4f exit=%.4f pnl=%.4f %s (fills=%d)",
                         symbol, signal_id, position_side, entry_price, exit_price, total_pnl, outcome, len(fills))
@@ -1391,15 +1428,20 @@ async def _backfill_trade_history_from_exchange(
                 opened_at=opened_at,
                 closed_at=closed_at,
                 omega_at_entry=0.0,
-                signal_type="V5_HIST_SYNC",
-                exit_reason_cn="历史补账",
+                signal_type=signal_type,
+                exit_reason_cn=exit_reason_cn,
                 close_fill_ts=closed_at,
                 close_fill_price=exit_price,
                 close_fill_qty=abs(float(total_qty or 0.0)),
             )
-            hist_trade.invalid_for_parity = True
-            hist_trade.invalid_reason = "v5_hist_sync|bookkeeping_only"
+            if not strategy_linked:
+                hist_trade.invalid_for_parity = True
+                hist_trade.invalid_reason = "v5_hist_sync|bookkeeping_only"
             _finalize_trade_parity_fields(hist_trade)
+            if strategy_linked:
+                hist_trade.signal_type = "V5"
+                hist_trade.invalid_for_parity = False
+                hist_trade.invalid_reason = ""
             state_writer.record_trade(hist_trade)
             try:
                 from engine.position_continuity.shadow import record_exit_execution

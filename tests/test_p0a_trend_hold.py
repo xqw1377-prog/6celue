@@ -28,6 +28,17 @@ def test_start_live_hold_contract(monkeypatch):
     assert trend_live_entry_is_hold() is True
 
 
+def test_paired_live_flags_remove_flag_level_hold(monkeypatch):
+    monkeypatch.setenv("V5_FAST_TREND_ENTRY_ENABLE", "1")
+    monkeypatch.setenv("V5_REGIME_ROUTER_TREND_OPENS", "1")
+    assert trend_live_entry_is_hold() is False
+    blocked, why = fast_trend_entry_blocks_intent(
+        SimpleNamespace(origin_engine="TREND", entry_mode="FAST_PROBE")
+    )
+    assert blocked is False
+    assert why == ""
+
+
 def test_search_shadow_still_computes_under_hold(monkeypatch):
     monkeypatch.setenv("V5_FAST_TREND_SEARCH_SHADOW", "1")
     monkeypatch.setenv("V5_FAST_TREND_ENTRY_ENABLE", "0")

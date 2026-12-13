@@ -145,6 +145,13 @@ class OrderWorker:
             shadow_blocks_intent,
         )
 
+        if shadow_blocks_intent(it):
+            logger.warning(
+                "[OrderWorker] shadow skip new TREND risk intent=%s symbol=%s",
+                it.intent_id,
+                it.symbol,
+            )
+            return False, "TREND_SHADOW"
         blocked_ft, why_ft = fast_trend_entry_blocks_intent(it)
         if blocked_ft:
             logger.warning(
@@ -154,13 +161,6 @@ class OrderWorker:
                 why_ft,
             )
             return False, why_ft
-        if shadow_blocks_intent(it):
-            logger.warning(
-                "[OrderWorker] shadow skip new TREND risk intent=%s symbol=%s",
-                it.intent_id,
-                it.symbol,
-            )
-            return False, "TREND_SHADOW"
         sw = None
         sd: Any = None
         agent = self.resolve_agent(it)
@@ -193,6 +193,44 @@ class OrderWorker:
                 return False, why
         if intent_is_reduce_only(it):
             return True, ""
+        # An order already sent, or one whose result is unknown, stays on reconcile.
+        if it.submit_attempted() or str(it.status or "").upper() in RESUME_RECONCILE:
+            pass
+        else:
+            snap_pause = it.evt_snapshot if isinstance(it.evt_snapshot, dict) else {}
+            pause_action = ""
+            try:
+                from engine.live.impulse_switch_pause import candidate_action
+                pause_action = candidate_action(
+                    str(snap_pause.get("entry_source") or ""),
+                    str(it.side or snap_pause.get("side") or ""),
+                    str(snap_pause.get("impulse_switch_side") or ""),
+                )
+            except Exception:
+                logger.exception("order_worker impulse switch pause check failed intent=%s", it.intent_id)
+                pause_action = ""
+            if pause_action == "would_pause":
+                try:
+                    from engine.live.impulse_switch_pause import record_pause
+                    record_pause(
+                        signal_id=str(it.signal_id or ""),
+                        symbol=str(it.symbol or ""),
+                        side=str(it.side or ""),
+                        entry_source=str(snap_pause.get("entry_source") or ""),
+                        switch_side=str(snap_pause.get("impulse_switch_side") or ""),
+                        path="order_worker",
+                        state_dir=sd or getattr(self.store, "state_dir", None),
+                        would_pause=True,
+                    )
+                except Exception:
+                    logger.exception("order_worker would_pause shadow failed intent=%s", it.intent_id)
+            if pause_action == "pause":
+                logger.warning(
+                    "[OrderWorker] impulse-switch pause intent=%s symbol=%s",
+                    it.intent_id,
+                    it.symbol,
+                )
+                return False, "IMPULSE_SWITCH_PAUSE"
         blocked_m, why_m = event_mode_blocks_opens(
             state_writer=sw,
             state_dir=sd,
@@ -327,6 +365,8 @@ class OrderWorker:
                     )
                     if why == "TREND_SHADOW":
                         self._void_shadow(it, reason="resume_shadow_void")
+                    elif why == "IMPULSE_SWITCH_PAUSE":
+                        self._close_unsent_pause(it)
                     continue
                 logger.warning(
                     "[OrderWorker] resume execute intent=%s symbol=%s status=%s",
@@ -374,6 +414,8 @@ class OrderWorker:
                 if not ok:
                     if why == "TREND_SHADOW":
                         self._void_shadow(it, reason="idle_shadow_void")
+                    elif why == "IMPULSE_SWITCH_PAUSE":
+                        self._close_unsent_pause(it)
                     continue
                 self.enqueue(it)
         except Exception:
@@ -417,6 +459,8 @@ class OrderWorker:
                         it.intent_id, "SHADOW", order_state="SHADOW",
                         emit_event="SHADOW_VOID", reason="execute_shadow_block",
                     )
+                if why == "IMPULSE_SWITCH_PAUSE":
+                    return self._close_unsent_pause(it, agent)
                 return self.fail_closed(it, agent, reason=f"FINAL_GATE:{why}")
         if reduce_only:
             return await self.execute_close(it, agent)
@@ -431,12 +475,16 @@ class OrderWorker:
                 emit_event="CLOSE_UNKNOWN", reason="no_client",
             )
         try:
-            await self._submit_close(cli, intent)
+            sent = await self._submit_close(cli, intent, agent)
         except Exception as e:
             return self.store.mark_status(
                 intent.intent_id, "UNKNOWN", order_state="UNKNOWN",
                 emit_event="CLOSE_UNKNOWN", reason=f"close_exc:{type(e).__name__}",
             )
+        if sent is not None and sent.status in {"DEDUPED", "REFUSED"}:
+            # Another exit owns this position (or the leg is ambiguous): nothing sent, retry later.
+            logger.info("[OrderWorker] close intent=%s deferred: %s %s", intent.intent_id, sent.status, sent.why)
+            return intent
         ok, why = await flatten_if_exchange_flat(cli, agent, intent.symbol)
         if not ok:
             return self.store.mark_status(
@@ -448,7 +496,19 @@ class OrderWorker:
             emit_event="CLOSE_ACK", reason="worker_close_flat",
         )
 
-    async def _submit_close(self, cli: Any, intent: OrderIntent) -> Any:
+    def _exit_state_dir(self, agent: Any | None) -> Any:
+        sw = getattr(agent, "state_writer", None) if agent is not None else None
+        if sw is None:
+            for ag in self.agents.values():
+                sw = getattr(ag, "state_writer", None)
+                if sw is not None:
+                    break
+        sd = getattr(sw, "_dir", None) if sw is not None else None
+        return sd or getattr(self.store, "state_dir", None)
+
+    async def _submit_close(self, cli: Any, intent: OrderIntent, agent: Any | None = None) -> Any:
+        from engine.live.protection_sm import guarded_close
+
         snap = intent.evt_snapshot if isinstance(intent.evt_snapshot, dict) else {}
         qty_intent = 0.0
         try:
@@ -456,25 +516,19 @@ class OrderWorker:
         except (TypeError, ValueError):
             qty_intent = 0.0
         if qty_intent > 1e-12:
-            place = getattr(cli, "place_market_order", None)
-            if not callable(place):
-                raise RuntimeError("no_reduce_place")
-            pos_ok, amt = await query_position_amt(cli, intent.symbol)
+            pos_ok, _amt = await query_position_amt(cli, intent.symbol)
             if not pos_ok:
                 raise RuntimeError("position_unknown_before_reduce")
-            if abs(amt) <= 1e-12:
-                return None
-            side = "SELL" if amt > 0 else "BUY"
-            qty = min(qty_intent, abs(amt))
-            return await place(
-                intent.symbol,
-                side,
-                qty,
-                position_side="BOTH",
-                reduce_only=True,
-                client_order_id=str(intent.client_order_id or ""),
-            )
-        return await cli.close_position(intent.symbol, client_order_id=intent.client_order_id)
+        kind = str(snap.get("intent_kind") or intent.entry_mode or "CLOSE")
+        return await guarded_close(
+            cli,
+            self._exit_state_dir(agent),
+            intent.symbol,
+            str(intent.side or ""),
+            reason=f"WORKER:{kind}:{intent.intent_id}"[:160],
+            coid=str(intent.client_order_id or ""),
+            quantity=qty_intent if qty_intent > 1e-12 else None,
+        )
 
     async def execute(self, intent: OrderIntent, agent: Any | None) -> OrderIntent | None:
         if agent is None:
@@ -528,6 +582,71 @@ class OrderWorker:
             )
             return await self.reconcile(self.store.get(intent.intent_id) or latest, agent)
         return self.fail_closed(intent, agent, reason="TRY_OPEN_FAIL:phase_returned")
+
+    def _close_unsent_pause(self, intent: OrderIntent, agent: Any | None = None) -> OrderIntent | None:
+        """Reject a stamped new open that has not been sent. Do not touch a sent order."""
+        latest = self.store.get(intent.intent_id) or intent
+        if latest.submit_attempted() or str(latest.status or "").upper() in RESUME_RECONCILE:
+            return latest
+        if agent is None:
+            agent = self.resolve_agent(latest)
+        trader = getattr(agent, "trader", None) if agent is not None else None
+        if trader is not None:
+            try:
+                trader.abort_open(force=True)
+            except Exception:
+                logger.exception("order_worker pause abort_open failed intent=%s", latest.intent_id)
+            pos = getattr(trader, "_position", None)
+            confirmed = bool(getattr(pos, "confirmed", False)) if pos is not None else False
+            if not confirmed:
+                try:
+                    if getattr(agent, "state", None) is not None:
+                        agent.state.position_open = False
+                except Exception:
+                    pass
+        try:
+            from engine.live.confirm_queue import drop_item
+
+            drop_item(str(latest.signal_id or ""), getattr(self.store, "state_dir", None))
+        except Exception:
+            logger.exception("order_worker pause drop_item failed intent=%s", latest.intent_id)
+        if latest.reservation_owned:
+            _release_slot(latest.symbol)
+        try:
+            from engine.live.impulse_switch_pause import record_pause
+            from engine.live.portfolio_risk_budget import release_reserved_unsent
+
+            sw = getattr(agent, "state_writer", None) if agent is not None else None
+            state_dir = getattr(sw, "_dir", None) if sw is not None else getattr(self.store, "state_dir", None)
+            snap = latest.evt_snapshot if isinstance(latest.evt_snapshot, dict) else {}
+            record_pause(
+                signal_id=str(latest.signal_id or ""),
+                symbol=str(latest.symbol or ""),
+                side=str(latest.side or ""),
+                entry_source=str(snap.get("entry_source") or ""),
+                switch_side=str(snap.get("impulse_switch_side") or ""),
+                path="order_worker",
+                state_dir=state_dir,
+            )
+            release_reserved_unsent(
+                state_dir,
+                symbol=str(latest.symbol or ""),
+                side=str(latest.side or ""),
+                keys=[
+                    str(latest.client_order_id or ""),
+                    str(getattr(agent, "_risk_key", "") or ""),
+                ],
+            )
+        except Exception:
+            logger.exception("order_worker pause release reservation failed intent=%s", latest.intent_id)
+        return self.store.mark_status(
+            latest.intent_id,
+            "FAILED",
+            order_state="FAILED",
+            reservation_owned=False,
+            emit_event="OPEN_FAIL",
+            reason="IMPULSE_SWITCH_PAUSE",
+        )
 
     def fail_closed(self, intent: OrderIntent, agent: Any | None, *, reason: str) -> OrderIntent | None:
         _abort_open(agent)

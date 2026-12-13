@@ -1,0 +1,64 @@
+{
+  "git_head": "86a51bec337e2f247be0cf11185f91ba913d2cee",
+  "fingerprints": [
+    {
+      "path": "scripts/start_live14.ps1",
+      "sha256": "1417bd2fa9adf80892f2da238048fffd08d0c4b31bf9b5d5cb07fe15e6dfaea0",
+      "mtime": "2026-12-03T07:40:11.013166+08:00",
+      "size": 29817
+    },
+    {
+      "path": "engine/live/constants.py",
+      "sha256": "b77ef34a172762468b4c9c443c804cb265b63f02fe043365d5f349abeab386b1",
+      "mtime": "2026-10-15T07:36:31.879635+08:00",
+      "size": 3136
+    },
+    {
+      "path": "engine/live/helpers.py",
+      "sha256": "91ab03d91f129dc2c71dbabd7f093810383d42768c7f53d860ad6897fb3937af",
+      "mtime": "2026-10-17T09:25:10.874872+08:00",
+      "size": 63561
+    },
+    {
+      "path": "engine/orthogonal/directional_guard.py",
+      "sha256": "50162c14a2424cc5f51d23bd777bbf214deb5e40cea264335d8fad980dcb3c68",
+      "mtime": "2026-12-03T07:40:11.088593+08:00",
+      "size": 74442
+    },
+    {
+      "path": "engine/orthogonal/mr_premise.py",
+      "sha256": "814e12a19e12133ac2e3fa0a180b4c82ff386dd44146fb0216aaf3a10c1ee251",
+      "mtime": "2026-10-15T07:36:31.918823+08:00",
+      "size": 21027
+    },
+    {
+      "path": "engine/trader.py",
+      "sha256": "69db3c6eb9bde36ed245076f7aed5dea285cbc578e56ffb5a11b211dde3aba0e",
+      "mtime": "2026-12-03T07:40:11.054990+08:00",
+      "size": 173879
+    },
+    {
+      "path": "state_live/run_env.json",
+      "sha256": "c91a2d8c7898d0e2b61effc815efd7616200676e8cb6bee76a3d5e8306ae8c2b",
+      "mtime": "2026-12-01T19:25:50.159531+08:00",
+      "size": 6860
+    }
+  ],
+  "process_log_hint": null,
+  "sanitized_run_env": {
+    "V5_DAILY_LOSS_LIMIT_PCT": "10.0",
+    "V5_DAILY_LOSS_BREAKER_ENABLE": "1",
+    "V5_KILL_SWITCH_ENABLE": "1",
+    "V5_BLOCK_COUNTER_TREND": "0",
+    "V5_P0_ALIGNED_MR": null,
+    "V5_P0_DIRECTIONAL_GUARD": null,
+    "risk_usd": 10.0,
+    "V5_GRM_TOTAL_SLOTS": "7",
+    "V5_MAX_CONCURRENT_POSITIONS": "7",
+    "generated_at": 1796124350.1051247,
+    "timestamp": 1796124350.1051257,
+    "param_hash": "aab0fc7628484f45",
+    "runtime_version": ""
+  },
+  "note": "No .env / keys / raw account streams collected."
+}
