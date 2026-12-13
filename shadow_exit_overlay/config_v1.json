@@ -1,0 +1,40 @@
+{
+  "schema": "shadow_exit_overlay_config_v1",
+  "version": "shadow_exit_overlay_v1",
+  "source": "shadow_exit_overlay/config_v1.json",
+  "hypothesis_status": "experimental_hypothesis_not_validity_evidence",
+  "parameters_selected_by_historical_search": false,
+  "live_behavior_modified": false,
+  "commissioned_at": "2026-11-14T16:34:00+08:00",
+  "rules_frozen_at": "2026-11-14T08:42:16Z",
+  "collection_started_at": null,
+  "forward_effective": false,
+  "bar_duration_ms": 180000,
+  "clock": {
+    "decision": "closed_bar_only",
+    "execution": "next_bar_open",
+    "same_bar_execution": "forbidden",
+    "extra_latency_ms": 0
+  },
+  "parameters": {
+    "atr_lookback": 14,
+    "min_bars_after_entry": 2,
+    "reversal_break_bars": 3,
+    "impulse_window_bars": 4,
+    "impulse_atr_mult": 1.6,
+    "impulse_min_return": 0.004,
+    "confirm_body_atr_frac": 0.35,
+    "giveback_min_mfe_atr": 1.2,
+    "giveback_fraction": 0.55,
+    "giveback_min_distance_atr": 0.9,
+    "gap_bar_factor": 3,
+    "bar_duration_tolerance": 0.1,
+    "level_touch_eps": 1e-06,
+    "qty_match_tol": 0.001,
+    "pnl_reconcile_tol_frac": 0.002,
+    "primary_extra_slippage_bps": 0,
+    "stress_extra_slippage_bps": 5,
+    "scenario_fee_bps_per_side": 4
+  },
+  "config_hash": "aa746639a01bc331d17b3880285725a54144d09183dd8c28b2bc0bfe3e4cc5b5"
+}
