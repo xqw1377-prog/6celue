@@ -19,7 +19,7 @@ from engine.live.hold_trail_skip import (
 )
 from engine.live.protection_sm import ExitSend
 from engine.orthogonal.directional_guard import DirectionalGuardManager, GuardEvidence, GuardSnapshot
-from engine.trader import EventType, OpenPosition, Side, TradeEvent, V4LiveTrader
+from engine.trader import Bar, EventType, OpenPosition, Side, TradeEvent, V4LiveTrader
 
 
 def _writer(tmp_path):
@@ -73,7 +73,7 @@ def _arm_audit(tmp_path):
     exit_auditor._log_path_replay = tmp_path / "exit_audit_replay.jsonl"
 
 
-def _close_agent(tmp_path, trader, sent: ExitSend):
+def _close_agent(tmp_path, trader, sent: ExitSend, evt: TradeEvent | None = None):
     class Client:
         async def get_position(self, symbol):
             return {"symbol": symbol, "positionAmt": 0}
@@ -99,18 +99,19 @@ def _close_agent(tmp_path, trader, sent: ExitSend):
 
     previous = learning.learning_loop.on_trade_result
     learning.learning_loop.on_trade_result = lambda *a, **k: None
-    evt = TradeEvent(
-        event=EventType.CLOSE_STOP,
-        coin="ETH",
-        timestamp="t",
-        bar_index=2,
-        side=Side.LONG,
-        entry_price=100.0,
-        close_price=99.0,
-        stop_loss=99.0,
-        risk_distance=1.0,
-        pnl_r=-0.2,
-    )
+    if evt is None:
+        evt = TradeEvent(
+            event=EventType.CLOSE_STOP,
+            coin="ETH",
+            timestamp="t",
+            bar_index=2,
+            side=Side.LONG,
+            entry_price=100.0,
+            close_price=99.0,
+            stop_loss=99.0,
+            risk_distance=1.0,
+            pnl_r=-0.2,
+        )
     try:
         asyncio.run(agent._handle_close(evt))
     finally:
@@ -507,3 +508,99 @@ def test_adopt_ignores_a_historical_same_side_open(tmp_path):
     assert trader._position.lifecycle_link == "unknown"
     assert life.startswith("unknown:")
     assert "historical-long" not in life
+
+
+def test_real_trader_close_keeps_position_facts_after_the_position_is_cleared(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    trader.audit_source = "live"
+    trader._state_dir = tmp_path
+    trader._position = OpenPosition(
+        side=Side.LONG,
+        entry_bar=1,
+        entry_price=100.0,
+        entry_price_raw=100.0,
+        stop_loss=99.0,
+        risk_distance=1.0,
+        best_r=0.4,
+        position_qty=1.0,
+        confirmed=True,
+    )
+    trader._position.position_lifecycle_id = "life-long"
+    note_dynamic_trail_skip(trader, reason="mark_dynamic_trail", mark_price=100.4, now=1_000_000.0)
+    evt = trader._close_event(
+        Bar(timestamp="t", open=100.0, high=101.0, low=99.0, close=101.0, volume=1.0),
+        EventType.CLOSE_STOP,
+        99.8,
+        -0.2,
+        3,
+    )
+    assert trader._position is None
+    assert evt is not None
+    assert float(evt.position_qty) == pytest.approx(1.0)
+    assert evt.position_lifecycle_id == "life-long"
+    parked = exit_auditor.pending_for_lifecycle("life-long")
+    assert parked is not None
+    assert parked.entry_price == pytest.approx(100.0)
+    assert parked.risk_distance == pytest.approx(1.0)
+    assert parked.position_qty == pytest.approx(1.0)
+    _close_agent(tmp_path, trader, _receipt("FILLED", coid="C-real", qty=1.0, avg=101.0), evt)
+    verified = [row for row in _rows(tmp_path) if row["kind"] == "verified"]
+    assert len(verified) == 1
+    assert verified[0]["realized_r"] == pytest.approx(1.0)
+    assert verified[0]["strategy_estimated_r"] == pytest.approx(-0.2)
+    assert verified[0]["net_r"] is None
+    assert exit_auditor.records[-1].entry_price == pytest.approx(100.0)
+    assert exit_auditor.records[-1].position_qty == pytest.approx(1.0)
+    assert exit_auditor.records[-1].realized_r == pytest.approx(1.0)
+
+
+def test_overfill_is_not_a_verified_close(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    _long(trader, tmp_path, qty=1.0)
+    exit_auditor.record_exit(
+        "ETH", "LONG", pnl_r=-0.2, exit_reason="CLOSE_STOP", source="live", verified=False,
+        position_lifecycle_id="life-long", entry_price=100.0, risk_distance=1.0, position_qty=1.0,
+    )
+    _close_agent(tmp_path, trader, _receipt("FILLED", coid="C-over", qty=1.5, avg=101.0))
+    kinds = [row["kind"] for row in _rows(tmp_path)]
+    assert "verified" not in kinds
+    assert "OVERFILL" in kinds
+    fills = [row for row in _rows(tmp_path) if row["kind"] == "fill"]
+    assert len(fills) == 1
+    assert fills[0]["fill_scope"] == "overfill"
+    assert fills[0]["fill_qty"] == pytest.approx(1.5)
+    assert exit_auditor.records == []
+
+
+def test_voiding_an_old_exit_request_leaves_the_new_one(tmp_path):
+    _arm_audit(tmp_path)
+    exit_auditor.record_exit(
+        "ETH", "LONG", pnl_r=-0.2, exit_reason="CLOSE_STOP", source="live", verified=False,
+        position_lifecycle_id="life-long", exit_request_id="C-old",
+        entry_price=100.0, risk_distance=1.0, position_qty=1.0,
+    )
+    exit_auditor.record_exit(
+        "ETH", "LONG", pnl_r=0.4, exit_reason="CLOSE_TRAIL", source="live", verified=False,
+        position_lifecycle_id="life-long", exit_request_id="C-new",
+        entry_price=100.0, risk_distance=1.0, position_qty=1.0,
+    )
+    exit_auditor.record_exit(
+        "ETH", "SHORT", pnl_r=-0.1, exit_reason="CLOSE_STOP", source="live", verified=False,
+        position_lifecycle_id="life-next", entry_price=90.0, risk_distance=1.0, position_qty=2.0,
+    )
+    voided = exit_auditor.void_exit(
+        "ETH",
+        reason="stale",
+        position_lifecycle_id="life-long",
+        exit_request_id="C-old",
+    )
+    assert voided is not None
+    assert voided.exit_request_id == "C-old"
+    assert "life-long|C-old" not in exit_auditor._pending
+    assert "life-long|C-new" in exit_auditor._pending
+    assert exit_auditor._pending["life-long|C-new"].strategy_estimated_r == pytest.approx(0.4)
+    assert "life:life-next" in exit_auditor._pending
+    exit_auditor.void_exit("ETH", reason="no-request", position_lifecycle_id="life-long")
+    assert "life-long|C-new" in exit_auditor._pending

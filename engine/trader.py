@@ -2797,6 +2797,7 @@ class V4LiveTrader:
             # 防止失败平仓/幽灵仓位把虚构 pnl 写进审计与学习回路。
             live_unverified = src == "live"
             life_id = ""
+            held_qty = float(getattr(pos, "position_qty", 0.0) or 0.0) if pos is not None else 0.0
             try:
                 from engine.live.hold_trail_skip import lifecycle_id_of
 
@@ -2816,6 +2817,7 @@ class V4LiveTrader:
                 verified=not live_unverified,
                 position_lifecycle_id=life_id,
                 risk_distance=float(getattr(pos, "risk_distance", 0.0) or 0.0) if pos is not None else 0.0,
+                position_qty=held_qty,
             )
             try:
                 from engine.live.hold_trail_skip import lifecycle_id_of, note_hold_trail_exit
@@ -2840,6 +2842,8 @@ class V4LiveTrader:
                 )
         except Exception:
             pass
+        setattr(evt, "position_qty", float(getattr(pos, "position_qty", 0.0) or 0.0) if pos is not None else 0.0)
+        setattr(evt, "position_lifecycle_id", str(locals().get("life_id", "") or ""))
         self._position = None
         return evt
 

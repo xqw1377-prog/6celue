@@ -8576,22 +8576,53 @@ class V5TradingAgent:
             from engine.live.exec_safety import flatten_if_exchange_flat
             from engine.live.hold_trail_skip import lifecycle_id_of
 
-            _close_life = ""
-            _close_qty = 0.0
-            _close_entry = 0.0
-            _close_risk = 0.0
-            _close_side = str(close_side or "")
+            def _positive(value: Any) -> float:
+                try:
+                    number = float(value)
+                except (TypeError, ValueError):
+                    return 0.0
+                if number != number or number in {float("inf"), float("-inf")} or number <= 0:
+                    return 0.0
+                return number
+
+            _close_life = str(getattr(evt, "position_lifecycle_id", "") or "").strip()
+            _close_qty = _positive(getattr(evt, "position_qty", None))
+            _close_entry = _positive(getattr(evt, "entry_price", None))
+            _close_risk = _positive(getattr(evt, "risk_distance", None))
+            _side_obj = getattr(evt, "side", "")
+            _close_side = str(getattr(_side_obj, "value", _side_obj) or close_side or "")
             try:
                 _pos_life = getattr(self.trader, "_position", None)
                 if _pos_life is not None:
-                    _close_life = lifecycle_id_of(_pos_life)
-                    _close_qty = float(getattr(_pos_life, "position_qty", 0.0) or 0.0)
-                    _close_entry = float(getattr(_pos_life, "entry_price", 0.0) or 0.0)
-                    _close_risk = float(getattr(_pos_life, "risk_distance", 0.0) or 0.0)
+                    _pos_id = lifecycle_id_of(_pos_life)
+                    if _pos_id:
+                        _close_life = _pos_id
+                    if _positive(getattr(_pos_life, "position_qty", None)):
+                        _close_qty = _positive(getattr(_pos_life, "position_qty", None))
+                    if _positive(getattr(_pos_life, "entry_price", None)):
+                        _close_entry = _positive(getattr(_pos_life, "entry_price", None))
+                    if _positive(getattr(_pos_life, "risk_distance", None)):
+                        _close_risk = _positive(getattr(_pos_life, "risk_distance", None))
                     _side_obj = getattr(_pos_life, "side", "")
-                    _close_side = str(getattr(_side_obj, "value", _side_obj) or close_side or "")
+                    _close_side = str(getattr(_side_obj, "value", _side_obj) or _close_side or "")
             except Exception:
-                _close_life = ""
+                pass
+            if _close_life and (_close_qty <= 0 or _close_entry <= 0 or _close_risk <= 0):
+                try:
+                    from engine.exit_audit import exit_auditor
+
+                    _parked = exit_auditor.pending_for_lifecycle(_close_life)
+                    if _parked is not None:
+                        if _close_qty <= 0:
+                            _close_qty = _positive(getattr(_parked, "position_qty", None))
+                        if _close_entry <= 0:
+                            _close_entry = _positive(getattr(_parked, "entry_price", None))
+                        if _close_risk <= 0:
+                            _close_risk = _positive(getattr(_parked, "risk_distance", None))
+                        if not _close_side:
+                            _close_side = str(getattr(_parked, "side", "") or "")
+                except Exception:
+                    pass
             if not _close_life:
                 _close_life = str(getattr(self, "_last_open_client_order_id", "") or "")
             try:
@@ -8710,11 +8741,12 @@ class V5TradingAgent:
                         str(getattr(sent, "status", "") or ""),
                         result,
                         request_client_order_id=str(close_coid or ""),
+                        held_qty=_close_qty,
                     )
                     verdict = str(_close_facts.get("verdict") or "unattributed")
                     held = float(_close_qty or 0.0)
                     filled_qty = float(_close_facts.get("fill_qty") or 0.0)
-                    covers = bool(_close_facts.get("covers_position")) and held > 0 and filled_qty + 1e-12 >= held
+                    covers = bool(_close_facts.get("covers_position"))
                     if verdict == "attributed" and covers:
                         avg = _close_facts.get("avg_price")
                         note_hold_trail_fill(
@@ -8753,6 +8785,35 @@ class V5TradingAgent:
                             )
                         else:
                             confirmed = None
+                    elif verdict == "overfill":
+                        avg = _close_facts.get("avg_price")
+                        note_hold_trail_fill(
+                            self.trader,
+                            lifecycle_id=_close_life,
+                            exit_reason="strategy_exit",
+                            pnl_r=None,
+                            order_id=int(_close_facts.get("order_id") or 0),
+                            client_order_id=str(_close_facts.get("client_order_id") or ""),
+                            fill_qty=filled_qty,
+                            avg_price=float(avg) if avg else None,
+                            attribution_source="strategy_exit",
+                            fill_scope="overfill",
+                            remainder_attribution="UNKNOWN",
+                        )
+                        note_hold_trail_unattributed(
+                            self.trader,
+                            lifecycle_id=_close_life,
+                            exit_reason="OVERFILL",
+                            attribution_source="unknown",
+                            stage="OVERFILL",
+                        )
+                        exit_auditor.void_exit(
+                            str(self.symbol or "").replace("USDT", ""),
+                            reason="OVERFILL",
+                            position_lifecycle_id=_close_life,
+                            exit_request_id=str(close_coid or ""),
+                        )
+                        confirmed = None
                     elif verdict == "attributed":
                         avg = _close_facts.get("avg_price")
                         note_hold_trail_fill(
@@ -8832,8 +8893,6 @@ class V5TradingAgent:
                         isinstance(_close_facts, dict)
                         and str(_close_facts.get("verdict") or "") == "attributed"
                         and bool(_close_facts.get("covers_position"))
-                        and float(_close_qty or 0.0) > 0
-                        and float(_close_facts.get("fill_qty") or 0.0) + 1e-12 >= float(_close_qty or 0.0)
                     )
                     record_exit_execution(
                         symbol=self.symbol,

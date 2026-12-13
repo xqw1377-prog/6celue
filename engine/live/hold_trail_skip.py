@@ -251,16 +251,34 @@ def _finite_positive(value: Any) -> float | None:
     return number
 
 
+def _qty_relation(filled: float, held: float | None) -> str:
+    """Match, partial, or overfill. Unknown held quantity is not a cover."""
+    if held is None:
+        return "unknown"
+    tol = max(1e-8, abs(held) * 1e-6)
+    if filled > held + tol:
+        return "overfill"
+    if abs(filled - held) <= tol:
+        return "match"
+    return "partial"
+
+
 def close_fill_attribution(
     sent_status: str,
     result: Any,
     *,
     request_client_order_id: str = "",
+    held_qty: float | None = None,
 ) -> dict[str, Any]:
-    """This request's own receipt. A flat book, a zero price, or another order is not a fill."""
+    """This request's own receipt. A flat book, a zero price, or another order is not a fill.
+
+    A fill covers the position only when its quantity matches the held quantity.
+    More than the position is an overfill, not a verified close.
+    """
     blank: dict[str, Any] = {
         "verdict": "unattributed",
         "covers_position": False,
+        "qty_relation": "unknown",
         "order_id": 0,
         "client_order_id": "",
         "fill_qty": None,
@@ -294,9 +312,12 @@ def close_fill_attribution(
         blank["order_id"] = order_id
         blank["order_status"] = order_status
         return blank
+    relation = _qty_relation(qty, _finite_positive(held_qty))
+    covers = relation == "match" and order_status == "FILLED"
     return {
-        "verdict": "attributed",
-        "covers_position": order_status == "FILLED",
+        "verdict": "overfill" if relation == "overfill" else "attributed",
+        "covers_position": covers,
+        "qty_relation": relation,
         "order_id": order_id,
         "client_order_id": coid,
         "fill_qty": qty,

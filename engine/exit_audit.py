@@ -77,6 +77,7 @@ class ExitRecord:
     realized_r: float | None = None
     net_r: float | None = None
     risk_distance: float = 0.0
+    position_qty: float = 0.0
     
     def __post_init__(self):
         if not self.record_id:
@@ -124,6 +125,9 @@ class ExitRecord:
             "strategy_estimated_r": self.strategy_estimated_r,
             "realized_r": self.realized_r,
             "net_r": self.net_r,
+            "entry_price": self.entry_price,
+            "risk_distance": self.risk_distance,
+            "position_qty": self.position_qty,
         }
 
 
@@ -226,6 +230,7 @@ class ExitAuditor:
         position_lifecycle_id: str = "",
         exit_request_id: str = "",
         risk_distance: float = 0.0,
+        position_qty: float = 0.0,
     ) -> ExitRecord:
         """记录一笔退出。source=live 才写入实盘审计流。
 
@@ -256,6 +261,7 @@ class ExitAuditor:
             realized_r=None,
             net_r=None,
             risk_distance=float(risk_distance or 0.0),
+            position_qty=float(position_qty or 0.0),
         )
         if (not r.verified) and src == "live":
             life = r.position_lifecycle_id
@@ -286,6 +292,13 @@ class ExitAuditor:
         self._pending[f"{life}|{req}"] = parked
         return parked
 
+    def pending_for_lifecycle(self, position_lifecycle_id: str) -> Optional[ExitRecord]:
+        """The unbound exit for this lifecycle. A bound request is a different key."""
+        life = str(position_lifecycle_id or "").strip()
+        if not life:
+            return None
+        return self._pending.get(f"life:{life}")
+
     def confirm_exit(
         self,
         coin: str,
@@ -308,17 +321,18 @@ class ExitAuditor:
         r = self._pending.get(key)
         if r is None:
             return None
-        realized = _realized_r(
-            side or r.side,
-            float(entry_price) if entry_price is not None else float(r.entry_price or 0.0),
-            exit_price,
-            float(risk_distance) if risk_distance is not None else float(r.risk_distance or 0.0),
-        )
+        entry = _finite_positive(entry_price)
+        if entry is None:
+            entry = _finite_positive(r.entry_price)
+        risk = _finite_positive(risk_distance)
+        if risk is None:
+            risk = _finite_positive(r.risk_distance)
+        realized = _realized_r(side or r.side, entry, exit_price, risk)
         if realized is None:
             return None
         r = self._pending.pop(key)
-        r.entry_price = float(entry_price) if entry_price is not None and float(entry_price) > 0 else r.entry_price
-        r.risk_distance = float(risk_distance) if risk_distance is not None and float(risk_distance) > 0 else r.risk_distance
+        r.entry_price = float(entry)
+        r.risk_distance = float(risk)
         r.exit_price = float(exit_price or 0.0)
         r.realized_r = realized
         r.net_r = None
@@ -335,22 +349,14 @@ class ExitAuditor:
         position_lifecycle_id: str = "",
         exit_request_id: str = "",
     ) -> Optional[ExitRecord]:
-        """作废未确认的暂存平仓。只作废给出的生命周期，不按币种清空。"""
+        """作废这一条退出请求。不碰同一生命周期上的其他请求。"""
         del coin
         life = str(position_lifecycle_id or "").strip()
         req = str(exit_request_id or "").strip()
         if not life:
             return None
-        keys = [f"life:{life}"]
-        if req:
-            keys.append(f"{life}|{req}")
-        else:
-            keys.extend(k for k in list(self._pending) if k.startswith(f"{life}|"))
-        r = None
-        for key in keys:
-            got = self._pending.pop(key, None)
-            if got is not None:
-                r = got
+        key = f"{life}|{req}" if req else f"life:{life}"
+        r = self._pending.pop(key, None)
         if r is None:
             return None
         try:
