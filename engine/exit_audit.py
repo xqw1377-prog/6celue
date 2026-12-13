@@ -18,10 +18,11 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import time
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field, asdict, replace
 from pathlib import Path
 from typing import Any, Optional
 from statistics import mean, stdev
@@ -205,7 +206,10 @@ class ExitAuditor:
         self._lifecycle_realized: dict[str, float] = {}
         self._fills: dict[str, float] = {}
         self._order_cum: dict[str, float] = {}
+        self._orders: dict[str, dict] = {}
+        self._request_booked: dict[str, float] = {}
         self._ledger_path_loaded: str = ""
+        self._ledger_fault: bool = False
         
         # 初始化日志路径（live / replay 分文件，避免回测污染实盘审计）
         try:
@@ -336,112 +340,230 @@ class ExitAuditor:
         return Path(path).parent / "exit_fill_ledger.json"
 
     def reset_runtime_ledger(self) -> None:
-        """Drop in-memory totals. The next claim reloads the ledger file."""
+        """Drop the in-memory copy and force the next claim to read the ledger file."""
         self._booked_qty = {}
         self._lifecycle_realized = {}
         self._fills = {}
         self._order_cum = {}
-        self._ledger_path_loaded = str(self._ledger_file() or "")
+        self._orders = {}
+        self._request_booked = {}
+        self._ledger_fault = False
+        self._ledger_path_loaded = ""
 
-    def _ensure_ledger(self) -> None:
-        for name in ("_booked_qty", "_lifecycle_realized", "_fills", "_order_cum"):
+    def _ensure_ledger(self) -> bool:
+        """Load the ledger. A damaged file blocks verified returns and leaves the close path alone."""
+        for name in ("_booked_qty", "_lifecycle_realized", "_fills", "_order_cum", "_orders", "_request_booked"):
             if getattr(self, name, None) is None:
                 setattr(self, name, {})
         path = self._ledger_file()
         key = str(path or "")
-        if getattr(self, "_ledger_path_loaded", None) == key:
-            return
+        if getattr(self, "_ledger_path_loaded", None) == key and not self._ledger_fault:
+            return True
         self._booked_qty = {}
         self._lifecycle_realized = {}
         self._fills = {}
         self._order_cum = {}
+        self._orders = {}
+        self._request_booked = {}
         self._ledger_path_loaded = key
+        self._ledger_fault = False
         if path is None or not path.exists():
-            return
+            return True
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("ledger")
+            self._booked_qty = self._ledger_floats(data.get("booked_qty"))
+            self._lifecycle_realized = self._ledger_floats(data.get("lifecycle_realized"))
+            self._request_booked = self._ledger_floats(data.get("request_booked"))
+            self._orders = self._ledger_orders(data)
+            self._sync_order_views()
         except Exception:
-            return
-        if not isinstance(data, dict):
-            return
-        self._booked_qty = {str(k): float(v) for k, v in dict(data.get("booked_qty") or {}).items()}
-        self._lifecycle_realized = {
-            str(k): float(v) for k, v in dict(data.get("lifecycle_realized") or {}).items()
-        }
-        self._fills = {str(k): float(v) for k, v in dict(data.get("fills") or {}).items()}
-        self._order_cum = {str(k): float(v) for k, v in dict(data.get("order_cum") or {}).items()}
+            self._booked_qty = {}
+            self._lifecycle_realized = {}
+            self._fills = {}
+            self._order_cum = {}
+            self._orders = {}
+            self._request_booked = {}
+            self._ledger_fault = True
+            return False
+        return True
 
-    def _save_ledger(self) -> None:
+    @staticmethod
+    def _ledger_floats(raw: Any) -> dict[str, float]:
+        if raw is None:
+            return {}
+        if not isinstance(raw, dict):
+            raise ValueError("ledger map")
+        out: dict[str, float] = {}
+        for key, value in raw.items():
+            number = float(value)
+            if not math.isfinite(number):
+                raise ValueError("ledger number")
+            out[str(key)] = number
+        return out
+
+    def _ledger_orders(self, data: dict) -> dict[str, dict]:
+        raw = data.get("orders")
+        if isinstance(raw, dict):
+            orders: dict[str, dict] = {}
+            for key, item in raw.items():
+                if not isinstance(item, dict):
+                    raise ValueError("ledger order")
+                fills_raw = item.get("fills") or {}
+                if not isinstance(fills_raw, dict):
+                    raise ValueError("ledger fills")
+                fills = {}
+                for fid, fill in fills_raw.items():
+                    if not isinstance(fill, dict):
+                        raise ValueError("ledger fill")
+                    qty = float(fill.get("qty"))
+                    notional = float(fill.get("notional"))
+                    if not math.isfinite(qty) or not math.isfinite(notional):
+                        raise ValueError("ledger fill number")
+                    fills[str(fid)] = {"qty": qty, "notional": notional}
+                booked_qty = float(item.get("booked_qty") or 0.0)
+                notional_raw = item.get("booked_notional")
+                booked_notional = None if notional_raw is None else float(notional_raw)
+                if not math.isfinite(booked_qty) or (
+                    booked_notional is not None and not math.isfinite(booked_notional)
+                ):
+                    raise ValueError("ledger order number")
+                orders[str(key)] = {
+                    "booked_qty": booked_qty,
+                    "booked_notional": booked_notional,
+                    "fill_qty": float(item.get("fill_qty") or 0.0),
+                    "fill_notional": float(item.get("fill_notional") or 0.0),
+                    "fills": fills,
+                }
+            return orders
+        orders = {}
+        for key, qty in self._ledger_floats(data.get("order_cum")).items():
+            orders[key] = {
+                "booked_qty": qty,
+                "booked_notional": None,
+                "fill_qty": 0.0,
+                "fill_notional": 0.0,
+                "fills": {},
+            }
+        return orders
+
+    def _sync_order_views(self) -> None:
+        self._order_cum = {
+            key: float(item.get("booked_qty") or 0.0)
+            for key, item in self._orders.items()
+        }
+        self._fills = {}
+        for key, item in self._orders.items():
+            for fid, fill in dict(item.get("fills") or {}).items():
+                self._fills[f"{key}|{fid}"] = float(fill.get("qty") or 0.0)
+
+    def _save_ledger(self) -> bool:
         path = self._ledger_file()
         if path is None:
-            return
+            return False
+        payload = {
+            "booked_qty": self._booked_qty,
+            "lifecycle_realized": self._lifecycle_realized,
+            "request_booked": self._request_booked,
+            "orders": self._orders,
+            "order_cum": self._order_cum,
+            "fills": self._fills,
+        }
+        tmp = path.with_name(path.name + ".tmp")
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            payload = {
-                "booked_qty": self._booked_qty,
-                "lifecycle_realized": self._lifecycle_realized,
-                "fills": self._fills,
-                "order_cum": self._order_cum,
-            }
-            path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(json.dumps(payload, ensure_ascii=False))
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, path)
+            return True
         except Exception:
-            pass
+            try:
+                if tmp.exists():
+                    tmp.unlink()
+            except Exception:
+                pass
+            return False
 
-    def _new_fill_qty(
+    @staticmethod
+    def _order_key(account: str, symbol: str, order_id: int) -> str:
+        return "|".join((
+            str(account or "default").strip() or "default",
+            str(symbol or "").upper(),
+            str(int(order_id)),
+        ))
+
+    @staticmethod
+    def _blank_order() -> dict:
+        return {
+            "booked_qty": 0.0,
+            "booked_notional": 0.0,
+            "fill_qty": 0.0,
+            "fill_notional": 0.0,
+            "fills": {},
+        }
+
+    @staticmethod
+    def _qty_covered(left: float, right: float) -> bool:
+        return float(left) <= float(right) + max(1e-8, abs(float(right)) * 1e-6)
+
+    def _claim_fill(
         self,
+        order: dict,
         *,
-        account: str,
-        symbol: str,
-        order_id: int,
         fill_id: str,
         reported_qty: float,
-    ) -> float | None:
-        """Quantity not already booked for this exchange fill.
+        reported_price: float,
+    ) -> tuple[str, float, float, dict]:
+        """One exchange report. Cumulative averages price only their new quantity.
 
-        A missing order id means this caller is not an exchange receipt.
-        A missing fill id means ``reported_qty`` is the order's cumulative fill.
+        A per-fill report that cannot be separated from an earlier cumulative
+        snapshot stays unresolved instead of being booked twice.
         """
-        if int(order_id or 0) <= 0:
-            return None
-        self._ensure_ledger()
-        order_key = "|".join((
-            str(account or "default").strip() or "default",
-            str(symbol or "").upper(),
-            str(int(order_id)),
-        ))
+        current = {
+            "booked_qty": float(order.get("booked_qty") or 0.0),
+            "booked_notional": order.get("booked_notional"),
+            "fill_qty": float(order.get("fill_qty") or 0.0),
+            "fill_notional": float(order.get("fill_notional") or 0.0),
+            "fills": {str(k): dict(v) for k, v in dict(order.get("fills") or {}).items()},
+        }
+        notional_known = current["booked_notional"] is not None
+        booked_notional = float(current["booked_notional"] or 0.0)
         fid = str(fill_id or "").strip()
         if fid:
-            fill_key = order_key + "|" + fid
-            if fill_key in self._fills:
-                return 0.0
-            return float(reported_qty)
-        seen = float(self._order_cum.get(order_key, 0.0) or 0.0)
-        delta = float(reported_qty) - seen
-        if delta <= 1e-12:
-            return 0.0
-        return delta
-
-    def _remember_fill(
-        self,
-        *,
-        account: str,
-        symbol: str,
-        order_id: int,
-        fill_id: str,
-        reported_qty: float,
-        new_qty: float,
-    ) -> None:
-        order_key = "|".join((
-            str(account or "default").strip() or "default",
-            str(symbol or "").upper(),
-            str(int(order_id)),
-        ))
-        fid = str(fill_id or "").strip()
-        if fid:
-            self._fills[order_key + "|" + fid] = float(reported_qty)
-            self._order_cum[order_key] = float(self._order_cum.get(order_key, 0.0) or 0.0) + float(new_qty)
-            return
-        self._order_cum[order_key] = float(reported_qty)
+            if fid in current["fills"]:
+                return "duplicate", 0.0, 0.0, current
+            unexplained = current["booked_qty"] - current["fill_qty"]
+            fill_notional = float(reported_qty) * float(reported_price)
+            if unexplained > 1e-12 and self._qty_covered(reported_qty, unexplained):
+                current["fills"][fid] = {"qty": float(reported_qty), "notional": fill_notional}
+                current["fill_qty"] += float(reported_qty)
+                current["fill_notional"] += fill_notional
+                return "identify", 0.0, 0.0, current
+            if self._qty_covered(current["booked_qty"], current["fill_qty"]):
+                current["fills"][fid] = {"qty": float(reported_qty), "notional": fill_notional}
+                current["fill_qty"] += float(reported_qty)
+                current["fill_notional"] += fill_notional
+                current["booked_qty"] += float(reported_qty)
+                current["booked_notional"] = booked_notional + fill_notional
+                return "book", float(reported_qty), float(reported_price), current
+            return "unknown", 0.0, 0.0, current
+        if self._qty_covered(reported_qty, current["booked_qty"]):
+            return "duplicate", 0.0, 0.0, current
+        if not notional_known:
+            return "unknown", 0.0, 0.0, current
+        delta_qty = float(reported_qty) - current["booked_qty"]
+        delta_notional = float(reported_qty) * float(reported_price) - booked_notional
+        if delta_qty <= 1e-12:
+            return "duplicate", 0.0, 0.0, current
+        price = delta_notional / delta_qty
+        if not math.isfinite(price) or price <= 0:
+            return "unknown", 0.0, 0.0, current
+        current["booked_qty"] = float(reported_qty)
+        current["booked_notional"] = float(reported_qty) * float(reported_price)
+        return "book", delta_qty, price, current
 
     def confirm_exit(
         self,
@@ -461,11 +583,13 @@ class ExitAuditor:
         account: str = "",
         symbol: str = "",
     ) -> Optional[ExitRecord]:
-        """Commit one exit request. Price movement and position contribution stay separate."""
+        """Book one new exchange fill. The request stays open while more fills can arrive."""
         del coin, pnl_r
         life = str(position_lifecycle_id or "").strip()
         req = str(exit_request_id or "").strip()
         if not life or not req:
+            return None
+        if int(order_id or 0) <= 0:
             return None
         key = f"{life}|{req}"
         r = self._pending.get(key)
@@ -482,54 +606,76 @@ class ExitAuditor:
         risk = _finite_positive(risk_distance)
         if risk is None:
             risk = _finite_positive(r.risk_distance)
-        price_move = _realized_r(side or r.side, entry, exit_price, risk)
         reported = _finite_positive(fill_qty)
         if reported is None:
             reported = _finite_positive(r.position_qty)
+        price = _finite_positive(exit_price)
         initial = _finite_positive(r.initial_qty)
-        if price_move is None or reported is None or initial is None:
+        if reported is None or price is None or initial is None or entry is None or risk is None:
             return None
-        self._ensure_ledger()
-        fresh = self._new_fill_qty(
-            account=account,
-            symbol=symbol or r.coin,
-            order_id=int(order_id or 0),
+        if not self._ensure_ledger() or self._ledger_fault:
+            return None
+        order_key = self._order_key(account, symbol or r.coin, int(order_id))
+        action, delta, slice_price, updated = self._claim_fill(
+            self._orders.get(order_key) or self._blank_order(),
             fill_id=fill_id,
             reported_qty=float(reported),
+            reported_price=float(price),
         )
-        fill = float(reported) if fresh is None else float(fresh)
-        already = float(self._booked_qty.get(life, 0.0) or 0.0)
-        take = min(fill, max(0.0, initial - already))
-        if take <= 1e-12:
+        if action in {"unknown", "duplicate"}:
             return None
-        realized = price_move * (take / initial)
-        cumulative = float(self._lifecycle_realized.get(life, 0.0) or 0.0) + realized
-        if fresh is not None:
-            self._remember_fill(
-                account=account,
-                symbol=symbol or r.coin,
-                order_id=int(order_id or 0),
-                fill_id=fill_id,
-                reported_qty=float(reported),
-                new_qty=float(reported),
-            )
-        r = self._pending.pop(key)
-        self._booked_qty[life] = already + take
-        self._lifecycle_realized[life] = cumulative
-        complete = (already + take) + 1e-8 >= initial
-        self._save_ledger()
-        r.entry_price = float(entry)
-        r.risk_distance = float(risk)
-        r.exit_price = float(exit_price or 0.0)
-        r.price_move_r = price_move
-        r.realized_r = realized
-        r.lifecycle_realized_r = cumulative
-        r.lifecycle_cumulative_complete = complete
-        r.net_r = None
-        r.pnl_r = realized
-        r.verified = True
-        self._commit(r)
-        return r
+        already = float(self._booked_qty.get(life, 0.0) or 0.0)
+        room = max(0.0, initial - already)
+        if action == "book" and not self._qty_covered(delta, room):
+            return None
+        orders_before = dict(self._orders)
+        booked_before = dict(self._booked_qty)
+        realized_before = dict(self._lifecycle_realized)
+        requests_before = dict(self._request_booked)
+        self._orders[order_key] = updated
+        self._sync_order_views()
+        committed = None
+        pop_request = False
+        if action == "book":
+            price_move = _realized_r(side or r.side, entry, slice_price, risk)
+            if price_move is None:
+                self._orders = orders_before
+                self._sync_order_views()
+                return None
+            take = float(delta)
+            realized = price_move * (take / initial)
+            cumulative = float(self._lifecycle_realized.get(life, 0.0) or 0.0) + realized
+            self._booked_qty[life] = already + take
+            self._lifecycle_realized[life] = cumulative
+            done = float(self._request_booked.get(key, 0.0) or 0.0) + take
+            self._request_booked[key] = done
+            target = _finite_positive(r.position_qty) or initial
+            pop_request = done + 1e-8 >= target
+            committed = replace(r)
+            committed.record_id = f"exit_{int(time.time() * 1000000)}_{uuid.uuid4().hex[:6]}"
+            committed.entry_price = float(entry)
+            committed.risk_distance = float(risk)
+            committed.exit_price = float(slice_price)
+            committed.position_qty = take
+            committed.price_move_r = price_move
+            committed.realized_r = realized
+            committed.lifecycle_realized_r = cumulative
+            committed.lifecycle_cumulative_complete = (already + take) + 1e-8 >= initial
+            committed.net_r = None
+            committed.pnl_r = realized
+            committed.verified = True
+        if not self._save_ledger():
+            self._orders = orders_before
+            self._booked_qty = booked_before
+            self._lifecycle_realized = realized_before
+            self._request_booked = requests_before
+            self._sync_order_views()
+            return None
+        if pop_request:
+            self._pending.pop(key, None)
+        if committed is not None:
+            self._commit(committed)
+        return committed
 
     def void_exit(
         self,

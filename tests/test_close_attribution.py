@@ -419,7 +419,8 @@ def test_partial_fill_does_not_claim_the_flat_remainder(tmp_path):
     assert exit_auditor.records == []
 
 
-def test_old_lifecycle_fill_does_not_verify_the_new_one():
+def test_old_lifecycle_fill_does_not_verify_the_new_one(tmp_path):
+    _arm_audit(tmp_path)
     exit_auditor._pending.clear()
     exit_auditor.records.clear()
     exit_auditor.record_exit(
@@ -440,6 +441,10 @@ def test_old_lifecycle_fill_does_not_verify_the_new_one():
         entry_price=100.0,
         risk_distance=1.0,
         side="LONG",
+        fill_qty=1.0,
+        order_id=91001,
+        symbol="ETHUSDT",
+        client_order_id="",
     )
     assert confirmed is not None
     assert confirmed.realized_r == pytest.approx(1.0)
@@ -709,10 +714,12 @@ def test_split_fills_do_not_book_the_remainder_twice(tmp_path):
     first = exit_auditor.confirm_exit(
         "ETH", exit_price=101.0, position_lifecycle_id="life-long", exit_request_id="slice-a",
         fill_qty=0.1, client_order_id="C-slice-a", side="LONG",
+        order_id=91011, fill_id="slice-a", symbol="ETHUSDT",
     )
     second = exit_auditor.confirm_exit(
         "ETH", exit_price=101.0, position_lifecycle_id="life-long", exit_request_id="slice-b",
         fill_qty=0.1, client_order_id="C-slice-b", side="LONG",
+        order_id=91012, fill_id="slice-b", symbol="ETHUSDT",
     )
     assert first.realized_r == pytest.approx(0.1)
     assert first.lifecycle_realized_r == pytest.approx(0.1)
@@ -951,3 +958,154 @@ def test_identity_unknown_is_not_an_active_strategy_exit(tmp_path, monkeypatch):
     assert captured
     assert captured[-1]["status"] == "EXCHANGE_FILL_UNATTRIBUTED"
     assert captured[-1]["execution_source"] == "UNKNOWN"
+
+
+def _open_request(req: str, qty: float, *, initial: float = 1.0):
+    exit_auditor.record_exit(
+        "ETH", "LONG", pnl_r=qty, exit_reason="CLOSE_STOP", source="live", verified=False,
+        position_lifecycle_id="life-long", exit_request_id=req, entry_price=100.0,
+        risk_distance=1.0, position_qty=qty, initial_qty=initial,
+    )
+
+
+def _run_again(agent, sent: ExitSend, evt: TradeEvent):
+    async def _sent(*_a, **_k):
+        return sent
+
+    agent._guarded_close = _sent
+    asyncio.run(agent._handle_close(evt))
+
+
+def test_agent_close_passes_the_order_into_the_fill_ledger(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    _long(trader, tmp_path, qty=0.2)
+    _open_request("ex-a", 0.2)
+    _open_request("ex-b", 0.2)
+    first = _event(EventType.CLOSE_STOP, "ex-a", life="life-long", qty=0.2, close=101.0, pnl=0.2)
+    agent = _close_agent(
+        tmp_path, trader, _receipt("FILLED", coid="C-a", qty=0.2, avg=101.0, order_id=41), first,
+    )
+    assert exit_auditor.records[-1].realized_r == pytest.approx(0.2)
+    assert exit_auditor._lifecycle_realized["life-long"] == pytest.approx(0.2)
+    second = _event(EventType.CLOSE_STOP, "ex-b", life="life-long", qty=0.2, close=101.0, pnl=0.2)
+    _run_again(agent, _receipt("FILLED", coid="C-b", qty=0.2, avg=101.0, order_id=41), second)
+    assert len(exit_auditor.records) == 1
+    assert exit_auditor._lifecycle_realized["life-long"] == pytest.approx(0.2)
+
+
+def test_agent_cumulative_average_prices_only_the_new_quantity(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    _long(trader, tmp_path, qty=1.0)
+    _open_request("ex-part", 1.0)
+    first = _event(EventType.CLOSE_STOP, "ex-part", life="life-long", qty=1.0, close=101.0, pnl=0.1)
+    agent = _close_agent(
+        tmp_path, trader,
+        _receipt("PARTIALLY_FILLED", coid="C-part", qty=0.1, avg=101.0, order_id=41),
+        first,
+    )
+    assert exit_auditor.records[-1].realized_r == pytest.approx(0.1)
+    second = _event(EventType.CLOSE_STOP, "ex-part", life="life-long", qty=1.0, close=102.0, pnl=0.2)
+    _run_again(
+        agent,
+        _receipt("PARTIALLY_FILLED", coid="C-part", qty=0.2, avg=102.0, order_id=41),
+        second,
+    )
+    assert exit_auditor.records[-1].exit_price == pytest.approx(103.0)
+    assert exit_auditor.records[-1].realized_r == pytest.approx(0.3)
+    assert exit_auditor.records[-1].lifecycle_realized_r == pytest.approx(0.4)
+    assert "life-long|ex-part" in exit_auditor._pending
+
+
+def test_agent_same_request_accepts_two_fill_ids(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    _long(trader, tmp_path, qty=1.0)
+    _open_request("ex-part", 1.0)
+    first_receipt = _receipt("PARTIALLY_FILLED", coid="C-part", qty=0.1, avg=101.0, order_id=41)
+    setattr(first_receipt.result, "fill_id", "t1")
+    first = _event(EventType.CLOSE_STOP, "ex-part", life="life-long", qty=1.0, close=101.0, pnl=0.1)
+    agent = _close_agent(tmp_path, trader, first_receipt, first)
+    second_receipt = _receipt("PARTIALLY_FILLED", coid="C-part", qty=0.1, avg=101.0, order_id=41)
+    setattr(second_receipt.result, "fill_id", "t2")
+    second = _event(EventType.CLOSE_STOP, "ex-part", life="life-long", qty=1.0, close=101.0, pnl=0.1)
+    _run_again(agent, second_receipt, second)
+    assert [row.realized_r for row in exit_auditor.records] == pytest.approx([0.1, 0.1])
+    assert exit_auditor.records[-1].lifecycle_realized_r == pytest.approx(0.2)
+    assert "life-long|ex-part" in exit_auditor._pending
+
+
+def test_agent_cumulative_report_then_its_fill_is_not_booked_again(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    _long(trader, tmp_path, qty=1.0)
+    _open_request("ex-part", 1.0)
+    first = _event(EventType.CLOSE_STOP, "ex-part", life="life-long", qty=1.0, close=102.0, pnl=0.4)
+    agent = _close_agent(
+        tmp_path, trader,
+        _receipt("PARTIALLY_FILLED", coid="C-part", qty=0.2, avg=102.0, order_id=41),
+        first,
+    )
+    assert exit_auditor.records[-1].lifecycle_realized_r == pytest.approx(0.4)
+    later = _receipt("PARTIALLY_FILLED", coid="C-part", qty=0.1, avg=101.0, order_id=41)
+    setattr(later.result, "fill_id", "t1")
+    _run_again(
+        agent, later,
+        _event(EventType.CLOSE_STOP, "ex-part", life="life-long", qty=1.0, close=101.0, pnl=0.1),
+    )
+    assert len(exit_auditor.records) == 1
+    assert exit_auditor._lifecycle_realized["life-long"] == pytest.approx(0.4)
+
+
+def test_reset_runtime_ledger_reloads_a_booked_fill(tmp_path):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    _long(trader, tmp_path, qty=0.2)
+    _open_request("ex-a", 0.2)
+    _open_request("ex-b", 0.2)
+    first = _event(EventType.CLOSE_STOP, "ex-a", life="life-long", qty=0.2, close=101.0, pnl=0.2)
+    agent = _close_agent(
+        tmp_path, trader, _receipt("FILLED", coid="C-a", qty=0.2, avg=101.0, order_id=77), first,
+    )
+    assert len(exit_auditor.records) == 1
+    exit_auditor.reset_runtime_ledger()
+    _run_again(
+        agent,
+        _receipt("FILLED", coid="C-b", qty=0.2, avg=101.0, order_id=77),
+        _event(EventType.CLOSE_STOP, "ex-b", life="life-long", qty=0.2, close=101.0, pnl=0.2),
+    )
+    assert len(exit_auditor.records) == 1
+    assert exit_auditor._lifecycle_realized["life-long"] == pytest.approx(0.2)
+
+
+def test_corrupt_ledger_does_not_publish_and_the_close_still_finishes(tmp_path):
+    _arm_audit(tmp_path)
+    (tmp_path / "exit_fill_ledger.json").write_text("{not-json", encoding="utf-8")
+    exit_auditor._ledger_path_loaded = ""
+    trader = _trader()
+    _long(trader, tmp_path, qty=1.0)
+    _open_request("ex-a", 1.0)
+    evt = _event(EventType.CLOSE_STOP, "ex-a", life="life-long", qty=1.0, close=101.0, pnl=1.0)
+    agent = _close_agent(
+        tmp_path, trader, _receipt("FILLED", coid="C-a", qty=1.0, avg=101.0, order_id=41), evt,
+    )
+    assert exit_auditor.records == []
+    assert agent.state.position_open is False
+    assert "life-long|ex-a" in exit_auditor._pending
+
+
+def test_ledger_write_failure_does_not_publish_a_verified_return(tmp_path, monkeypatch):
+    _arm_audit(tmp_path)
+    trader = _trader()
+    _long(trader, tmp_path, qty=1.0)
+    _open_request("ex-a", 1.0)
+    monkeypatch.setattr(exit_auditor, "_save_ledger", lambda: False)
+    evt = _event(EventType.CLOSE_STOP, "ex-a", life="life-long", qty=1.0, close=101.0, pnl=1.0)
+    agent = _close_agent(
+        tmp_path, trader, _receipt("FILLED", coid="C-a", qty=1.0, avg=101.0, order_id=41), evt,
+    )
+    assert exit_auditor.records == []
+    assert agent.state.position_open is False
+    assert "life-long|ex-a" in exit_auditor._pending
+    assert exit_auditor._orders == {}

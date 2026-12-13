@@ -8766,6 +8766,9 @@ class V5TradingAgent:
                             side=_close_side,
                             fill_qty=filled_qty,
                             client_order_id=str(close_coid or ""),
+                            order_id=int(_close_facts.get("order_id") or 0),
+                            fill_id=str(getattr(result, "fill_id", "") or ""),
+                            symbol=str(self.symbol or ""),
                         )
                         if confirmed is not None and getattr(confirmed, "realized_r", None) is not None:
                             note_hold_trail_verified(
@@ -8859,11 +8862,19 @@ class V5TradingAgent:
                             attribution_source="unknown",
                             stage="REMAINDER_UNKNOWN",
                         )
-                        exit_auditor.void_exit(
+                        exit_auditor.confirm_exit(
                             str(self.symbol or "").replace("USDT", ""),
-                            reason="PARTIAL_REMAINDER_UNKNOWN",
+                            exit_price=float(avg) if avg else 0.0,
                             position_lifecycle_id=_close_life,
                             exit_request_id=_audit_req,
+                            entry_price=_close_entry,
+                            risk_distance=_close_risk,
+                            side=_close_side,
+                            fill_qty=filled_qty,
+                            client_order_id=str(close_coid or ""),
+                            order_id=int(_close_facts.get("order_id") or 0),
+                            fill_id=str(getattr(result, "fill_id", "") or ""),
+                            symbol=str(self.symbol or ""),
                         )
                         confirmed = None
                     else:
