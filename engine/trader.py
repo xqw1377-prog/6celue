@@ -2796,6 +2796,13 @@ class V4LiveTrader:
             # 由 agent 在真实成交确认后 confirm_exit / 失败时 void_exit，
             # 防止失败平仓/幽灵仓位把虚构 pnl 写进审计与学习回路。
             live_unverified = src == "live"
+            life_id = ""
+            try:
+                from engine.live.hold_trail_skip import lifecycle_id_of
+
+                life_id = lifecycle_id_of(pos) if pos is not None else ""
+            except Exception:
+                life_id = ""
             exit_auditor.record_exit(
                 coin=self.coin,
                 side=str(pos.side.value) if pos and hasattr(pos.side, "value") else "",
@@ -2803,8 +2810,12 @@ class V4LiveTrader:
                 exit_reason=er,
                 omega=float(self._cur_omega) if not math.isnan(self._cur_omega) else 0.0,
                 hold_bars=int(hold_bars),
+                entry_price=float(getattr(pos, "entry_price", 0.0) or 0.0) if pos is not None else 0.0,
+                stop_loss=float(getattr(pos, "stop_loss", 0.0) or 0.0) if pos is not None else 0.0,
                 source=src,
                 verified=not live_unverified,
+                position_lifecycle_id=life_id,
+                risk_distance=float(getattr(pos, "risk_distance", 0.0) or 0.0) if pos is not None else 0.0,
             )
             try:
                 from engine.live.hold_trail_skip import lifecycle_id_of, note_hold_trail_exit

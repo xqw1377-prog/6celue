@@ -37,12 +37,15 @@ from strategy_research.iqta_maps.isolation_audit import (
 # isolation and lifecycle-bound hold-trail notes.
 # 91414c0 follow-up: agent.py no longer treats a flat book as this close's fill;
 # order_worker.py does not send an intent that was already submitted.
+# 2aa9874 follow-up: a close is verified only when this request's receipt has a
+# positive finite price and covers the held quantity. Exit audit keys are the
+# lifecycle and the exit request. trader.py passes that lifecycle into the audit.
 FROZEN_PROTECTED = {
-    "engine/live/agent.py": "a944b26b81adc0e613414adbe1d9260c5f4c749b94e755e1da1d4ecff9f27fc4",
+    "engine/live/agent.py": "ea28cc4590f11000552650ec35465a0605bd1e1df8075c8da72f2095fc6eef09",
     "engine/live/orchestrator.py": "1b05ecaeb5a51469e4deb2d3e2ee97d0cebca7793e6119e4bc5d47065e525b88",
     "engine/live/order_worker.py": "cda699f67a99d1a6f68ea88042a1009c193dbb5895c1e795040f3cac4bad550c",
     "engine/live/exec_submit.py": "f838cad25c9ae4843fbf13ac93bdcf806b89799a097bec97328fe29fe79fe3d5",
-    "engine/trader.py": "9e26e974990bdaae73f135a7d62f8ac44d31db8c2f3610c6a47611e03224bdc7",
+    "engine/trader.py": "ac8597345defc6e70d7ea2ab06517e459a9a3aa66a86c1f12f180ed1d6ace7a6",
     "engine/capital_opportunity.py": "debf23bdb9ad1a4ab9d164f236162f564522c55f17a175627667fb01feec8f81",
     "scripts/start_live14.ps1": "1417bd2fa9adf80892f2da238048fffd08d0c4b31bf9b5d5cb07fe15e6dfaea0",
     "dashboard/app.py": "bcff3fdd59a3f2c39a8a1840af0394ec9aa5a9b28da7bff2c9fdfa357f3494e5",

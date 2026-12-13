@@ -13,6 +13,7 @@ import hashlib
 import logging
 import threading
 import time
+import uuid
 from dataclasses import asdict, dataclass
 
 from engine.orthogonal.constants import (
@@ -651,6 +652,7 @@ class DirectionalGuardManager:
         self._decision_seq = 0
         self._decision_produced_at = 0.0
         self._decision_data_ts_ms = 0
+        self._run_id = uuid.uuid4().hex[:12]
 
     @classmethod
     def get(cls) -> DirectionalGuardManager:
@@ -670,12 +672,31 @@ class DirectionalGuardManager:
 
     def decision_identity(self) -> dict[str, object]:
         """One published snapshot. The same field values at a later time get a new id."""
+        published = self.read_published_decision()
+        return {
+            "guard_snapshot_id": published["guard_snapshot_id"],
+            "decision_produced_at": published["decision_produced_at"],
+            "decision_data_ts_ms": published["decision_data_ts_ms"],
+            "run_id": published["run_id"],
+        }
+
+    def read_published_decision(self) -> dict[str, object]:
+        """Guard content and its snapshot id from one lock hold."""
         with self._mu:
+            snap = self._last
             seq = int(getattr(self, "_decision_seq", 0) or 0)
+            run = str(getattr(self, "_run_id", "") or "")
             return {
-                "guard_snapshot_id": f"dg-{seq}" if seq > 0 else "unknown",
+                "snapshot": snap,
+                "run_id": run,
+                "guard_snapshot_id": f"{run}-dg-{seq}" if seq > 0 and run else "unknown",
                 "decision_produced_at": float(getattr(self, "_decision_produced_at", 0.0) or 0.0),
                 "decision_data_ts_ms": int(getattr(self, "_decision_data_ts_ms", 0) or 0),
+                "guard_state": str(getattr(snap, "guard_state", "") or ""),
+                "block_reason": str(getattr(snap, "block_reason", "") or ""),
+                "blocked_side": str(getattr(snap, "blocked_side", "") or ""),
+                "mr_lean": str(getattr(snap, "mr_lean", "") or ""),
+                "market_direction": str(getattr(snap, "market_direction", "") or ""),
             }
 
     def _publish_decision(self, *, data_ts_ms: int = 0) -> None:
@@ -729,6 +750,7 @@ class DirectionalGuardManager:
                     n_valid=int(ev.n_valid or 0),
                 )
                 self._last = snap
+                self._publish_decision(data_ts_ms=ts)
                 if prev != GUARD_STALE:
                     logger.info(
                         "P0Guard state=%s valid_count=%s direction_ratio=%.3f median_return=%.5f "

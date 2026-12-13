@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import time
 from pathlib import Path
 from typing import Any
@@ -33,39 +34,34 @@ def lifecycle_id_of(pos: Any) -> str:
     return ident
 
 
-def _guard_view() -> dict[str, str]:
+def _guard_view() -> dict[str, Any]:
     program = ""
-    snap = None
+    published: dict[str, Any] = {}
     try:
-        from engine.orthogonal.directional_guard import P0_VERSION, last_directional_guard
+        from engine.orthogonal.directional_guard import P0_VERSION, DirectionalGuardManager
 
         program = str(P0_VERSION or "")
-        snap = last_directional_guard()
+        raw = DirectionalGuardManager.get().read_published_decision()
+        if isinstance(raw, dict):
+            published = raw
     except Exception:
-        snap = None
-    state = str(getattr(snap, "guard_state", "") or "") if snap is not None else ""
-    reason = str(getattr(snap, "block_reason", "") or "") if snap is not None else ""
-    lean = str(getattr(snap, "mr_lean", "") or "") if snap is not None else ""
-    blocked = str(getattr(snap, "blocked_side", "") or "") if snap is not None else ""
-    direction = str(getattr(snap, "market_direction", "") or "") if snap is not None else ""
+        published = {}
+    snap = published.get("snapshot")
+    state = str(published.get("guard_state") or getattr(snap, "guard_state", "") or "")
+    reason = str(published.get("block_reason") or getattr(snap, "block_reason", "") or "")
+    lean = str(published.get("mr_lean") or getattr(snap, "mr_lean", "") or "")
+    blocked = str(published.get("blocked_side") or getattr(snap, "blocked_side", "") or "")
+    direction = str(published.get("market_direction") or getattr(snap, "market_direction", "") or "")
     blob = "|".join((state, reason, lean, blocked, direction))
     decision = hashlib.sha1(blob.encode("utf-8")).hexdigest()[:16] if blob.strip("|") else ""
-    ident = {"guard_snapshot_id": "unknown", "decision_produced_at": 0.0, "decision_data_ts_ms": 0}
-    try:
-        from engine.orthogonal.directional_guard import DirectionalGuardManager
-
-        raw = DirectionalGuardManager.get().decision_identity()
-        if isinstance(raw, dict):
-            ident = raw
-    except Exception:
-        pass
     return {
         "guard_state": state,
         "guard_program_version": program,
         "guard_decision_version": decision,
-        "guard_snapshot_id": str(ident.get("guard_snapshot_id") or "unknown"),
-        "decision_produced_at": float(ident.get("decision_produced_at") or 0.0),
-        "decision_data_ts_ms": int(ident.get("decision_data_ts_ms") or 0),
+        "guard_snapshot_id": str(published.get("guard_snapshot_id") or "unknown"),
+        "guard_run_id": str(published.get("run_id") or ""),
+        "decision_produced_at": float(published.get("decision_produced_at") or 0.0),
+        "decision_data_ts_ms": int(published.get("decision_data_ts_ms") or 0),
         "block_reason": reason,
         "mr_lean": lean,
     }
@@ -245,38 +241,66 @@ def _emit_stage(
     _append(getattr(trader, "_state_dir", None), row)
 
 
-def close_fill_attribution(sent_status: str, result: Any) -> dict[str, Any] | None:
-    """Facts of this close request's own fill. A flat book is not a fill."""
+def _finite_positive(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number) or number <= 0:
+        return None
+    return number
+
+
+def close_fill_attribution(
+    sent_status: str,
+    result: Any,
+    *,
+    request_client_order_id: str = "",
+) -> dict[str, Any]:
+    """This request's own receipt. A flat book, a zero price, or another order is not a fill."""
+    blank: dict[str, Any] = {
+        "verdict": "unattributed",
+        "covers_position": False,
+        "order_id": 0,
+        "client_order_id": "",
+        "fill_qty": None,
+        "avg_price": None,
+        "order_status": "",
+        "attribution_source": "unknown",
+    }
     status = str(sent_status or "").upper()
     if status in {"REFUSED", "DEDUPED"} or result is None:
-        return None
+        return blank
     if str(getattr(result, "error", "") or "").strip():
-        return None
+        return blank
     order_status = str(getattr(result, "status", "") or "").upper()
     if order_status not in {"FILLED", "PARTIALLY_FILLED"}:
-        return None
-    try:
-        qty = float(getattr(result, "executed_qty", 0.0) or 0.0)
-    except (TypeError, ValueError):
-        qty = 0.0
-    if qty <= 1e-12:
-        return None
+        return blank
+    requested = str(request_client_order_id or "").strip()
+    coid = str(getattr(result, "client_order_id", "") or "").strip()
+    if not requested or coid != requested:
+        blank["verdict"] = "order_mismatch"
+        blank["client_order_id"] = coid
+        return blank
+    qty = _finite_positive(getattr(result, "executed_qty", None))
+    avg = _finite_positive(getattr(result, "avg_price", None))
     try:
         order_id = int(getattr(result, "order_id", 0) or 0)
     except (TypeError, ValueError):
         order_id = 0
-    coid = str(getattr(result, "client_order_id", "") or "").strip()
-    if order_id <= 0 and not coid:
-        return None
-    try:
-        avg = float(getattr(result, "avg_price", 0.0) or 0.0)
-    except (TypeError, ValueError):
-        avg = 0.0
+    if qty is None or avg is None or order_id <= 0:
+        blank["verdict"] = "price_unverified"
+        blank["client_order_id"] = coid
+        blank["order_id"] = order_id
+        blank["order_status"] = order_status
+        return blank
     return {
+        "verdict": "attributed",
+        "covers_position": order_status == "FILLED",
         "order_id": order_id,
         "client_order_id": coid,
         "fill_qty": qty,
-        "avg_price": avg if avg > 0 else None,
+        "avg_price": avg,
         "order_status": order_status,
         "attribution_source": "strategy_exit",
     }
@@ -316,14 +340,14 @@ def note_hold_trail_fill(
     fill_qty: float = 0.0,
     avg_price: float | None = None,
     attribution_source: str = "",
+    fill_scope: str = "full",
+    remainder_attribution: str = "",
 ) -> None:
-    """A fill receipt. Unknown pnl stays null and is not stored as zero."""
-    try:
-        qty = float(fill_qty or 0.0)
-    except (TypeError, ValueError):
-        qty = 0.0
+    """A fill receipt with a positive finite price. Unknown pnl stays null."""
+    qty = _finite_positive(fill_qty)
+    avg = _finite_positive(avg_price)
     coid = str(client_order_id or "").strip()
-    if qty <= 1e-12 or (int(order_id or 0) <= 0 and not coid):
+    if qty is None or avg is None or int(order_id or 0) <= 0 or not coid:
         return
     _emit_stage(
         trader,
@@ -333,11 +357,14 @@ def note_hold_trail_fill(
         pnl_r=pnl_r,
         now=now,
         extra={
-            "order_id": int(order_id or 0),
+            "order_id": int(order_id),
             "client_order_id": coid,
             "fill_qty": qty,
-            "avg_price": avg_price if avg_price and float(avg_price) > 0 else None,
+            "avg_price": avg,
             "attribution_source": str(attribution_source or ""),
+            "fill_scope": str(fill_scope or "full"),
+            "remainder_attribution": str(remainder_attribution or ""),
+            "verified": False,
         },
     )
 
@@ -349,16 +376,17 @@ def note_hold_trail_unattributed(
     exit_reason: str = "",
     now: float | None = None,
     attribution_source: str = "unknown",
+    stage: str = "FLAT_UNATTRIBUTED",
 ) -> None:
-    """The book is flat and this request has no fill receipt."""
+    """The book is flat and this request has no usable fill receipt."""
     _emit_stage(
         trader,
         lifecycle_id=lifecycle_id,
-        stage="FLAT_UNATTRIBUTED",
+        stage=str(stage or "FLAT_UNATTRIBUTED"),
         exit_reason=exit_reason,
         pnl_r=None,
         now=now,
-        extra={"attribution_source": str(attribution_source or "unknown")},
+        extra={"attribution_source": str(attribution_source or "unknown"), "verified": False},
     )
 
 
@@ -374,9 +402,17 @@ def note_hold_trail_verified(
     fill_qty: float | None = None,
     avg_price: float | None = None,
     attribution_source: str = "",
+    strategy_estimated_r: float | None = None,
 ) -> None:
-    """Only after the exit auditor accepted the pending strategy exit."""
-    extra: dict[str, Any] = {"attribution_source": str(attribution_source or "")}
+    """Only after the exit auditor accepted this lifecycle's realized fill."""
+    if _finite_positive(avg_price) is None or pnl_r is None or not math.isfinite(float(pnl_r)):
+        return
+    extra: dict[str, Any] = {
+        "attribution_source": str(attribution_source or ""),
+        "strategy_estimated_r": strategy_estimated_r,
+        "realized_r": float(pnl_r),
+        "net_r": None,
+    }
     if int(order_id or 0) > 0:
         extra["order_id"] = int(order_id)
     if str(client_order_id or "").strip():
@@ -432,45 +468,14 @@ def rebind_lifecycle(trader: Any, pos: Any, new_id: str) -> None:
 
 
 def bind_adopted_lifecycle(trader: Any, agent: Any, *, side: str) -> str:
-    """Link an adopted position to its open order, or mark the link unknown."""
+    """An adopted position stays unknown until a link is proven for this position.
+
+    A historical same-symbol, same-side open is not that proof.
+    """
+    del agent, side
     pos = getattr(trader, "_position", None)
     if pos is None:
         return ""
-    want = str(side or "").upper()
-    found = ""
-    try:
-        st = getattr(getattr(agent, "state_writer", None), "_state", None)
-        rows = list(getattr(st, "execution_events", []) or []) if st is not None else []
-    except Exception:
-        rows = []
-    closed: set[str] = set()
-    for e in rows:
-        if not isinstance(e, dict):
-            continue
-        if str(e.get("symbol") or "") != str(getattr(agent, "symbol", "") or ""):
-            continue
-        life = str(e.get("position_lifecycle_id") or e.get("client_order_id") or "").strip()
-        if str(e.get("event") or "") in {"POSITION_CLOSED", "CLOSE_ORDER_UNKNOWN"} and life:
-            closed.add(life)
-    for e in reversed(rows):
-        if not isinstance(e, dict):
-            continue
-        if str(e.get("symbol") or "") != str(getattr(agent, "symbol", "") or ""):
-            continue
-        if str(e.get("event") or "") != "ORDER_FILLED":
-            continue
-        if "market_open" not in str(e.get("reason") or ""):
-            continue
-        if want and str(e.get("side") or "").upper() not in {"", want}:
-            continue
-        life = str(e.get("position_lifecycle_id") or e.get("client_order_id") or "").strip()
-        if life and life not in closed:
-            found = life
-            break
-    if found:
-        pos.position_lifecycle_id = found
-        pos.lifecycle_link = "exchange_order"
-        return found
     local = lifecycle_id_of(pos)
     if not str(local).startswith("unknown:"):
         local = "unknown:" + local
